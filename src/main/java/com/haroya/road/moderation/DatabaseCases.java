@@ -31,12 +31,33 @@ class DatabaseCases implements CaseQuery, CaseActions {
     this.clock = clock;
   }
 
+  private record Row(ModerationCase item, LocalDateTime time) {}
+
+  private record Counts(
+      long pending,
+      long automatic,
+      LocalDateTime oldest,
+      UUID number,
+      String reason,
+      Long frequency) {}
+
   @Override
   public Page page(Queue queue, Kind kind, Cursor after) {
     String time =
         switch (queue) {
-          case PENDING -> "c.firstAt";
+          case PENDING, AUTO -> "c.firstAt";
           case HIDDEN -> "c.hiddenAt";
+          case CLOSED -> "d.decidedAt";
+        };
+    String from =
+        switch (queue) {
+          case CLOSED ->
+              """
+          join CaseDecision d on d.caseNumber=c.number and d.roundNo=c.roundNo-1
+          where c.pendingCount=0 and (c.hiddenAt is null or d.decision=CLOSE)
+          """;
+          case AUTO -> "where c.firstAt is not null and c.hiddenBy=AUTO";
+          default -> "where " + time + " is not null";
         };
     String filter = kind == null ? "" : " and c.kind=:kind";
     String seek =
@@ -45,54 +66,88 @@ class DatabaseCases implements CaseQuery, CaseActions {
             : " and (%1$s > :time or (%1$s = :time and c.number > :number))".formatted(time);
     var query =
         em.createQuery(
-            "from ModerationCase c where "
+            "select c,"
                 + time
-                + " is not null"
+                + " from ModerationCase c "
+                + from
                 + filter
                 + seek
                 + " order by "
                 + time
-                + ", c.number",
-            ModerationCase.class);
+                + ",c.number",
+            Row.class);
     if (kind != null) query.setParameter("kind", Report.kindName(kind));
     if (after != null)
       query.setParameter("time", after.time()).setParameter("number", after.number());
     var rows = query.setMaxResults(SIZE + 1).getResultList();
-    var items = summaries(rows.subList(0, Math.min(SIZE, rows.size())));
-    if (rows.size() <= SIZE) return new Page(items, null);
-    var last = items.getLast();
-    return new Page(
-        items,
-        new Cursor(queue == Queue.PENDING ? last.firstAt() : last.hiddenAt(), last.number()));
+    var visible = rows.stream().limit(SIZE).toList();
+    var counts =
+        em.createQuery(
+                """
+        select s.pending,s.automatic,s.oldest,d.num,d.reason,d.frequency
+        from (select count(*) as pending,count(case when p.hiddenBy=AUTO then 1 end) as automatic,
+              min(p.firstAt) as oldest from ModerationCase p where p.firstAt is not null) s
+        left join (select c.number as num,r.reason as reason,count(r.id) as frequency
+           from ModerationCase c join Report r on r.kind=c.kind and r.target=c.target
+           and r.roundNo=case when c.pendingCount>0 then c.roundNo else c.roundNo-1 end
+           where c.number in :numbers group by c.number,r.reason) d on 1=1
+        order by d.frequency desc,d.reason
+        """,
+                Counts.class)
+            .setParameter("numbers", visible.stream().map(r -> r.item.number()).toList())
+            .getResultList();
+    var reasons = new HashMap<UUID, List<Reason>>();
+    for (var d : counts)
+      if (d.number != null)
+        reasons
+            .computeIfAbsent(d.number, k -> new ArrayList<>())
+            .add(new Reason(d.reason, d.frequency));
+    var items =
+        visible.stream()
+            .map(
+                r ->
+                    r.item.summary(
+                        reasons.getOrDefault(r.item.number(), List.of()),
+                        queue == Queue.CLOSED ? r.time : null))
+            .toList();
+    var next =
+        rows.size() > SIZE ? new Cursor(visible.getLast().time, items.getLast().number()) : null;
+    var totals = counts.getFirst();
+    return new Page(items, next, totals.pending, totals.automatic, totals.oldest);
   }
 
-  private record Distribution(UUID number, String reason, long count) {}
+  private record Address(String kind, String key) {}
 
-  private List<Summary> summaries(List<ModerationCase> rows) {
-    if (rows.isEmpty()) return List.of();
-    var reasons = new HashMap<UUID, List<Reason>>();
-    em.createQuery(
-            """
-        select c.number,r.reason,count(r.id)
-        from ModerationCase c join Report r on r.kind=c.kind and r.target=c.target and r.roundNo=c.roundNo
-        where c.number in :numbers
-        group by c.number,r.reason order by count(r.id) desc,r.reason
-        """,
-            Distribution.class)
-        .setParameter("numbers", rows.stream().map(ModerationCase::number).toList())
-        .getResultList()
-        .forEach(
-            d ->
-                reasons
-                    .computeIfAbsent(d.number(), k -> new ArrayList<>())
-                    .add(new Reason(d.reason(), d.count())));
-    return rows.stream().map(c -> c.summary(reasons.getOrDefault(c.number(), List.of()))).toList();
+  @Override
+  public Optional<Target> target(UUID number) {
+    return Optional.ofNullable(
+            em.createQuery(
+                    "select c.kind,c.target from ModerationCase c where c.number=:number",
+                    Address.class)
+                .setParameter("number", number)
+                .getSingleResultOrNull())
+        .map(a -> new Target(Kind.valueOf(a.kind.toUpperCase(java.util.Locale.ROOT)), a.key));
   }
 
   @Override
-  public Optional<Summary> detail(UUID number) {
-    return Optional.ofNullable(em.find(ModerationCase.class, number))
-        .map(c -> summaries(List.of(c)).getFirst());
+  public Optional<Summary> detail(UUID number, Long round) {
+    var item = em.find(ModerationCase.class, number);
+    if (item == null) return Optional.empty();
+    var summary = item.summary(List.of());
+    long selected = round == null ? summary.latestRound() : round;
+    var reasons =
+        em.createQuery(
+                """
+       select r.reason,count(r.id) from Report r
+       where r.kind=:kind and r.target=:target and r.roundNo=:round
+       group by r.reason order by count(r.id) desc,r.reason
+       """,
+                Reason.class)
+            .setParameter("kind", Report.kindName(summary.kind()))
+            .setParameter("target", summary.target())
+            .setParameter("round", selected)
+            .getResultList();
+    return Optional.of(item.summary(reasons));
   }
 
   @Override

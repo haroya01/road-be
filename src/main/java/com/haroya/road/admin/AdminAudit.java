@@ -27,8 +27,14 @@ class AdminAudit {
   protected AdminAudit() {}
 
   AdminAudit(
-      Instant now, String target, String action, String reason, String before, String after) {
-    operationId = UUID.randomUUID().toString();
+      UUID operation,
+      Instant now,
+      String target,
+      String action,
+      String reason,
+      String before,
+      String after) {
+    operationId = operation.toString();
     operatorId = 1;
     occurredAt = now;
     targetRef = target;
@@ -51,6 +57,12 @@ class AuditTrail {
 
   @Transactional
   public void persist(String target, String action, String reason, String before, String after) {
-    em.persist(new AdminAudit(clock.instant(), target, action, reason, before, after));
+    persist(UUID.randomUUID(), target, action, reason, before, after);
+  }
+
+  @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  public void persist(
+      UUID operation, String target, String action, String reason, String before, String after) {
+    em.persist(new AdminAudit(operation, clock.instant(), target, action, reason, before, after));
   }
 }
