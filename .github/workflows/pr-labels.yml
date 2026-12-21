@@ -1,0 +1,24 @@
+name: PR labels
+
+on:
+  pull_request:
+    types: [opened, labeled, unlabeled, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  labels:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require exactly one type label and at least one area label
+        run: |
+          types=$(jq '[.pull_request.labels[].name | select(startswith("type/"))] | length' "$GITHUB_EVENT_PATH")
+          areas=$(jq '[.pull_request.labels[].name | select(startswith("area/"))] | length' "$GITHUB_EVENT_PATH")
+          if [ "$types" -ne 1 ]; then
+            echo "::error::Expected exactly one type/* label, found $types."
+            exit 1
+          fi
+          if [ "$areas" -lt 1 ]; then
+            echo "::error::Expected at least one area/* label, found none."
+            exit 1
+          fi
