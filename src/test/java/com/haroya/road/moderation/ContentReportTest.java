@@ -5,15 +5,21 @@ import static com.haroya.road.moderation.api.ReportIntake.Kind.NOTE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.moderation.api.CaseQuery;
+import com.haroya.road.moderation.api.CaseQuery.Queue;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.moderation.api.ReportQuery;
+import com.haroya.road.moderation.fixture.ReportFixture;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
+import com.haroya.road.support.TestClock;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CyclicBarrier;
@@ -43,6 +49,7 @@ class ContentReportTest {
   @Autowired QueryContracts contracts;
   @Autowired TransactionTemplate tx;
   @Autowired ReportIntake intake;
+  @Autowired ProfileReview profiles;
   @Autowired ReportQuery reports;
   private DeviceFixture devices;
   private Viewer me;
@@ -73,10 +80,8 @@ class ContentReportTest {
 
   @AfterEach
   void cleanup() {
-    jdbc.update(
-        "DELETE FROM reports WHERE reporter IN (UUID_TO_BIN(?), UUID_TO_BIN(?))",
-        me.id().toString(),
-        other.id().toString());
+    ReportFixture.cleanup(jdbc, me.id());
+    ReportFixture.cleanup(jdbc, other.id());
     devices.close();
   }
 
@@ -185,6 +190,42 @@ class ContentReportTest {
   }
 
   @Test
+  void pagesEqualTimesWithoutSkippingAndUsesTheQueueIndex(
+      @Autowired CaseQuery cases, @Autowired TestClock clock) throws Exception {
+    clock.set(Instant.parse("2026-02-01T12:00:00Z"));
+    try {
+      jdbc.update(
+          """
+      insert into moderation_cases(case_number,kind,target,total_count,pending_count,round_no,version,hidden_by)
+      with recursive ids(n) as (select 1 union all select n+1 from ids where n<1000)
+      select random_bytes(16),'card',concat('archived-',n),1,0,2,2,'NONE' from ids
+      """);
+      for (int i = 1; i <= 21; i++) {
+        String id = "case-" + i;
+        tx.executeWithoutResult(
+            status -> {
+              intake.accept(me.id(), Kind.CARD, id, "spam", "private");
+              intake.accept(me.id(), NOTE, id, "other", null);
+            });
+      }
+      var page =
+          contracts.capture("moderation-case-page", () -> cases.page(Queue.PENDING, null, null));
+      assertThat(page.value().items()).hasSize(20);
+      assertThat(page.value().items().toString()).doesNotContain("private", me.id().toString());
+      var plan = jdbc.queryForMap("EXPLAIN " + page.queries().getFirst().sql(), 21);
+      assertThat(plan).containsEntry("key", "moderation_cases_pending");
+      assertThat(String.valueOf(plan.get("Extra"))).doesNotContain("filesort");
+      var first = cases.page(Queue.PENDING, Kind.CARD, null);
+      var last = cases.page(Queue.PENDING, Kind.CARD, first.next());
+      assertThat(first.items()).hasSize(20);
+      assertThat(last.items()).hasSize(1).doesNotContainAnyElementsOf(first.items());
+      assertThat(last.next()).isNull();
+    } finally {
+      jdbc.update("delete from moderation_cases where kind='card' and target like 'archived-%'");
+    }
+  }
+
+  @Test
   void longListAndSingleTargetUseOneQueryEach() throws Exception {
     jdbc.update(
         """
@@ -204,17 +245,19 @@ class ContentReportTest {
             "moderation-report-count", () -> tx.execute(status -> reports.count(NOTE, "42")));
     assertThat(count.value()).isOne();
     var plan = jdbc.queryForMap("EXPLAIN " + count.queries().getFirst().sql(), "note", "42");
-    assertThat(plan).containsEntry("key", "reports_kind_target").containsEntry("type", "ref");
+    assertThat(plan).containsEntry("key", "reports_kind_target_round").containsEntry("type", "ref");
     assertThat(plan.get("Extra").toString()).contains("Using index");
   }
 
   @Test
-  void concurrentDuplicateRollsBackWithoutLosingAnotherReporter() throws Exception {
+  void concurrentDuplicateRollsBackWithoutLosingAnotherReporter(@LocalServerPort int port)
+      throws Exception {
+    var mark = register(RestClient.create("http://localhost:" + port), "owner").mark();
     var start = new CyclicBarrier(3);
     try (var executor = Executors.newFixedThreadPool(3)) {
       var requests =
           List.of(me, me, other).stream()
-              .map(viewer -> executor.submit(() -> submitTogether(viewer, start)))
+              .map(viewer -> executor.submit(() -> submitTogether(viewer, start, mark)))
               .toList();
       int committed = 0;
       for (var request : requests) {
@@ -224,23 +267,24 @@ class ContentReportTest {
     }
     tx.executeWithoutResult(
         status -> {
-          assertThat(reports.count(COMMUNITY, "42")).isEqualTo(2);
-          assertThat(reports.reportedBy(me, COMMUNITY)).containsExactly("42");
-          assertThat(reports.reportedBy(other, COMMUNITY)).containsExactly("42");
+          assertThat(reports.count(Kind.PROFILE, mark)).isEqualTo(2);
+          assertThat(reports.reportedBy(me, Kind.PROFILE)).containsExactly(mark);
+          assertThat(reports.reportedBy(other, Kind.PROFILE)).containsExactly(mark);
         });
   }
 
-  private boolean submitTogether(Viewer viewer, CyclicBarrier start) {
+  private boolean submitTogether(Viewer viewer, CyclicBarrier start, String mark) {
     try {
       tx.executeWithoutResult(
           status -> {
-            assertThat(reports.count(COMMUNITY, "42")).isZero();
+            assertThat(reports.count(Kind.PROFILE, mark)).isZero();
             try {
               start.await(10, TimeUnit.SECONDS);
             } catch (Exception e) {
               throw new AssertionError(e);
             }
-            intake.accept(viewer.id(), COMMUNITY, "42", "spam", null);
+            profiles.lock(mark).orElseThrow();
+            intake.accept(viewer.id(), Kind.PROFILE, mark, "spam", null);
           });
       return true;
     } catch (DataIntegrityViolationException e) {
