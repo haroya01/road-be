@@ -192,6 +192,46 @@ class FlagDaysTest {
   }
 
   @Test
+  void skipsHiddenFlagsBeforeTheStationLimitAndDoesNotRefillOnRestore() {
+    long eligible = plant(author, HOME);
+    for (int i = 0; i < 32; i++) plant(author, HOME);
+    long distant = plant(author, FAR);
+    jdbc.update(
+        "update people_flags set moderation_hidden=true where author=uuid_to_bin(?) and id<>?",
+        author.id().toString(),
+        eligible);
+    distribute(NOW);
+    assertThat(receipts(viewer)).extracting(Receipt::flag).containsExactly(eligible);
+    jdbc.update("update people_flags set moderation_hidden=false where id=?", distant);
+    distribute(NOW.plusSeconds(1));
+    assertThat(receipts(viewer)).hasSize(1);
+    distribute(NOW.plus(1, ChronoUnit.DAYS));
+    assertThat(receipts(viewer)).extracting(Receipt::flag).containsExactly(eligible, distant);
+  }
+
+  @Test
+  void aHideCommittedAfterSelectionPreventsReceiptCreation() {
+    long flag = plant(author, HOME);
+    doAnswer(
+            call -> {
+              var candidates = call.callRealMethod();
+              try (var worker = Executors.newSingleThreadExecutor()) {
+                worker
+                    .submit(
+                        () ->
+                            jdbc.update(
+                                "update people_flags set moderation_hidden=true where id=?", flag))
+                    .get(10, TimeUnit.SECONDS);
+              }
+              return candidates;
+            })
+        .when(repository)
+        .candidates(any());
+    distribute(NOW);
+    assertThat(receipts(viewer)).isEmpty();
+  }
+
+  @Test
   void exclusionsDoNotBuryTheOnlyEligibleFlagAtABusyStation() {
     long eligible = plant(author, HOME);
     for (int i = 0; i < 40; i++) plant(viewer, HOME);

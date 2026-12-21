@@ -48,7 +48,7 @@ public final class OutputInspection {
   private final Map<String, Integer> errors = new TreeMap<>();
   private final Line stdout = new Line();
   private final Line stderr = new Line();
-  private int lines, other, ready, jdbcWarnings;
+  private int lines, other, ready, jdbcWarnings, requests;
 
   private final class Line {
     final StringBuilder text = new StringBuilder();
@@ -99,6 +99,8 @@ public final class OutputInspection {
         + ready
         + " jdbcWarnings="
         + jdbcWarnings
+        + " requests="
+        + requests
         + " violations="
         + errors;
   }
@@ -118,6 +120,10 @@ public final class OutputInspection {
         if (!EncodedEvent.valid(node)) fail("schema");
         else
           switch (node.get("event").asString()) {
+            case "http.request" -> {
+              requests++;
+              if (node.has("sql_unknown")) fail("sql-unknown");
+            }
             case "app.ready" -> ready++;
             case "framework.warn" -> {
               if (node.get("source").asString().equals("org.hibernate.orm.jdbc.error"))
