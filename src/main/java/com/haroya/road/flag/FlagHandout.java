@@ -1,0 +1,147 @@
+package com.haroya.road.flag;
+
+import com.haroya.road.flag.Alight.Validation;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SplittableRandom;
+import java.util.UUID;
+import java.util.function.LongFunction;
+import java.util.random.RandomGenerator;
+
+record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> random) {
+  private static final ZoneId TOKYO = ZoneId.of("Asia/Tokyo");
+
+  FlagHandout(Map<String, Station> stations) {
+    this(stations, SplittableRandom::new);
+  }
+
+  FlagHandout {
+    stations = Map.copyOf(stations);
+  }
+
+  record Candidate(long id, String station, UUID author) {}
+
+  record Recipient(
+      UUID device,
+      Set<UUID> blockedAuthors,
+      Set<Long> receivedFlags,
+      Set<String> activeOrOpenedStations) {
+    boolean accepts(Candidate flag) {
+      return !device.equals(flag.author)
+          && !blockedAuthors.contains(flag.author)
+          && !receivedFlags.contains(flag.id)
+          && !activeOrOpenedStations.contains(flag.station);
+    }
+
+    long seed(long day) {
+      return device.getMostSignificantBits()
+          ^ Long.rotateLeft(device.getLeastSignificantBits(), 32)
+          ^ day;
+    }
+  }
+
+  enum Slot {
+    N1,
+    N2,
+    F;
+
+    boolean isNear() {
+      return this != F;
+    }
+
+    long expiresOn(long day) {
+      return day + (isNear() ? 7 : 30);
+    }
+  }
+
+  record Pick(long flagId, Slot slot, long expiresDay) {}
+
+  record Result(Validation validation, List<Pick> picks) {}
+
+  Result choose(
+      Instant now, Recipient recipient, List<Alight> history, List<Candidate> candidates) {
+    if (history.size() > 100) {
+      return new Result(Validation.TOO_MANY, List.of());
+    }
+    for (Alight event : history) {
+      Validation validation = Alight.validate(event, stations, now);
+      if (validation != Validation.VALID) {
+        return new Result(validation, List.of());
+      }
+    }
+    if (history.isEmpty()) {
+      return new Result(Validation.VALID, List.of());
+    }
+    var origins =
+        history.stream()
+            .sorted(Comparator.comparingLong(Alight::time).reversed())
+            .map(Alight::station)
+            .distinct()
+            .limit(10)
+            .map(stations::get)
+            .toList();
+    long day = now.atZone(TOKYO).toLocalDate().toEpochDay();
+    var pool = eligible(recipient, candidates, day, origins);
+    var picks = new ArrayList<Pick>();
+    var chosen = new ArrayList<Station>();
+    for (Slot slot : Slot.values()) {
+      Option next = farthest(pool, slot, chosen);
+      if (next != null) {
+        picks.add(new Pick(next.id, slot, slot.expiresOn(day)));
+        chosen.add(next.station);
+        pool.remove(next);
+      }
+    }
+    return new Result(Validation.VALID, List.copyOf(picks));
+  }
+
+  private record Option(long id, Station station, boolean near) {}
+
+  private List<Option> eligible(
+      Recipient recipient, List<Candidate> candidates, long day, List<Station> origins) {
+    var shuffled = new ArrayList<Candidate>();
+    for (Candidate flag : candidates) {
+      if (stations.containsKey(flag.station) && recipient.accepts(flag)) {
+        shuffled.add(flag);
+      }
+    }
+    shuffled.sort(Comparator.comparingLong(Candidate::id));
+    Collections.shuffle(shuffled, random.apply(recipient.seed(day)));
+    var pool = new ArrayList<Option>();
+    var seen = new HashSet<String>();
+    for (Candidate flag : shuffled) {
+      if (seen.add(flag.station)) {
+        Station station = stations.get(flag.station);
+        boolean near = origins.stream().anyMatch(origin -> origin.metersTo(station) <= 30_000);
+        pool.add(new Option(flag.id, station, near));
+      }
+    }
+    return pool;
+  }
+
+  private static Option farthest(List<Option> pool, Slot slot, List<Station> chosen) {
+    Option best = null;
+    double bestDistance = -1;
+    for (Option option : pool) {
+      if (option.near != slot.isNear()) {
+        continue;
+      }
+      double nearest = Double.POSITIVE_INFINITY;
+      for (Station station : chosen) {
+        nearest = Math.min(nearest, station.metersTo(option.station));
+      }
+      if (nearest > bestDistance) {
+        bestDistance = nearest;
+        best = option;
+      }
+    }
+    return best;
+  }
+}
