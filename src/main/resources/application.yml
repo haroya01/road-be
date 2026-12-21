@@ -1,6 +1,11 @@
 spring:
   application:
     name: road-be
+  servlet:
+    multipart:
+      max-file-size: 1500000B
+      max-request-size: 19565536B
+      file-size-threshold: 0B
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3307/road}
     username: ${DB_USERNAME:road}
@@ -9,6 +14,11 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+
+server:
+  tomcat:
+    max-part-count: 14
+    max-swallow-size: 21065536B
 
 management:
   endpoints:

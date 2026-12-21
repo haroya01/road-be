@@ -1,5 +1,6 @@
 package com.haroya.road.common;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -18,10 +19,13 @@ public class ApiException extends RuntimeException {
   }
 
   public Map<String, Object> details() {
-    return details;
+    return Collections.unmodifiableMap(details);
   }
 
   public ApiException with(String key, Object value) {
+    if ("error".equals(key)) {
+      throw new IllegalArgumentException("Reserved field: error");
+    }
     details.put(key, value);
     return this;
   }
