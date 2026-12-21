@@ -8,7 +8,8 @@
       "monthly_scores",
       "all_time_scores",
       "quest_completions",
-      "ranking_exclusions"
+      "ranking_exclusions",
+      "ranking_reports"
     })
 package com.haroya.road.season;
 

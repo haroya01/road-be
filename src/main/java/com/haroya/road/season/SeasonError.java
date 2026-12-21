@@ -8,6 +8,7 @@ enum SeasonError {
   PRIVATE(HttpStatus.FORBIDDEN, "record_private"),
   MONTH(HttpStatus.BAD_REQUEST, "month"),
   CATEGORY(HttpStatus.BAD_REQUEST, "category"),
+  TARGET(HttpStatus.BAD_REQUEST, "report_target"),
   CLOSED(HttpStatus.BAD_REQUEST, "month_closed"),
   VALUE(HttpStatus.BAD_REQUEST, "value"),
   COMPLETIONS(HttpStatus.BAD_REQUEST, "completed_quests");
