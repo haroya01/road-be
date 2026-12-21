@@ -1,0 +1,7 @@
+select d1_0.id,d1_0.mark from devices d1_0 where d1_0.token_hash=?
+select b1_0.blocked from blocks b1_0 where b1_0.blocker=?
+select r1_0.target from reports r1_0 where r1_0.reporter=? and r1_0.kind=?
+select cp1_0.id,cp1_0.body,cp1_0.created_at,cp1_0.device_id,cp1_0.expires_at,cp1_0.kind,cp1_0.line_id,cp1_0.moderation_hidden,cp1_0.parent_id,cp1_0.post_number,cp1_0.status from community_posts cp1_0 where cp1_0.created_at<=? and cp1_0.expires_at>? and not(cp1_0.moderation_hidden) and 1=1 and 1=1 and not exists(select 1 from community_blocks cb1_0 where cb1_0.blocker=? and cb1_0.blocked=cp1_0.device_id) and cp1_0.parent_id is null and cp1_0.line_id in (?,?) order by cp1_0.id desc limit ?
+select pa1_0.post_id,count(*),count(case when pa1_0.device_id=? then 1 end)>0 from community_agreements pa1_0 where pa1_0.post_id in (?,?) group by pa1_0.post_id
+select cp1_0.parent_id,count(cp1_0.id) from community_posts cp1_0 where cp1_0.created_at<=? and cp1_0.expires_at>? and not(cp1_0.moderation_hidden) and 1=1 and 1=1 and not exists(select 1 from community_blocks cb1_0 where cb1_0.blocker=? and cb1_0.blocked=cp1_0.device_id) and cp1_0.parent_id in (?,?) group by cp1_0.parent_id
+select oa1_0.line_id,oa1_0.issued_at,count(*),count(case when oa1_0.device_id=? then 1 end)>0 from community_official_agreements oa1_0 where oa1_0.issued_at>? and oa1_0.issued_at<=? and oa1_0.line_id in (?,?) group by oa1_0.line_id,oa1_0.issued_at order by oa1_0.issued_at desc,oa1_0.line_id
