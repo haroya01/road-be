@@ -1,7 +1,7 @@
 package com.haroya.road.showcase;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
+import com.haroya.road.showcase.api.PublicCards.WinterScore;
 import java.util.List;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -11,18 +11,9 @@ record CardCollection(
     boolean winterPublic,
     String featured,
     WinterScore winter) {
-  @JsonInclude(JsonInclude.Include.NON_NULL)
-  record WinterScore(
-      String eventId,
-      int version,
-      int count,
-      Long participants,
-      Integer topPercent,
-      @JsonProperty("final") boolean finalized) {}
-
   record Standings(long participants, long higher) {
     Integer topPercent(int stations) {
-      if (participants < 100 || stations < 5) return null;
+      if (participants < 100 || stations < WinterEvent.MIN_STATIONS) return null;
       return (int) Math.clamp(Math.ceilDiv(higher * 100, participants), 1L, 99L);
     }
   }

@@ -58,6 +58,9 @@ class Card {
   @Column(nullable = false)
   private LocalDateTime publishAt;
 
+  @Column(nullable = false)
+  private boolean moderationHidden;
+
   protected Card() {}
 
   Card(UUID author, CardUpload upload, byte[] requestHash, byte[] fingerprint, Instant publishAt) {
