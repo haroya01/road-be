@@ -1,0 +1,102 @@
+package com.haroya.road.legacy;
+
+import static java.util.stream.Collectors.toMap;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class NoteQuery {
+  private final EntityManager em;
+
+  NoteQuery(EntityManager em) {
+    this.em = em;
+  }
+
+  record Hidden(Set<UUID> authors, List<Long> notes) {}
+
+  private <T> TypedQuery<T> visible(
+      Hidden hidden, String select, String conditions, Class<T> type) {
+    return em.createQuery(
+            select
+                + " from Note n where n.deviceId not in :blocked and n.id not in :reported and "
+                + conditions,
+            type)
+        .setParameter("blocked", hidden.authors())
+        .setParameter("reported", hidden.notes());
+  }
+
+  record Filter(Long before, List<String> stations, String category, Instant since) {}
+
+  List<Note> timeline(Hidden hidden, Filter filter, int limit) {
+    String where =
+        "n.parentId is null"
+            + (filter.before() == null ? "" : " and n.id < :before")
+            + (filter.stations().isEmpty() ? "" : " and n.stationId in :stations")
+            + (filter.category() == null ? "" : " and n.category = :category")
+            + (filter.since() == null ? "" : " and n.createdAt >= :since");
+    var query = visible(hidden, "select n", where + " order by n.id desc", Note.class);
+    if (filter.before() != null) query.setParameter("before", filter.before());
+    if (!filter.stations().isEmpty()) query.setParameter("stations", filter.stations());
+    if (filter.category() != null) query.setParameter("category", filter.category());
+    if (filter.since() != null) query.setParameter("since", filter.since());
+    return query.setMaxResults(limit).getResultList();
+  }
+
+  boolean hasRoot(Hidden hidden, long id) {
+    return !visible(hidden, "select n.id", "n.id = :id and n.parentId is null", Long.class)
+        .setParameter("id", id)
+        .getResultList()
+        .isEmpty();
+  }
+
+  List<Note> replies(Hidden hidden, long root, long after, int limit) {
+    return visible(
+            hidden,
+            "select n",
+            "n.parentId = :root and n.id > :after order by n.id asc",
+            Note.class)
+        .setParameter("root", root)
+        .setParameter("after", after)
+        .setMaxResults(limit)
+        .getResultList();
+  }
+
+  private record Count(long parent, long total) {}
+
+  Map<Long, Long> replyCounts(Hidden hidden, List<Long> ids) {
+    return visible(
+            hidden,
+            "select n.parentId, count(n)",
+            "n.parentId in :ids group by n.parentId",
+            Count.class)
+        .setParameter("ids", ids)
+        .getResultList()
+        .stream()
+        .collect(toMap(Count::parent, Count::total));
+  }
+
+  record Likes(long id, long total, long mine) {}
+
+  Map<Long, Likes> likes(UUID viewer, List<Long> ids) {
+    if (ids.isEmpty()) return Map.of();
+    return em
+        .createQuery(
+            """
+        select l.noteId, count(l), sum(case when l.deviceId = :viewer then 1 else 0 end)
+        from NoteLike l where l.noteId in :ids group by l.noteId
+        """,
+            Likes.class)
+        .setParameter("viewer", viewer)
+        .setParameter("ids", ids)
+        .getResultList()
+        .stream()
+        .collect(toMap(Likes::id, like -> like));
+  }
+}

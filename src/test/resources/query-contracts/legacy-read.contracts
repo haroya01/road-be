@@ -1,0 +1,7 @@
+@junit | legacy-read-feed | 7 | 0 | 0 | 0 | 7
+@junit | legacy-read-replies | 8 | 0 | 0 | 0 | 8
+@junit | legacy-read-inaccessible | 4 | 0 | 0 | 0 | 4
+@junit | legacy-read-empty | 4 | 0 | 0 | 0 | 4
+@junit | legacy-read-empty-thread | 6 | 0 | 0 | 0 | 6
+@junit | legacy-read-full-feed | 7 | 0 | 0 | 0 | 7
+@junit | legacy-read-full-replies | 8 | 0 | 0 | 0 | 8
