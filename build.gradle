@@ -52,6 +52,8 @@ tasks.named('compileTestJava') {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	systemProperty 'junit.jupiter.testmethod.order.default', 'org.junit.jupiter.api.MethodOrderer$Random'
+	systemProperty 'junit.jupiter.testclass.order.default', 'org.junit.jupiter.api.ClassOrderer$Random'
 	environment 'MARK_PEPPER', 'test-only'
 	maxHeapSize = '3g'
 	finalizedBy jacocoTestReport
