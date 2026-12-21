@@ -3,7 +3,6 @@ package com.haroya.road.season;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.format.DateTimeParseException;
 import java.util.LinkedHashSet;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -44,16 +43,10 @@ record ScoreUpload(
   }
 
   private static YearMonth openMonth(JsonNode input, LocalDate today) {
-    if (!input.isString() || input.asString().length() != 7) throw SeasonError.MONTH.exception();
-    try {
-      YearMonth month = YearMonth.parse(input.asString());
-      if (month.getYear() < 1 || month.isAfter(YearMonth.from(today)))
-        throw SeasonError.MONTH.exception();
-      if (Season.closed(month, today)) throw SeasonError.CLOSED.exception();
-      return month;
-    } catch (DateTimeParseException e) {
-      throw SeasonError.MONTH.exception();
-    }
+    if (!input.isString()) throw SeasonError.MONTH.exception();
+    var month = Season.parseMonth(input.asString(), YearMonth.from(today));
+    if (Season.closed(month, today)) throw SeasonError.CLOSED.exception();
+    return month;
   }
 
   private static BigDecimal number(JsonNode input, int max, int scale) {

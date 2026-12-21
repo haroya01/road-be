@@ -2,13 +2,16 @@ package com.haroya.road.device;
 
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceDirectory.Author;
+import com.haroya.road.device.api.ProfileReview.Profile;
 import com.haroya.road.device.api.Viewer;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -17,9 +20,24 @@ interface DeviceRepository extends JpaRepository<Device, UUID> {
 
   Optional<Viewer> findViewerByTokenHash(byte[] tokenHash);
 
-  Optional<Author> findByMark(String mark);
+  record Entry(UUID id, String nickname, String mark, boolean moderationHidden) {
+    Author publicAuthor() {
+      return new Author(id, moderationHidden ? "匿名" : nickname, mark);
+    }
+  }
 
-  List<Author> findByIdIn(Collection<UUID> ids);
+  Optional<Entry> findByMark(String mark);
+
+  List<Entry> findByIdIn(Collection<UUID> ids);
+
+  Optional<Profile> findProfileByMark(String mark);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<Profile> findLockedProfileByMark(String mark);
+
+  @Modifying
+  @Query("update Device d set d.moderationHidden = :hidden where d.mark = :mark")
+  int setHidden(String mark, boolean hidden);
 
   boolean existsByNicknameKeyAndIdNot(String nicknameKey, UUID id);
 

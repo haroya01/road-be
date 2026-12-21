@@ -41,11 +41,19 @@ class MonthlyScore {
   @Column(nullable = false)
   private boolean visible;
 
+  @Column(nullable = false)
+  private int completedCount;
+
   protected MonthlyScore() {}
 
   MonthlyScore(UUID device, ScoreUpload upload) {
     this.device = device;
     seasonMonth = upload.month().toString();
+    replace(upload);
+  }
+
+  void replace(ScoreUpload upload) {
+    if (upload.completedQuests() != null) completedCount = upload.completedQuests().size();
     distance = upload.distance();
     stations = upload.stations();
     dayDistance = upload.dayDistance();

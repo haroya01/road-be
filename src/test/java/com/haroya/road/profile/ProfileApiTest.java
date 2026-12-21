@@ -2,9 +2,11 @@ package com.haroya.road.profile;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 
 import com.haroya.road.device.api.DeviceDirectory;
+import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.record.api.PublicRecords;
 import com.haroya.road.support.IntegrationTest;
@@ -29,6 +31,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -44,6 +47,8 @@ class ProfileApiTest {
           .formatted(NOW);
   @MockitoSpyBean DeviceDirectory directory;
   @MockitoSpyBean PublicRecords records;
+  @Autowired ProfileReview review;
+  @Autowired TransactionTemplate tx;
   @Autowired QueryContracts contracts;
   @Autowired JsonMapper json;
   private DeviceFixture devices;
@@ -73,15 +78,7 @@ class ProfileApiTest {
 
   @Test
   void meAfterRename() {
-    var renamed =
-        client
-            .patch()
-            .uri("/api/devices/me")
-            .header(HttpHeaders.AUTHORIZATION, author.bearer())
-            .body(Map.of("nickname", " Ｔaro "))
-            .retrieve()
-            .toBodilessEntity();
-    assertThat(renamed.getStatusCode().value()).isEqualTo(200);
+    rename(" Ｔaro ");
     assertResponse(
         get("/api/me", author.bearer()),
         200,
@@ -151,6 +148,48 @@ class ProfileApiTest {
     assertPerson(person("unknown", "Bearer " + UUID.randomUUID()), false, RECORD);
   }
 
+  private void rename(String nickname) {
+    var renamed =
+        client
+            .patch()
+            .uri("/api/devices/me")
+            .header(HttpHeaders.AUTHORIZATION, author.bearer())
+            .body(Map.of("nickname", nickname))
+            .retrieve()
+            .toBodilessEntity();
+    assertThat(renamed.getStatusCode().value()).isEqualTo(200);
+  }
+
+  private void setHidden(boolean hidden) {
+    tx.executeWithoutResult(status -> review.setHidden(author.mark(), hidden));
+  }
+
+  @Test
+  void hiddenProfileLooksMissingBeforeAnyRecordRead() throws Exception {
+    var visitor = register("visitor");
+    publish();
+    setHidden(true);
+    assertResponse(person("missing", visitor.bearer()), 404, "{\"error\":\"not_found\"}");
+    assertResponse(person("hidden-anonymous", null), 404, "{\"error\":\"not_found\"}");
+    assertPerson(person("known", author.bearer()), true, RECORD);
+    setHidden(false);
+    assertPerson(person("known", visitor.bearer()), false, RECORD);
+  }
+
+  @Test
+  void hiddenOwnerCanRenameAndWithdraw() throws Exception {
+    publish();
+    setHidden(true);
+    assertThat(me("public").getBody().get("nickname").asString()).isEqualTo("author");
+    withdraw();
+    assertThat(me("absent").getBody().get("recordPublic").asBoolean()).isFalse();
+    rename("renamed");
+    assertThat(me("absent").getBody().get("nickname").asString()).isEqualTo("renamed");
+    assertResponse(person("hidden-anonymous", null), 404, "{\"error\":\"not_found\"}");
+    setHidden(false);
+    assertThat(person("anonymous", null).getBody().get("nickname").asString()).isEqualTo("renamed");
+  }
+
   @Test
   void emptyPublicationRemainsPublic() throws Exception {
     upload(Map.of("ridden", new String[0], "visited", new String[0]));
@@ -212,14 +251,23 @@ class ProfileApiTest {
           {"nickname":"visitor","mark":"%s","mine":false,"record":null}
           """
               .formatted(visitor.mark()));
+      setHidden(true);
+      assertResponse(person("missing", visitor.bearer()), 404, "{\"error\":\"not_found\"}");
+      setHidden(false);
+      assertResponse(person("blocked", visitor.bearer()), 404, "{\"error\":\"not_found\"}");
+      setHidden(true);
     } finally {
-      client
-          .delete()
-          .uri(path)
-          .header(HttpHeaders.AUTHORIZATION, visitor.bearer())
-          .retrieve()
-          .toBodilessEntity();
+      var removed =
+          client
+              .delete()
+              .uri(path)
+              .header(HttpHeaders.AUTHORIZATION, visitor.bearer())
+              .retrieve()
+              .toBodilessEntity();
+      assertThat(removed.getStatusCode().value()).isEqualTo(204);
     }
+    assertResponse(person("missing", visitor.bearer()), 404, "{\"error\":\"not_found\"}");
+    setHidden(false);
     assertPerson(person("known", visitor.bearer()), false, RECORD);
   }
 
@@ -252,7 +300,7 @@ class ProfileApiTest {
               return call.callRealMethod();
             })
         .when(directory)
-        .byMark(author.mark());
+        .visibleProfile(eq(author.mark()), any());
     assertPerson(get("/api/people/" + author.mark(), visitor.bearer()), false, "null");
   }
 
@@ -268,7 +316,7 @@ class ProfileApiTest {
             })
         .doCallRealMethod()
         .when(directory)
-        .byMark(author.mark());
+        .visibleProfile(eq(author.mark()), any());
     String path = "/api/people/" + author.mark();
     assertPerson(get(path, visitor.bearer()), false, RECORD);
     assertPerson(get(path, visitor.bearer()), false, "null");

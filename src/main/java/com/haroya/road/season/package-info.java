@@ -1,13 +1,14 @@
 @RoadModule(
     name = "season",
-    allowedDependencies = {"device", "record"},
-    exposedPackages = {},
+    allowedDependencies = {"device", "record", "moderation"},
+    exposedPackages = "com.haroya.road.season.api",
     tables = {
       "season_categories",
       "quests",
       "monthly_scores",
       "all_time_scores",
-      "quest_completions"
+      "quest_completions",
+      "ranking_exclusions"
     })
 package com.haroya.road.season;
 

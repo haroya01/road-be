@@ -1,10 +1,12 @@
 package com.haroya.road.flag;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 
 import com.haroya.road.common.ApiException;
 import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.flag.api.FlagReview;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
@@ -32,6 +34,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 
@@ -39,6 +43,8 @@ import tools.jackson.databind.JsonNode;
 class FlagAccessTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired FlagRepository flags;
+  @Autowired FlagReview review;
+  @Autowired TransactionTemplate transactions;
   @Autowired QueryContracts contracts;
   @MockitoSpyBean ReportIntake reports;
   @MockitoSpyBean FlagAccess access;
@@ -104,7 +110,9 @@ class FlagAccessTest {
   void cleanup() {
     jdbc.update("delete from reports where reporter=uuid_to_bin(?)", reader.id().toString());
     jdbc.update("delete from flag_receipts where flag=?", flag);
-    jdbc.update("delete from flag_photos where flag=?", flag);
+    jdbc.update(
+        "delete from flag_photos where flag in (select id from people_flags where author=uuid_to_bin(?))",
+        author.id().toString());
     jdbc.update("delete from people_flags where author=uuid_to_bin(?)", author.id().toString());
     devices.close();
   }
@@ -134,6 +142,119 @@ class FlagAccessTest {
     missing(photo(reader, Long.MAX_VALUE));
     long withoutPhoto = plant(null);
     missing(contracts.capture("flag-photo", () -> photo(author, withoutPhoto)).value());
+  }
+
+  @Test
+  void originalPhotoUrlClosesForEveryoneAndRestoreKeepsPersonalHides() throws Exception {
+    var other = register("other");
+    receive(reader, 2L);
+    receive(other, 2L);
+    image(photo(author, flag));
+    image(photo(reader, flag));
+    noContent(hide(reader, false, ""));
+    image(photo(other, flag));
+    setHidden(true);
+    for (var user : List.of(author, reader, other)) {
+      missing(contracts.capture("flag-photo", () -> photo(user, flag)).value());
+    }
+    setHidden(false);
+    image(photo(author, flag));
+    image(photo(other, flag));
+    missing(photo(reader, flag));
+    assertThat(notes()).isEmpty();
+  }
+
+  @Test
+  void missingOriginalStopsAReportBeforeReceiptLookup() throws Exception {
+    var response =
+        contracts
+            .capture(
+                "flag-report-missing",
+                () -> send(reader, Long.MAX_VALUE, Map.of("report", true, "note", "")))
+            .value();
+    assertThat(response.getStatusCode().value()).isEqualTo(404);
+    assertThat(notes()).isEmpty();
+  }
+
+  @Test
+  void reviewRequiresTheCallersTransactionAndHandlesMissingOriginals() {
+    assertThatThrownBy(() -> review.inspect(flag))
+        .isInstanceOf(IllegalTransactionStateException.class);
+    assertThatThrownBy(() -> review.lock(flag))
+        .isInstanceOf(IllegalTransactionStateException.class);
+    assertThatThrownBy(() -> review.setHidden(flag, true))
+        .isInstanceOf(IllegalTransactionStateException.class);
+    assertThatThrownBy(() -> review.photo(flag))
+        .isInstanceOf(IllegalTransactionStateException.class);
+    transactions.executeWithoutResult(
+        status -> {
+          assertThat(review.inspect(Long.MAX_VALUE)).isEmpty();
+          assertThat(review.lock(Long.MAX_VALUE)).isEmpty();
+          assertThat(review.photo(Long.MAX_VALUE)).isEmpty();
+        });
+    assertThatThrownBy(
+            () ->
+                transactions.executeWithoutResult(
+                    status -> review.setHidden(Long.MAX_VALUE, false)))
+        .isInstanceOf(ApiException.class);
+  }
+
+  @Test
+  void reviewingATitleCannotBorrowAnotherOpeningOrALaterOne() throws Exception {
+    receive(reader, null);
+    var other = register("other");
+    receive(other, 2L);
+    noContent(hide(other, false, ""));
+    noContent(hide(reader, true, ""));
+    jdbc.update(
+        "update flag_receipts set opened_day=3 where viewer=uuid_to_bin(?) and flag=?",
+        reader.id().toString(),
+        flag);
+    noContent(hide(reader, true, "again"));
+    transactions.executeWithoutResult(
+        status -> {
+          var detail = review.inspect(flag).orElseThrow();
+          assertThat(detail.title()).isEqualTo("title");
+          assertThat(detail.body()).isNull();
+          assertThat(detail.hasPhoto()).isFalse();
+          assertThat(review.photo(flag)).isEmpty();
+        });
+  }
+
+  @Test
+  void anOpenedReportAfterPersonalHideAllowsReviewOfOnlyThatFlag() {
+    receive(reader, 2L);
+    noContent(hide(reader, false, ""));
+    noContent(hide(reader, true, "note"));
+    long another = plant(jpeg);
+    transactions.executeWithoutResult(
+        status -> {
+          assertThat(review.lock(flag)).contains(false);
+          review.setHidden(flag, true);
+          var detail = review.inspect(flag).orElseThrow();
+          assertThat(detail.hidden()).isTrue();
+          assertThat(detail.body()).isEqualTo("body");
+          assertThat(detail.hasPhoto()).isTrue();
+          assertThat(review.photo(flag)).contains(jpeg);
+          assertThat(review.inspect(another).orElseThrow().body()).isNull();
+          assertThat(review.photo(another)).isEmpty();
+          status.setRollbackOnly();
+        });
+    image(photo(author, flag));
+    jdbc.update("update flag_receipts set opened_day=null where flag=?", flag);
+    transactions.executeWithoutResult(
+        status -> {
+          assertThat(review.inspect(flag).orElseThrow().body()).isNull();
+          assertThat(review.photo(flag)).isEmpty();
+        });
+  }
+
+  private void setHidden(boolean hidden) {
+    transactions.executeWithoutResult(
+        status -> {
+          assertThat(review.lock(flag)).contains(!hidden);
+          review.setHidden(flag, hidden);
+        });
   }
 
   @Test
@@ -222,7 +343,7 @@ class FlagAccessTest {
             Map.of("report", "false", "note", ""),
             Map.of("report", true, "note", 1),
             Map.of("report", false))) {
-      assertThat(send(reader, body).getStatusCode().value()).isEqualTo(400);
+      assertThat(send(reader, flag, body).getStatusCode().value()).isEqualTo(400);
     }
     var rejected = hide(reader, true, "a".repeat(501));
     assertThat(rejected.getStatusCode().value()).isEqualTo(400);
@@ -248,8 +369,45 @@ class FlagAccessTest {
     assertThat(hidden()).isFalse();
     assertThat(notes()).isEmpty();
     image(photo(reader, flag));
+    transactions.executeWithoutResult(status -> assertThat(review.photo(flag)).isEmpty());
     noContent(hide(reader, true, "note"));
     assertThat(notes()).containsExactly("note");
+  }
+
+  @Test
+  void reportHoldsBothLocksThroughIntakeEvenDuringGlobalHide() {
+    receive(reader, 2L);
+    setHidden(true);
+    doAnswer(
+            call -> {
+              try (var other = Executors.newSingleThreadExecutor()) {
+                other
+                    .submit(
+                        () -> {
+                          assertThat(
+                                  jdbc.queryForList(
+                                      "select id from people_flags where id=? for update skip locked",
+                                      flag))
+                              .isEmpty();
+                          assertThat(
+                                  jdbc.queryForList(
+                                      "select flag from flag_receipts where viewer=uuid_to_bin(?) and flag=? for update skip locked",
+                                      reader.id().toString(),
+                                      flag))
+                              .isEmpty();
+                        })
+                    .get(10, TimeUnit.SECONDS);
+              }
+              return call.callRealMethod();
+            })
+        .when(AopTestUtils.<ReportIntake>getUltimateTargetObject(reports))
+        .accept(reader.id(), ReportIntake.Kind.FLAG, Long.toString(flag), null, "note");
+    noContent(hide(reader, true, "note"));
+    assertThat(notes()).containsExactly("note");
+    missing(photo(author, flag));
+    setHidden(false);
+    missing(photo(reader, flag));
+    image(photo(author, flag));
   }
 
   @Test
@@ -297,11 +455,11 @@ class FlagAccessTest {
   }
 
   private ResponseEntity<JsonNode> hide(User user, boolean report, String note) {
-    return send(user, Map.of("report", report, "note", note));
+    return send(user, flag, Map.of("report", report, "note", note));
   }
 
-  private ResponseEntity<JsonNode> send(User user, Object body) {
-    var request = client.post().uri("/api/flags/{id}/hide", flag);
+  private ResponseEntity<JsonNode> send(User user, long id, Object body) {
+    var request = client.post().uri("/api/flags/{id}/hide", id);
     if (user.token() != null) request.headers(h -> h.setBearerAuth(user.token()));
     return request.body(body).retrieve().toEntity(JsonNode.class);
   }

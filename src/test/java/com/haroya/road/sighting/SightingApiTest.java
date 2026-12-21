@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
 
 import com.haroya.road.common.ApiException;
 import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.record.api.PublicRecords;
 import com.haroya.road.sighting.api.SightingCounts;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
@@ -21,6 +23,7 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +40,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -52,11 +56,13 @@ class SightingApiTest {
   private static final String OTHER = "しなの鉄道/115系";
   private static final Instant NOW = Instant.parse("2026-12-22T14:59:59Z");
   @MockitoSpyBean SightingPhotoStore photos;
+  @MockitoSpyBean PublicRecords records;
   @Autowired SightingCounts counts;
   @Autowired JdbcTemplate jdbc;
   @Autowired QueryContracts contracts;
   @Autowired TestClock clock;
   private final List<UUID> authors = new ArrayList<>();
+  private final Map<String, String> marks = new HashMap<>();
   private DeviceFixture devices;
   private RestClient client;
   private String token;
@@ -76,15 +82,15 @@ class SightingApiTest {
   }
 
   private String register(String nickname) throws Exception {
-    String bearer =
+    var registered =
         client
             .post()
             .uri("/api/devices")
             .body(Map.of("nickname", nickname))
             .retrieve()
-            .body(JsonNode.class)
-            .get("token")
-            .asString();
+            .body(JsonNode.class);
+    String bearer = registered.get("token").asString();
+    marks.put(bearer, registered.get("mark").asString());
     var hash = MessageDigest.getInstance("SHA-256").digest(bearer.getBytes(StandardCharsets.UTF_8));
     devices.track(hash);
     authors.add(devices.idFor(hash));
@@ -207,6 +213,167 @@ class SightingApiTest {
     var image = ImageIO.read(new ByteArrayInputStream(bytes));
     assertThat(image.getWidth()).isEqualTo(width);
     assertThat(image.getHeight()).isEqualTo(height);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"thumb", "full"})
+  void rechecksRecordForEachDirectLinkButAlwaysAllowsOwner(String size) throws Exception {
+    var viewer = register("viewer");
+    long id = submitPhoto();
+    var own = measuredPhoto("owner-" + size, token, id, size);
+    assertPhoto(own, size);
+    notFound(measuredPhoto("private", viewer, id, size));
+    publish();
+    try {
+      var other = measuredPhoto(size, viewer, id, size);
+      assertPhoto(other, size);
+      assertThat(other.getBody()).isEqualTo(own.getBody());
+    } finally {
+      withdraw();
+    }
+    notFound(measuredPhoto("private", viewer, id, size));
+    assertPhoto(photo(token, id, size), size);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void eitherBlockDirectionDeniesBothSizesUntilUnblocked(boolean byOwner) throws Exception {
+    var viewer = register("viewer");
+    var third = register("third");
+    long id = submitPhoto();
+    publish();
+    try {
+      String blocker = byOwner ? token : viewer;
+      String blocked = byOwner ? viewer : token;
+      block(HttpMethod.PUT, blocker, blocked);
+      try {
+        notFound(measuredPhoto("blocked", viewer, id, "thumb"));
+        notFound(measuredPhoto("blocked", viewer, id, "full"));
+        assertPhoto(photo(third, id, "thumb"), "thumb");
+      } finally {
+        block(HttpMethod.DELETE, blocker, blocked);
+      }
+      assertPhoto(photo(viewer, id, "full"), "full");
+    } finally {
+      withdraw();
+    }
+  }
+
+  @Test
+  void cannotCombinePublicRecordBeforeWithdrawalWithLaterUnblock() throws Exception {
+    var viewer = register("viewer");
+    long id = submitPhoto();
+    publish();
+    try {
+      block(HttpMethod.PUT, token, viewer);
+      doAnswer(
+              call -> {
+                var summary = call.callRealMethod();
+                withdraw();
+                block(HttpMethod.DELETE, token, viewer);
+                return summary;
+              })
+          .when(records)
+          .summary(authors.getFirst());
+      notFound(photo(viewer, id, "full"));
+      verify(records).summary(authors.getFirst());
+    } finally {
+      block(HttpMethod.DELETE, token, viewer);
+      withdraw();
+    }
+  }
+
+  @Test
+  void missingSightingAndMissingPhotoReturnTheSameError() throws Exception {
+    long id = submitPhoto();
+    assertThat(jdbc.update("DELETE FROM sighting_photos WHERE sighting=?", id)).isOne();
+    for (String size : List.of("thumb", "full")) {
+      notFound(measuredPhoto("missing", token, 0, size));
+      notFound(measuredPhoto("owner-" + size, token, id, size));
+    }
+  }
+
+  @Test
+  void requiresAuthenticationForPhoto() throws Exception {
+    long id = submitPhoto();
+    assertThat(measuredPhoto("anonymous", "", id, "thumb").getStatusCode().value()).isEqualTo(401);
+    assertThat(
+            measuredPhoto("unknown", UUID.randomUUID().toString(), id, "full")
+                .getStatusCode()
+                .value())
+        .isEqualTo(401);
+  }
+
+  @Test
+  void requiresAValidSize() throws Exception {
+    long id = submitPhoto();
+    for (String size : new String[] {null, "", "FULL", "small"}) {
+      assertThat(measuredPhoto("invalid", token, id, size).getStatusCode().value()).isEqualTo(400);
+    }
+  }
+
+  private long submitPhoto() throws Exception {
+    return Long.parseLong(ok(send(token, TYPE, jpeg(1200, 600), null), 201).get("id").asString());
+  }
+
+  private ResponseEntity<byte[]> measuredPhoto(String scenario, String bearer, long id, String size)
+      throws Exception {
+    return contracts.capture("sighting-photo-" + scenario, () -> photo(bearer, id, size)).value();
+  }
+
+  private ResponseEntity<byte[]> photo(String bearer, long id, String size) {
+    String path = "/api/sightings/{id}/photo";
+    var call = client.get().uri(size == null ? path : path + "?size={size}", id, size);
+    if (!bearer.isEmpty()) call.headers(h -> h.setBearerAuth(bearer));
+    return call.retrieve().toEntity(byte[].class);
+  }
+
+  private static void assertPhoto(ResponseEntity<byte[]> response, String size) throws Exception {
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_JPEG);
+    assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+    int width = size.equals("thumb") ? 480 : 1200;
+    checkImage(response.getBody(), width, width / 2);
+  }
+
+  private static void notFound(ResponseEntity<byte[]> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(404);
+    assertThat(new String(response.getBody(), StandardCharsets.UTF_8))
+        .isEqualTo("{\"error\":\"not_found\"}");
+  }
+
+  private void publish() {
+    ok(
+        client
+            .put()
+            .uri("/api/me/record")
+            .headers(h -> h.setBearerAuth(token))
+            .body(Map.of("ridden", List.of(), "visited", List.of()))
+            .retrieve()
+            .toEntity(JsonNode.class),
+        200);
+  }
+
+  private void withdraw() {
+    var response =
+        client
+            .delete()
+            .uri("/api/me/record")
+            .headers(h -> h.setBearerAuth(token))
+            .retrieve()
+            .toBodilessEntity();
+    assertThat(response.getStatusCode().value()).isEqualTo(204);
+  }
+
+  private void block(HttpMethod method, String blocker, String blocked) {
+    var response =
+        client
+            .method(method)
+            .uri("/api/people/{mark}/block", marks.get(blocked))
+            .headers(h -> h.setBearerAuth(blocker))
+            .retrieve()
+            .toBodilessEntity();
+    assertThat(response.getStatusCode().value()).isEqualTo(204);
   }
 
   @Test

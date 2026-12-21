@@ -43,12 +43,26 @@ class MysqlFlagPhotoStore implements FlagPhotoStore {
   }
 
   @Override
+  public Optional<byte[]> forReview(long flag) {
+    return Optional.ofNullable(
+        em.createQuery(
+                """
+                select p.jpeg from FlagPhoto p join PeopleFlag f on f.id=p.flag
+                where p.flag=:flag and f.photoHash is not null and %s
+                """
+                    .formatted(FlagReceipt.OPENED_REPORT),
+                byte[].class)
+            .setParameter("flag", flag)
+            .getSingleResultOrNull());
+  }
+
+  @Override
   public Optional<byte[]> visibleTo(long flag, UUID viewer, Set<UUID> blocked) {
     return Optional.ofNullable(
         em.createQuery(
                 """
               select p.jpeg from FlagPhoto p join PeopleFlag f on f.id=p.flag
-              where p.flag=:flag and f.author not in :blocked
+              where p.flag=:flag and f.moderationHidden=false and f.author not in :blocked
                 and (f.author=:viewer or exists (
                   select 1 from FlagReceipt r where r.viewer=:viewer and r.flag=p.flag
                     and r.openedDay is not null and r.hidden=false

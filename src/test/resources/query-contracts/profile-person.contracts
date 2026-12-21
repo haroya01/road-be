@@ -3,3 +3,4 @@
 @junit | profile-person-blocked | 3 | 0 | 0 | 0 | 3
 @junit | profile-person-missing | 2 | 0 | 0 | 0 | 2
 @junit | profile-person-unknown | 3 | 0 | 0 | 0 | 3
+@junit | profile-person-hidden-anonymous | 1 | 0 | 0 | 0 | 1

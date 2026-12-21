@@ -25,6 +25,7 @@ public final class OutputInspection {
   private static final Pattern UNICODE = Pattern.compile("\\\\u([0-9a-fA-F]{4})");
   private static final Map<String, Pattern> RULES =
       Map.of(
+          "generated-password", Pattern.compile("(?i)generated security password"),
           "bearer", Pattern.compile("(?i)bearer\\s"),
           "consumer-key", Pattern.compile("(?i)acl(:|%3a)consumerKey"),
           "jdbc", Pattern.compile("(?i)jdbc:[a-z0-9_-]+:"),
@@ -48,7 +49,7 @@ public final class OutputInspection {
   private final Map<String, Integer> errors = new TreeMap<>();
   private final Line stdout = new Line();
   private final Line stderr = new Line();
-  private int lines, other, ready, jdbcWarnings;
+  private int lines, other, ready, jdbcWarnings, requests;
 
   private final class Line {
     final StringBuilder text = new StringBuilder();
@@ -99,6 +100,8 @@ public final class OutputInspection {
         + ready
         + " jdbcWarnings="
         + jdbcWarnings
+        + " requests="
+        + requests
         + " violations="
         + errors;
   }
@@ -118,6 +121,10 @@ public final class OutputInspection {
         if (!EncodedEvent.valid(node)) fail("schema");
         else
           switch (node.get("event").asString()) {
+            case "http.request" -> {
+              requests++;
+              if (node.has("sql_unknown")) fail("sql-unknown");
+            }
             case "app.ready" -> ready++;
             case "framework.warn" -> {
               if (node.get("source").asString().equals("org.hibernate.orm.jdbc.error"))

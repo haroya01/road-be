@@ -53,6 +53,7 @@ class OutputInspectionTest {
         "acl:consumerKey",
         "jdbc:mysql://host",
         "Duplicate entry",
+        "Using generated security password: sample",
         "private-note",
         "note-spam",
         "note-abuse",

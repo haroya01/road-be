@@ -9,9 +9,17 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 interface FlagReceiptRepository extends Repository<FlagReceipt, FlagReceipt.Key> {
+  record State(boolean hidden, Long openedDay, Boolean reportedOpened) {}
+
   @Lock(LockModeType.PESSIMISTIC_WRITE)
-  @Query("select r.hidden from FlagReceipt r where r.viewer=:viewer and r.flag=:flag")
-  Optional<Boolean> lockHidden(UUID viewer, long flag);
+  @Query(
+      "select r.hidden,r.openedDay,r.reportedOpened from FlagReceipt r where r.viewer=:viewer and r.flag=:flag")
+  Optional<State> lock(UUID viewer, long flag);
+
+  @Modifying
+  @Query(
+      "update FlagReceipt r set r.hidden=true,r.reportedOpened=:opened where r.viewer=:viewer and r.flag=:flag")
+  void report(UUID viewer, long flag, boolean opened);
 
   @Modifying
   @Query("update FlagReceipt r set r.hidden=true where r.viewer=:viewer and r.flag=:flag")

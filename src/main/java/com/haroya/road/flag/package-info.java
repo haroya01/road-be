@@ -1,7 +1,7 @@
 @RoadModule(
     name = "flag",
     allowedDependencies = {"device", "moderation"},
-    exposedPackages = {},
+    exposedPackages = "com.haroya.road.flag.api",
     tables = {"people_flags", "flag_photos", "flag_days", "flag_receipts"})
 package com.haroya.road.flag;
 
