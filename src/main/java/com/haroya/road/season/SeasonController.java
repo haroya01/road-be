@@ -1,19 +1,25 @@
 package com.haroya.road.season;
 
+import com.haroya.road.device.api.CurrentDevice;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 @RestController
 class SeasonController {
   private final PublishedSeasons seasons;
   private final Clock clock;
+  private final Scores scores;
 
-  SeasonController(PublishedSeasons seasons, Clock clock) {
+  SeasonController(PublishedSeasons seasons, Clock clock, Scores scores) {
+    this.scores = scores;
     this.seasons = seasons;
     this.clock = clock.withZone(ZoneId.of("Asia/Tokyo"));
   }
@@ -21,6 +27,15 @@ class SeasonController {
   @GetMapping("/api/seasons/current")
   Season current() {
     return seasons.current(YearMonth.now(clock));
+  }
+
+  record Uploaded(String month) {}
+
+  @PutMapping("/api/me/scores")
+  Uploaded upload(CurrentDevice device, @RequestBody JsonNode body) {
+    var upload = ScoreUpload.from(body, LocalDate.now(clock));
+    scores.replace(device.id(), upload);
+    return new Uploaded(upload.month().toString());
   }
 
   record Past(String month, List<String> categories, List<Quest> quests, boolean finalized) {}
@@ -36,7 +51,7 @@ class SeasonController {
                     s.month(),
                     s.categories(),
                     s.quests(),
-                    today.getDayOfMonth() > 3 || !s.month().equals(previous.toString())))
+                    Season.closed(YearMonth.parse(s.month()), today)))
         .toList();
   }
 }

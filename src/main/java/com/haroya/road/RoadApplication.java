@@ -7,6 +7,16 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class RoadApplication {
 
   public static void main(String[] args) {
-    SpringApplication.run(RoadApplication.class, args);
+    int status = start(() -> SpringApplication.run(RoadApplication.class, args));
+    if (status != 0) System.exit(status);
+  }
+
+  static int start(Runnable launch) {
+    try {
+      launch.run();
+      return 0;
+    } catch (Throwable failure) {
+      return 1;
+    }
   }
 }
