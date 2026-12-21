@@ -10,6 +10,7 @@ import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.ReportQuery;
+import com.haroya.road.moderation.fixture.ReportFixture;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
@@ -97,7 +98,7 @@ class CommunityApiTest {
   @AfterEach
   void cleanup() {
     for (var id : members) {
-      jdbc.update("DELETE FROM reports WHERE reporter = UUID_TO_BIN(?)", id.toString());
+      ReportFixture.cleanup(jdbc, id);
     }
     jdbc.update(
         "DELETE FROM community_blocks WHERE blocker = UUID_TO_BIN(?)", reader.id().toString());
@@ -762,10 +763,41 @@ class CommunityApiTest {
     noContent(report(register("two"), id, "personal"));
     noContent(report(register("three"), id, "other"));
     assertThat(reportCount(id)).isEqualTo(3);
-    noContent(report(register("four"), id, "abuse"));
+    assertThat(hidden(id)).isFalse();
+    var fourth = register("four");
+    noContent(
+        contracts
+            .capture("community-moderation-fourth", () -> report(fourth, id, "abuse"))
+            .value());
+    assertThat(hidden(id)).isTrue();
+    noContent(report(fourth, id, "other"));
+    assertThat(hidden(root)).isFalse();
     assertThat(reportCount(id)).isEqualTo(4);
     assertThat(reportCount(root)).isZero();
     assertThat(posts.existsById(id)).isTrue();
+  }
+
+  private boolean hidden(long id) {
+    return jdbc.queryForObject(
+        "select moderation_hidden from community_posts where id=?", Boolean.class, id);
+  }
+
+  @Test
+  void hiddenParentsAndServicesRejectInteractionsButAllowOwnerDeletion() throws Exception {
+    long root = publish(author, null);
+    long child = publish(reader, root);
+    clock.set(NOW.plusSeconds(5));
+    long service = reportId();
+    for (var member : List.of(reader, register("two"), register("three"), register("four"))) {
+      noContent(report(member, root, "spam"));
+      noContent(report(member, service, "spam"));
+    }
+    var visitor = register("visitor");
+    rejected(post(visitor.token(), root, draft()), 404, "not_found");
+    rejected(report(visitor, child, "spam"), 404, "not_found");
+    rejected(agree(visitor, service + "/agreement", true), 404, "not_found");
+    noContent(delete(author, root));
+    noContent(delete(author, service));
   }
 
   @Test

@@ -9,6 +9,7 @@ import com.haroya.road.device.api.DeviceDirectory;
 import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.moderation.api.ReportIntake;
+import com.haroya.road.moderation.fixture.ReportFixture;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import java.nio.charset.StandardCharsets;
@@ -85,7 +86,7 @@ class NoteReadApiTest {
 
   @AfterEach
   void cleanup() {
-    jdbc.update("DELETE FROM reports WHERE reporter = UUID_TO_BIN(?)", reader.id().toString());
+    ReportFixture.cleanup(jdbc, reader.id());
     jdbc.update("DELETE FROM blocks WHERE blocker = UUID_TO_BIN(?)", reader.id().toString());
     for (Member member : members) {
       jdbc.update("DELETE FROM notes WHERE device_id = UUID_TO_BIN(?)", member.id().toString());

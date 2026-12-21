@@ -11,5 +11,5 @@ public interface ReportIntake {
     NOTE
   }
 
-  void accept(UUID reporter, Kind kind, String target, String reason, String note);
+  boolean accept(UUID reporter, Kind kind, String target, String reason, String note);
 }
