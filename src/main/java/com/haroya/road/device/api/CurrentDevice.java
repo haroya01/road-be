@@ -1,4 +1,4 @@
-package com.haroya.road.device;
+package com.haroya.road.device.api;
 
 import java.util.UUID;
 

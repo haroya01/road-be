@@ -1,0 +1,5 @@
+@junit | device-directory-mark | 1 | 0 | 0 | 0 | 1
+@junit | device-directory-missing | 1 | 0 | 0 | 0 | 1
+@junit | device-directory-batch | 1 | 0 | 0 | 0 | 1
+@junit | device-directory-unmatched | 1 | 0 | 0 | 0 | 1
+@junit | device-directory-empty | 0 | 0 | 0 | 0 | 0

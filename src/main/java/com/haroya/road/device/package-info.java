@@ -1,7 +1,7 @@
 @RoadModule(
     name = "device",
     allowedDependencies = {},
-    exposedPackages = {},
+    exposedPackages = "com.haroya.road.device.api",
     tables = "devices")
 package com.haroya.road.device;
 
