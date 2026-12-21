@@ -8,6 +8,7 @@ import java.util.HashMap;
 
 public final class OutputFilter extends Filter<ILoggingEvent> {
   private long rejected;
+  volatile LogOutput.Routes routes = () -> java.util.Set.of("UNMATCHED");
   private Instant latest = Instant.MIN;
   private Instant nextReport = Instant.MIN;
 
@@ -31,7 +32,7 @@ public final class OutputFilter extends Filter<ILoggingEvent> {
     return FilterReply.DENY;
   }
 
-  private static boolean allowed(ILoggingEvent event) {
+  private boolean allowed(ILoggingEvent event) {
     if (!LogFields.LOGGER.equals(event.getLoggerName())
         || event.getLevel() == null
         || event.getMessage() == null
@@ -40,12 +41,14 @@ public final class OutputFilter extends Filter<ILoggingEvent> {
         || (event.getMarkerList() != null && !event.getMarkerList().isEmpty())
         || !event.getMDCPropertyMap().isEmpty()) return false;
     var pairs = event.getKeyValuePairs();
-    if (pairs == null || pairs.size() > 5) return false;
+    boolean request = "http.request".equals(event.getMessage());
+    if (pairs == null || pairs.size() > (request ? 20 : 5)) return false;
     var fields = new HashMap<String, Object>();
     for (var pair : pairs) {
       if (pair.key == null || pair.value == null || fields.put(pair.key, pair.value) != null)
         return false;
     }
-    return LogFields.valid(event.getMessage(), event.getLevel().toString(), fields);
+    return LogFields.valid(event.getMessage(), event.getLevel().toString(), fields)
+        && (!request || routes.patterns().contains(fields.get("route")));
   }
 }

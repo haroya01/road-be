@@ -10,14 +10,193 @@ import ch.qos.logback.core.ConsoleAppender;
 import ch.qos.logback.core.UnsynchronizedAppenderBase;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.slf4j.spi.LoggingEventBuilder;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.logging.logback.StructuredLogEncoder;
 
 public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
+  public static final Set<String> METHODS =
+      Set.of("HEAD", "GET", "PUT", "POST", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT");
+  public static final Set<String> CODES =
+      Set.of(
+          "forbidden",
+          "not_found",
+          "block_target",
+          "report_target",
+          "report_reason",
+          "thread",
+          "location",
+          "body_length",
+          "cooldown",
+          "alight",
+          "text",
+          "photo",
+          "body_unreadable",
+          "request_id",
+          "report_note",
+          "block_page",
+          "invalid_card",
+          "odpt_unavailable",
+          "record",
+          "type_id",
+          "taken_at",
+          "already_submitted",
+          "daily_limit",
+          "challenge_limit",
+          "station",
+          "stations",
+          "since",
+          "category",
+          "season_unavailable",
+          "record_private",
+          "month",
+          "month_closed",
+          "value",
+          "completed_quests",
+          "nickname_control",
+          "nickname_length",
+          "nickname_taken",
+          "rename_cooldown",
+          "unauthorized",
+          "too_large",
+          "type_mismatch",
+          "missing_parameter",
+          "missing_part",
+          "unsupported_media_type",
+          "method_not_allowed",
+          "internal_error",
+          "other",
+          "http_4xx",
+          "http_5xx");
+
+  public interface Scope extends AutoCloseable {
+    @Override
+    void close();
+  }
+
+  public static final class RequestId {
+    private final String value = "r_" + UUID.randomUUID().toString().replace("-", "");
+
+    public String value() {
+      return value;
+    }
+
+    public Scope bind() {
+      return bindId(value);
+    }
+  }
+
+  private static Scope bindId(String id) {
+    var previous = MDC.getCopyOfContextMap();
+    MDC.setContextMap(Map.of("request_id", id));
+    return () -> restore(previous);
+  }
+
+  private static void restore(Map<String, String> previous) {
+    if (previous == null) MDC.clear();
+    else MDC.setContextMap(previous);
+  }
+
+  public interface Sql {
+    int count();
+
+    long totalMs();
+
+    long maxMs();
+
+    int maxAt();
+
+    boolean batch();
+
+    boolean slow();
+  }
+
+  public interface Routes {
+    Set<String> patterns();
+  }
+
+  public interface HttpRequest {
+    RequestId id();
+
+    String method();
+
+    String route();
+
+    int status();
+
+    Long durationMs();
+
+    String size();
+
+    boolean aborted();
+
+    boolean slowHttp();
+
+    Sql sql();
+
+    String error();
+
+    String fault();
+
+    String site();
+
+    List<String> frames();
+
+    String level();
+  }
+
+  @Autowired
+  void useRoutes(Routes routes) {
+    filter.routes = routes;
+  }
+
+  public Consumer<HttpRequest> requests() {
+    return request ->
+        emit(Level.valueOf(request.level()), "http.request", event -> addRequest(event, request));
+  }
+
+  private static LoggingEventBuilder addRequest(LoggingEventBuilder event, HttpRequest request) {
+    event =
+        event
+            .addKeyValue("request_id", request.id().value())
+            .addKeyValue("method", request.method())
+            .addKeyValue("route", request.route())
+            .addKeyValue("status", request.status())
+            .addKeyValue("response_size", request.size());
+    if (request.durationMs() != null)
+      event = event.addKeyValue("duration_ms", request.durationMs());
+    if (request.aborted()) event = event.addKeyValue("aborted", true);
+    if (request.slowHttp()) event = event.addKeyValue("slow_http", true);
+    var sql = request.sql();
+    if (sql == null) event = event.addKeyValue("sql_unknown", true);
+    else {
+      event =
+          event
+              .addKeyValue("sql_count", sql.count())
+              .addKeyValue("sql_ms", sql.totalMs())
+              .addKeyValue("sql_max_ms", sql.maxMs());
+      if (sql.count() > 0) event = event.addKeyValue("sql_max_at", sql.maxAt());
+      if (sql.batch()) event = event.addKeyValue("sql_batch", true);
+      if (sql.slow()) event = event.addKeyValue("slow_sql", true);
+    }
+    if (request.error() != null) event = event.addKeyValue("error_code", request.error());
+    if (request.fault() != null) {
+      event = event.addKeyValue("fault", request.fault()).addKeyValue("site", request.site());
+      if (!request.frames().isEmpty())
+        event = event.addKeyValue("frames", String.join(",", request.frames()));
+    }
+    return event;
+  }
+
   private final Map<String, Instant> next = new HashMap<>();
   private final AtomicBoolean ready = new AtomicBoolean();
   private volatile OutputFilter filter;
@@ -68,7 +247,7 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
   }
 
   public void ready() {
-    if (ready.compareAndSet(false, true)) emit(Level.INFO, "app.ready", null, null, null);
+    if (ready.compareAndSet(false, true)) emit(Level.INFO, "app.ready", UnaryOperator.identity());
   }
 
   @Override
@@ -90,9 +269,11 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
     emit(
         level,
         level == Level.WARN ? "framework.warn" : "framework.error",
-        source,
-        exception,
-        location(cause));
+        builder -> {
+          builder = builder.addKeyValue("source", source).addKeyValue("exception", exception);
+          String site = location(cause);
+          return site == null ? builder : builder.addKeyValue("site", site);
+        });
   }
 
   private static String location(IThrowableProxy cause) {
@@ -118,20 +299,16 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
     return true;
   }
 
-  private void emit(Level level, String name, String source, String exception, String site) {
+  private void emit(Level level, String name, UnaryOperator<LoggingEventBuilder> fields) {
     var previous = MDC.getCopyOfContextMap();
     try {
       MDC.clear();
       var logger = ((LoggerContext) getContext()).getLogger(LogFields.LOGGER);
       var event = base(logger, level);
-      if (source != null)
-        event = event.addKeyValue("source", source).addKeyValue("exception", exception);
-      if (site != null) event = event.addKeyValue("site", site);
-      event.log(name);
+      fields.apply(event).log(name);
       health(logger);
     } finally {
-      if (previous != null) MDC.setContextMap(previous);
-      else MDC.clear();
+      restore(previous);
     }
   }
 
