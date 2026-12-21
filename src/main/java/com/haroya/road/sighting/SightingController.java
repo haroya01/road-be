@@ -12,9 +12,12 @@ import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -25,10 +28,13 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 class SightingController {
   private final SightingRepository sightings;
+  private final SightingPhotoQuery photos;
   private final Clock clock;
   private final Set<String> types;
 
-  SightingController(SightingRepository sightings, Clock clock) throws IOException {
+  SightingController(SightingRepository sightings, SightingPhotoQuery photos, Clock clock)
+      throws IOException {
+    this.photos = photos;
     this.sightings = sightings;
     this.clock = clock;
     types =
@@ -42,6 +48,21 @@ class SightingController {
   @GetMapping("/api/me/sightings")
   List<Sighting.Item> mine(CurrentDevice device) {
     return sightings.mine(device.id());
+  }
+
+  @GetMapping("/api/sightings/{id}/photo")
+  ResponseEntity<byte[]> photo(
+      CurrentDevice device, @PathVariable long id, @RequestParam String size) {
+    var requested =
+        switch (size) {
+          case "thumb" -> SightingPhotoStore.Size.THUMB;
+          case "full" -> SightingPhotoStore.Size.FULL;
+          default -> throw SightingError.SIZE.exception();
+        };
+    return ResponseEntity.ok()
+        .contentType(MediaType.IMAGE_JPEG)
+        .cacheControl(CacheControl.noStore())
+        .body(photos.read(device.id(), id, requested));
   }
 
   @PostMapping(value = "/api/sightings", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

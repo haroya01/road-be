@@ -24,6 +24,20 @@ class BlockRepository {
         .isEmpty();
   }
 
+  boolean existsEitherWay(UUID first, UUID second) {
+    return !em.createQuery(
+            """
+            select b.blocked from Block b
+            where (b.blocker = :first and b.blocked = :second)
+               or (b.blocker = :second and b.blocked = :first)
+            """,
+            UUID.class)
+        .setParameter("first", first)
+        .setParameter("second", second)
+        .getResultList()
+        .isEmpty();
+  }
+
   void insert(Block block) {
     em.persist(block);
     em.flush();
