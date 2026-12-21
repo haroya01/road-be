@@ -10,7 +10,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -28,20 +27,6 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration {
-
-  @Bean
-  @Order(10)
-  @ConditionalOnBooleanProperty("road.admin.enabled")
-  SecurityFilterChain internalChain() {
-    return closed(EntryPoint.INTERNAL);
-  }
-
-  @Bean
-  @Order(20)
-  @ConditionalOnBooleanProperty("road.admin.enabled")
-  SecurityFilterChain adminChain() {
-    return closed(EntryPoint.ADMIN);
-  }
 
   @Bean
   @Order(30)

@@ -1,0 +1,8 @@
+@junit | admin-confirm | 2 | 1 | 2 | 0 | 5
+@junit | admin-create-options | 1 | 1 | 0 | 0 | 2
+@junit | admin-login-options | 1 | 1 | 0 | 0 | 2
+@junit | admin-login | 2 | 1 | 1 | 0 | 4
+@junit | admin-logout | 1 | 1 | 0 | 0 | 2
+@junit | admin-reauth | 2 | 1 | 1 | 0 | 4
+@junit | admin-recover | 2 | 2 | 1 | 0 | 5
+@junit | admin-register | 2 | 2 | 0 | 0 | 4

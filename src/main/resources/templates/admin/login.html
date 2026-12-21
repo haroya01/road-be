@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf" th:content="${_csrf.token}">
+  <title>관리자 로그인</title>
+  <link rel="stylesheet" href="/admin/assets/auth.css">
+  <script defer src="/admin/assets/passkey.js"></script>
+</head>
+<body>
+<main>
+  <h1>관리자 로그인</h1>
+  <button th:unless="${granted}" data-passkey="/admin/auth">패스키로 로그인</button>
+  <form th:if="${granted}" method="post" action="/admin/logout">
+    <p>로그인했습니다.</p>
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <button>로그아웃</button>
+  </form>
+  <p role="status"></p>
+</main>
+</body>
+</html>

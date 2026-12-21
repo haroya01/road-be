@@ -2,16 +2,26 @@ package com.haroya.road.find;
 
 import com.webauthn4j.anchor.KeyStoreTrustAnchorRepository;
 import com.webauthn4j.appattest.DeviceCheckManager;
+import com.webauthn4j.appattest.authenticator.DCAppleDeviceImpl;
+import com.webauthn4j.appattest.data.DCAssertionParameters;
+import com.webauthn4j.appattest.data.DCAssertionRequest;
 import com.webauthn4j.appattest.data.DCAttestationParameters;
 import com.webauthn4j.appattest.data.DCAttestationRequest;
 import com.webauthn4j.appattest.data.attestation.statement.AppleAppAttestAttestationStatement;
 import com.webauthn4j.appattest.server.DCServerProperty;
+import com.webauthn4j.data.attestation.authenticator.AAGUID;
+import com.webauthn4j.data.attestation.authenticator.AttestedCredentialData;
+import com.webauthn4j.data.attestation.authenticator.EC2COSEKey;
+import com.webauthn4j.data.attestation.statement.COSEAlgorithmIdentifier;
 import com.webauthn4j.data.client.challenge.DefaultChallenge;
 import com.webauthn4j.verifier.attestation.trustworthiness.certpath.DefaultCertPathTrustworthinessVerifier;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.ECPublicKey;
+import java.security.spec.X509EncodedKeySpec;
 
 final class AppleAttestVerifier implements AttestationVerifier {
   private final String appId;
@@ -54,8 +64,31 @@ final class AppleAttestVerifier implements AttestationVerifier {
         return new VerifiedKey(keyId, publicKey.getEncoded(), environment);
       }
     } catch (RuntimeException e) {
-      throw AttestationVerifier.invalid();
+      throw AttestInput.ATTESTATION.invalid();
     }
-    throw AttestationVerifier.invalid();
+    throw AttestInput.ATTESTATION.invalid();
+  }
+
+  @Override
+  public long verifyAssertion(
+      VerifiedKey key, long counter, byte[] challenge, byte[] payload, byte[] assertion) {
+    if (!environment.equals(key.environment)) throw AttestInput.ASSERTION.invalid();
+    try {
+      var publicKey =
+          (ECPublicKey)
+              KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(key.publicKey));
+      var credential =
+          new AttestedCredentialData(
+              AAGUID.NULL, key.keyId, EC2COSEKey.create(publicKey, COSEAlgorithmIdentifier.ES256));
+      var device = new DCAppleDeviceImpl(credential, null, counter, null);
+      var server = new DCServerProperty(appId, new DefaultChallenge(challenge));
+      var request = new DCAssertionRequest(key.keyId, assertion, AttestChallenge.digest(payload));
+      return manager
+          .validate(request, new DCAssertionParameters(server, device))
+          .getAuthenticatorData()
+          .getSignCount();
+    } catch (GeneralSecurityException | RuntimeException e) {
+      throw AttestInput.ASSERTION.invalid();
+    }
   }
 }
