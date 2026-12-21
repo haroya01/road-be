@@ -1,20 +1,26 @@
 package com.haroya.road.community;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
+import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.moderation.api.ReportIntake;
+import com.haroya.road.moderation.api.ReportQuery;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -43,12 +49,16 @@ class CommunityApiTest {
   private static final String LINE = "72d0b41dc2";
   private static final String FAMILY = "👨‍👩‍👧‍👦";
   @MockitoSpyBean CommunityPostRepository posts;
+  @MockitoSpyBean CommunityBlockRepository anonymousBlocks;
+  @Autowired ReportQuery queries;
+  @Autowired TransactionTemplate transactions;
   @Autowired TestClock clock;
   @Autowired JdbcTemplate jdbc;
   @Autowired JsonMapper json;
   @Autowired QueryContracts contracts;
   private RestClient client;
   private DeviceFixture devices;
+  private final List<UUID> members = new ArrayList<>();
   private Member author;
   private Member reader;
 
@@ -78,12 +88,18 @@ class CommunityApiTest {
     var token = issued.path("token").asString();
     var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
     devices.track(hash);
-    return new Member(token, issued.path("mark").asString(), devices.idFor(hash));
+    var id = devices.idFor(hash);
+    members.add(id);
+    return new Member(token, issued.path("mark").asString(), id);
   }
 
   @AfterEach
   void cleanup() {
-    jdbc.update("DELETE FROM reports WHERE reporter = UUID_TO_BIN(?)", reader.id().toString());
+    for (var id : members) {
+      jdbc.update("DELETE FROM reports WHERE reporter = UUID_TO_BIN(?)", id.toString());
+    }
+    jdbc.update(
+        "DELETE FROM community_blocks WHERE blocker = UUID_TO_BIN(?)", reader.id().toString());
     jdbc.update("DELETE FROM blocks WHERE blocker = UUID_TO_BIN(?)", reader.id().toString());
     jdbc.update(
         "DELETE FROM community_posts WHERE device_id IN (UUID_TO_BIN(?), UUID_TO_BIN(?))",
@@ -410,6 +426,227 @@ class CommunityApiTest {
                   Long.class,
                   author.id().toString()))
           .isOne();
+    }
+  }
+
+  private long publish(Member writer, Long parent) {
+    return created(post(writer.token(), parent, draft())).path("id").asLong();
+  }
+
+  private ResponseEntity<JsonNode> delete(Member member, long id) {
+    return send(member, client.delete().uri("/api/community/{id}", id));
+  }
+
+  private ResponseEntity<JsonNode> block(Member member, long id) {
+    return send(member, client.put().uri("/api/community/{id}/block", id));
+  }
+
+  private ResponseEntity<JsonNode> report(Member member, long id, String reason) {
+    return send(
+        member,
+        client.post().uri("/api/community/{id}/reports", id).body(Map.of("reason", reason)));
+  }
+
+  private ResponseEntity<JsonNode> send(Member member, RestClient.RequestHeadersSpec<?> request) {
+    if (member != null) request.headers(h -> h.setBearerAuth(member.token()));
+    return request.retrieve().toEntity(JsonNode.class);
+  }
+
+  private static void noContent(ResponseEntity<JsonNode> response) {
+    assertThat(response.getStatusCode().value()).as("%s", response.getBody()).isEqualTo(204);
+    assertThat(response.getBody()).isNull();
+  }
+
+  @Test
+  void moderationRequiresRegistration() throws Exception {
+    rejected(
+        contracts.capture("community-moderation-anonymous", () -> delete(null, 1)).value(),
+        401,
+        "unauthorized");
+    rejected(block(null, 1), 401, "unauthorized");
+    rejected(report(null, 1, "spam"), 401, "unauthorized");
+  }
+
+  @Test
+  void onlyAuthorDeletesAndParentDeletionCascades() throws Exception {
+    long root = publish(author, null);
+    long reply = publish(reader, root);
+    rejected(
+        contracts.capture("community-moderation-forbidden", () -> delete(reader, root)).value(),
+        403,
+        "forbidden");
+    rejected(delete(author, reply), 403, "forbidden");
+    noContent(contracts.capture("community-moderation-delete", () -> delete(author, root)).value());
+    assertThat(posts.existsById(root)).isFalse();
+    assertThat(posts.existsById(reply)).isFalse();
+    rejected(delete(author, root), 404, "not_found");
+    rejected(report(author, reply, "spam"), 404, "not_found");
+    rejected(block(reader, root), 404, "not_found");
+    rejected(post(reader.token(), root, draft()), 404, "not_found");
+  }
+
+  @Test
+  void replyAuthorCanDeleteOnlyTheirReply() {
+    long root = publish(author, null);
+    long reply = publish(reader, root);
+    noContent(delete(reader, reply));
+    assertThat(posts.existsById(root)).isTrue();
+    assertThat(posts.existsById(reply)).isFalse();
+  }
+
+  @Test
+  void rejectsSelfModerationAndBadReasons() throws Exception {
+    long id = publish(author, null);
+    rejected(
+        contracts.capture("community-moderation-self", () -> report(author, id, "spam")).value(),
+        400,
+        "report_target");
+    rejected(block(author, id), 400, "block_target");
+    for (var reason : List.of("SPAM", "fake", " ")) {
+      rejected(report(reader, id, reason), 400, "report_reason");
+    }
+    for (var body : List.of(Map.of(), Map.of("reason", 123), Map.of("reason", List.of("spam")))) {
+      rejected(
+          send(reader, client.post().uri("/api/community/{id}/reports", id).body(body)),
+          400,
+          "report_reason");
+    }
+    assertThat(reportCount(id)).isZero();
+  }
+
+  @Test
+  void anonymousBlockSurvivesRetriesAndDoesNotRevealTheMark() throws Exception {
+    long root = publish(author, null);
+    noContent(contracts.capture("community-moderation-block", () -> block(reader, root)).value());
+    noContent(
+        contracts.capture("community-moderation-block-repeat", () -> block(reader, root)).value());
+    clock.set(NOW.plusSeconds(5));
+    long second = publish(author, null);
+    noContent(block(reader, second));
+    rejected(post(reader.token(), second, draft()), 404, "not_found");
+    rejected(report(reader, root, "spam"), 404, "not_found");
+    var page = send(reader, client.get().uri("/api/me/blocks"));
+    assertThat(page.getStatusCode().value()).isEqualTo(200);
+    assertThat(page.getBody().path("marks").size()).isZero();
+    assertThat(page.getBody().toString()).doesNotContain(author.mark());
+    long other = publish(reader, null);
+    clock.set(NOW.plusSeconds(10));
+    publish(author, other);
+  }
+
+  @Test
+  void globalAndAnonymousBlocksRemainIndependent() {
+    long root = publish(author, null);
+    String path = "/api/people/{mark}/block";
+    noContent(send(reader, client.put().uri(path, author.mark())));
+    rejected(report(reader, root, "spam"), 404, "not_found");
+    noContent(block(reader, root));
+    noContent(send(reader, client.delete().uri(path, author.mark())));
+    rejected(post(reader.token(), root, draft()), 404, "not_found");
+    assertThat(reportCount(root)).isZero();
+  }
+
+  @Test
+  void rejectsExpiredTargetsAfterTheLastMicrosecond() {
+    long id = publish(author, null);
+    clock.set(END.minusNanos(1000));
+    noContent(report(reader, id, "abuse"));
+    clock.set(END);
+    rejected(report(reader, id, "abuse"), 404, "not_found");
+    rejected(block(reader, id), 404, "not_found");
+    rejected(delete(author, id), 404, "not_found");
+  }
+
+  private long reportCount(long id) {
+    return transactions.execute(
+        status -> queries.count(ReportIntake.Kind.COMMUNITY, Long.toString(id)));
+  }
+
+  @Test
+  void countsDistinctReportersAcrossTheThresholdForOneReply() throws Exception {
+    long root = publish(reader, null);
+    long id = publish(author, root);
+    noContent(
+        contracts.capture("community-moderation-report", () -> report(reader, id, "spam")).value());
+    noContent(
+        contracts
+            .capture("community-moderation-report-repeat", () -> report(reader, id, "other"))
+            .value());
+    assertThat(reportCount(id)).isOne();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT reason FROM reports WHERE reporter = UUID_TO_BIN(?) AND kind = 'community' AND target = ?",
+                String.class,
+                reader.id().toString(),
+                Long.toString(id)))
+        .isEqualTo("spam");
+    noContent(report(register("two"), id, "personal"));
+    noContent(report(register("three"), id, "other"));
+    assertThat(reportCount(id)).isEqualTo(3);
+    noContent(report(register("four"), id, "abuse"));
+    assertThat(reportCount(id)).isEqualTo(4);
+    assertThat(reportCount(root)).isZero();
+    assertThat(posts.existsById(id)).isTrue();
+  }
+
+  @Test
+  void simultaneousReportsCountOnce() throws Exception {
+    long id = publish(author, null);
+    together(() -> report(reader, id, "spam"), () -> report(reader, id, "abuse"));
+    assertThat(reportCount(id)).isOne();
+  }
+
+  @Test
+  void simultaneousBlocksOfTheSameAuthorAcrossPostsAreIdempotent() throws Exception {
+    long first = publish(author, null);
+    clock.set(NOW.plusSeconds(5));
+    long second = publish(author, null);
+    var inserting = new CyclicBarrier(2);
+    doAnswer(
+            call -> {
+              inserting.await(10, TimeUnit.SECONDS);
+              return call.callRealMethod();
+            })
+        .when(anonymousBlocks)
+        .insert(any());
+    together(() -> block(reader, first), () -> block(reader, second));
+    rejected(post(reader.token(), first, draft()), 404, "not_found");
+    rejected(post(reader.token(), second, draft()), 404, "not_found");
+  }
+
+  private void together(
+      Callable<ResponseEntity<JsonNode>> first, Callable<ResponseEntity<JsonNode>> second)
+      throws Exception {
+    var barrier = new CyclicBarrier(2);
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var attempts =
+          List.of(first, second).stream()
+              .map(
+                  action ->
+                      executor.submit(
+                          () -> {
+                            barrier.await(10, TimeUnit.SECONDS);
+                            return action.call();
+                          }))
+              .toList();
+      for (var attempt : attempts) noContent(attempt.get(15, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
+  void cannotReplyAfterParentDeletionWinsTheLock(@Autowired CommunityModeration moderation)
+      throws Exception {
+    long root = publish(author, null);
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      var reply =
+          transactions.execute(
+              status -> {
+                moderation.delete(new CurrentDevice(author.id(), "writer", author.mark()), root);
+                var result = executor.submit(() -> post(reader.token(), root, draft()));
+                verify(posts, timeout(10000).times(2)).lock(root);
+                return result;
+              });
+      rejected(reply.get(15, TimeUnit.SECONDS), 404, "not_found");
     }
   }
 }

@@ -10,8 +10,12 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 interface CommunityPostRepository extends JpaRepository<CommunityPost, Long> {
-  @Query("select p.deviceId from CommunityPost p where p.id = :id")
-  Optional<UUID> author(long id);
+  @Query(
+      """
+      select p.deviceId from CommunityPost p where p.id = :id and not exists
+        (select 1 from CommunityBlock b where b.blocker = :viewer and b.blocked = p.deviceId)
+      """)
+  Optional<UUID> unblockedAuthor(long id, UUID viewer);
 
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select p from CommunityPost p where p.id = :id")
