@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.haroya.road.device.api.DeviceDirectory;
 import com.haroya.road.device.api.DeviceDirectory.Author;
+import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.support.IntegrationTest;
@@ -22,6 +23,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolverComposite;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
@@ -115,6 +117,21 @@ class DeviceViewerTest {
       assertThat(found).containsExactlyElementsOf(order);
       assertThatThrownBy(found::clear).isInstanceOf(UnsupportedOperationException.class);
     }
+  }
+
+  @Test
+  void hiddenAuthorsKeepTheirPlaceAndMarkButLoseTheirName(
+      @Autowired ProfileReview review, @Autowired TransactionTemplate tx) throws Exception {
+    var first = author(register("first"));
+    var second = author(register("second"));
+    var ids = List.of(second.id(), UUID.randomUUID(), first.id(), second.id());
+    tx.executeWithoutResult(status -> review.setHidden(second.mark(), true));
+    var masked = new Author(second.id(), "匿名", second.mark());
+    assertThat(contracts.capture("device-directory-batch", () -> directory.findAll(ids)).value())
+        .containsExactly(masked, first);
+    assertThat(directory.byMark(second.mark())).contains(masked);
+    tx.executeWithoutResult(status -> review.setHidden(second.mark(), false));
+    assertThat(directory.findAll(ids)).containsExactly(second, first);
   }
 
   @Test

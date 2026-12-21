@@ -41,6 +41,9 @@ public class Device implements Persistable<UUID> {
   @Column(name = "renamed_at")
   private LocalDateTime renamedAt;
 
+  @Column(name = "moderation_hidden", nullable = false, insertable = false)
+  private boolean moderationHidden;
+
   @Transient private boolean isNew = true;
 
   protected Device() {}

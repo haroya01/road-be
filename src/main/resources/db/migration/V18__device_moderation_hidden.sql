@@ -1,0 +1,1 @@
+ALTER TABLE devices ADD COLUMN moderation_hidden BOOLEAN NOT NULL DEFAULT FALSE;
