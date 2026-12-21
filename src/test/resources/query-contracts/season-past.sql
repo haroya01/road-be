@@ -1,0 +1,2 @@
+select sc1_0.season_month,sc1_0.category,sc1_0.display_order from season_categories sc1_0 where sc1_0.season_month between ? and ? order by sc1_0.season_month desc,sc1_0.display_order
+select mq1_0.id,mq1_0.amount,mq1_0.display_order,mq1_0.kind,mq1_0.note,mq1_0.season_month,mq1_0.target,mq1_0.title from quests mq1_0 where mq1_0.season_month between ? and ? order by mq1_0.season_month desc,mq1_0.display_order
