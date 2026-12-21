@@ -4,21 +4,34 @@ on:
   pull_request:
     types: [opened, labeled, unlabeled, synchronize, reopened]
 
-permissions: {}
+concurrency:
+  group: pr-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  pull-requests: read
 
 jobs:
   labels:
     runs-on: ubuntu-latest
     steps:
       - name: Require exactly one type label and at least one area label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          EVENT: ${{ github.event.action }}
         run: |
-          types=$(jq '[.pull_request.labels[].name | select(startswith("type/"))] | length' "$GITHUB_EVENT_PATH")
-          areas=$(jq '[.pull_request.labels[].name | select(startswith("area/"))] | length' "$GITHUB_EVENT_PATH")
-          if [ "$types" -ne 1 ]; then
-            echo "::error::Expected exactly one type/* label, found $types."
-            exit 1
-          fi
-          if [ "$areas" -lt 1 ]; then
-            echo "::error::Expected at least one area/* label, found none."
-            exit 1
-          fi
+          check() {
+            labels=$(gh pr view "$PR_URL" --json labels --jq '[.labels[].name]')
+            types=$(jq '[.[] | select(startswith("type/"))] | length' <<<"$labels")
+            areas=$(jq '[.[] | select(startswith("area/"))] | length' <<<"$labels")
+            [ "$types" -eq 1 ] && [ "$areas" -ge 1 ]
+          }
+          attempts=1
+          if [ "$EVENT" = "opened" ]; then attempts=4; fi
+          for i in $(seq "$attempts"); do
+            if check; then exit 0; fi
+            if [ "$i" -lt "$attempts" ]; then sleep 5; fi
+          done
+          echo "::error::Expected exactly one type/* label and at least one area/* label, found $types type and $areas area."
+          exit 1
