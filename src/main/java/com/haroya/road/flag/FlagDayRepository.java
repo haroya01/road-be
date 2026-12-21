@@ -67,7 +67,7 @@ class FlagDayRepository {
         from (select distinct p.station as station from PeopleFlag p) s
         join lateral (
           select f.id as id, f.author as author from PeopleFlag f
-          where f.station=s.station and f.author not in :excluded
+          where f.station=s.station and f.moderationHidden=false and f.author not in :excluded
             and f.id not in :received
           order by f.station desc, f.id desc limit 32
         ) c
@@ -80,7 +80,19 @@ class FlagDayRepository {
         .getResultList();
   }
 
-  void save(FlagReceipt receipt) {
-    em.persist(receipt);
+  void save(UUID viewer, long day, long receivedAt, FlagHandout.Pick pick) {
+    em.createQuery(
+            """
+            insert into FlagReceipt (viewer,flag,day,slot,receivedAt,expiresDay)
+            select :viewer,f.id,:day,:slot,:receivedAt,:expiresDay
+            from PeopleFlag f where f.id=:flag and f.moderationHidden=false
+            """)
+        .setParameter("viewer", viewer)
+        .setParameter("flag", pick.flagId())
+        .setParameter("day", day)
+        .setParameter("slot", pick.slot())
+        .setParameter("receivedAt", receivedAt)
+        .setParameter("expiresDay", pick.expiresDay())
+        .executeUpdate();
   }
 }

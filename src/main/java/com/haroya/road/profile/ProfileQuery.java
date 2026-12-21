@@ -39,8 +39,7 @@ class ProfileQuery {
   Person person(Viewer viewer, String mark) {
     var author =
         devices
-            .byMark(mark)
-            .filter(candidate -> candidate.mark().equals(mark))
+            .visibleProfile(mark, viewer)
             .filter(candidate -> !blocks.hiddenBy(viewer).contains(candidate.id()))
             .orElseThrow(ProfileError.NOT_FOUND::exception);
     return new Person(
