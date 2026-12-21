@@ -1,5 +1,6 @@
 package com.haroya.road.record;
 
+import com.haroya.road.record.api.RecordWithdrawn;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -8,6 +9,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,11 +22,17 @@ class Records {
   private final RecordRepository repository;
   private final ObjectMapper mapper;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
-  Records(RecordRepository repository, ObjectMapper mapper, Clock clock) {
+  Records(
+      RecordRepository repository,
+      ObjectMapper mapper,
+      Clock clock,
+      ApplicationEventPublisher events) {
     this.repository = repository;
     this.mapper = mapper;
     this.clock = clock;
+    this.events = events;
   }
 
   record Uploaded(Instant updatedAt, int ridden, int visited) {}
@@ -64,6 +72,8 @@ class Records {
 
   @Transactional
   void withdraw(UUID device) {
-    repository.withdraw(device);
+    if (repository.withdraw(device) == 1) {
+      events.publishEvent(new RecordWithdrawn(device));
+    }
   }
 }
