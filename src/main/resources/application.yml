@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: road-be
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3307/road}
+    username: ${DB_USERNAME:road}
+    password: ${DB_PASSWORD:local-dev}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

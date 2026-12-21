@@ -1,0 +1,48 @@
+- name: type/feat
+  color: 1f883d
+  description: 새 기능
+- name: type/fix
+  color: d1242f
+  description: 버그 수정
+- name: type/chore
+  color: 6e7781
+  description: 빌드/설정/잡일
+- name: type/docs
+  color: 0969da
+  description: 문서
+- name: type/refactor
+  color: 8250df
+  description: 동작 변경 없는 구조 개선
+- name: type/test
+  color: bf8700
+  description: 테스트 추가/수정
+- name: type/perf
+  color: fbca04
+  description: 성능
+- name: area/app
+  color: 006b75
+  description: 애플리케이션 코드
+- name: area/db
+  color: c5def5
+  description: 스키마/마이그레이션
+- name: area/infra
+  color: 5319e7
+  description: 빌드/CI/도커
+- name: P0
+  color: b60205
+  description: 즉시 처리
+- name: P1
+  color: e99695
+  description: 이번 사이클
+- name: P2
+  color: f9d0c4
+  description: 여유 있을 때
+- name: status/blocked
+  color: d93f0b
+  description: 외부 의존으로 진행 불가
+- name: status/in-progress
+  color: 0e8a16
+  description: 작업 중
+- name: status/needs-review
+  color: a371f7
+  description: 리뷰 대기
