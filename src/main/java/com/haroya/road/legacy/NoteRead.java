@@ -6,9 +6,6 @@ import com.haroya.road.device.api.DeviceDirectory;
 import com.haroya.road.device.api.DeviceDirectory.Author;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.legacy.NoteQuery.Hidden;
-import com.haroya.road.moderation.api.BlockList;
-import com.haroya.road.moderation.api.ReportIntake.Kind;
-import com.haroya.road.moderation.api.ReportQuery;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -19,33 +16,23 @@ import org.springframework.transaction.annotation.Transactional;
 class NoteRead {
   private final NoteQuery query;
   private final DeviceDirectory devices;
-  private final BlockList blocks;
-  private final ReportQuery reports;
 
-  NoteRead(NoteQuery query, DeviceDirectory devices, BlockList blocks, ReportQuery reports) {
+  NoteRead(NoteQuery query, DeviceDirectory devices) {
     this.query = query;
     this.devices = devices;
-    this.blocks = blocks;
-    this.reports = reports;
   }
 
   record Page(List<Note.Item> notes, Long total, Long next) {}
 
   Page timeline(Viewer viewer, NoteQuery.Filter filter, int limit) {
-    var hidden = hidden(viewer);
+    var hidden = query.hidden(viewer);
     return page(viewer, hidden, null, query.timeline(hidden, filter, limit + 1), limit);
   }
 
   Page replies(Viewer viewer, long root, long after, int limit) {
-    var hidden = hidden(viewer);
+    var hidden = query.hidden(viewer);
     if (!query.hasRoot(hidden, root)) throw NoteError.NOT_FOUND.exception();
     return page(viewer, hidden, root, query.replies(hidden, root, after, limit + 1), limit);
-  }
-
-  private Hidden hidden(Viewer viewer) {
-    return new Hidden(
-        blocks.hiddenBy(viewer),
-        reports.reportedBy(viewer, Kind.NOTE).stream().map(Long::valueOf).toList());
   }
 
   private Page page(Viewer viewer, Hidden hidden, Long root, List<Note> rows, int limit) {

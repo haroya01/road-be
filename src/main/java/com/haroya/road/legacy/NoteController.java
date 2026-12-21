@@ -1,14 +1,22 @@
 package com.haroya.road.legacy;
 
+import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.Viewer;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 @RestController
 class NoteController {
@@ -18,9 +26,11 @@ class NoteController {
   private static final int PAGE = 30;
   private static final long LAST_SECOND = Instant.parse("9999-12-31T23:59:59Z").getEpochSecond();
   private final NoteRead read;
+  private final NoteWrite write;
 
-  NoteController(NoteRead read) {
+  NoteController(NoteRead read, NoteWrite write) {
     this.read = read;
+    this.write = write;
   }
 
   @GetMapping("/api/notes")
@@ -57,5 +67,21 @@ class NoteController {
       @RequestParam(defaultValue = "0") long after,
       @RequestParam(defaultValue = "" + PAGE) int limit) {
     return read.replies(viewer, id, after, Math.clamp(limit, 1, PAGE));
+  }
+
+  @PostMapping("/api/notes/{id}/replies")
+  @ResponseStatus(HttpStatus.CREATED)
+  Note.Item reply(CurrentDevice device, @PathVariable long id, @RequestBody JsonNode request) {
+    return write.reply(device, id, request.path("body"));
+  }
+
+  @PutMapping("/api/notes/{id}/like")
+  NoteWrite.LikeState like(CurrentDevice device, @PathVariable long id) {
+    return write.setLiked(device, id, true);
+  }
+
+  @DeleteMapping("/api/notes/{id}/like")
+  NoteWrite.LikeState unlike(CurrentDevice device, @PathVariable long id) {
+    return write.setLiked(device, id, false);
   }
 }
