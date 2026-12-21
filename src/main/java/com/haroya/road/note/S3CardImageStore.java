@@ -57,7 +57,9 @@ class S3CardImageStore implements CardImageStore, PhotoIndex {
             em.createQuery(
                     """
                 select i.objectKey from StoredImage i join Card c on c.id=i.cardId
-                where i.cardId=:id and i.role=:role and i.position=:position and c.publishAt<=:now
+                where i.cardId=:id and i.role=:role and i.position=:position
+                  and c.publishAt<=:now and c.moderationHidden=false
+                  and (i.role<>'back' or (c.showPhotos=true and i.position>=0 and i.position<c.backPhotoCount))
                 """,
                     String.class)
                 .setParameter("id", cardId)
