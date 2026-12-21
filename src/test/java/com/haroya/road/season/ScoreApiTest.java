@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.record.api.RecordWithdrawn;
+import com.haroya.road.season.api.QuestBadges;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
@@ -116,6 +117,45 @@ class ScoreApiTest {
                 .value())
         .isEqualTo(200);
     assertThat(done()).isEmpty();
+  }
+
+  @Test
+  void preservesTheRankingCountOnOmissionAndResetsItOnClear() {
+    publish();
+    accept(SMALL.formatted(""));
+    assertThat(completedCount()).isZero();
+    accept(MAX);
+    accept(SMALL.formatted(""));
+    assertThat(completedCount()).isEqualTo(3);
+    accept(NONE);
+    assertThat(completedCount()).isZero();
+  }
+
+  private int completedCount() {
+    return jdbc.queryForObject(
+        "select completed_count from monthly_scores where device=uuid_to_bin(?) and season_month='2027-01'",
+        Integer.class,
+        id);
+  }
+
+  @Test
+  void badgesOnlyIncludeVisiblePastCompletionsInQuestOrder(@Autowired QuestBadges badges)
+      throws Exception {
+    publish();
+    accept(MAX);
+    accept(MAX.replace("2027-01", "2026-12"));
+    var device = UUID.fromString(id);
+    assertThat(contracts.capture("season-ranking-badges", () -> badges.forDevice(device)).value())
+        .containsExactly(
+            new QuestBadges.Badge("2026-12", "2026-12-odakyu", "小田急線に乗る"),
+            new QuestBadges.Badge("2026-12", "2026-12-distance", "100km乗る"),
+            new QuestBadges.Badge("2026-12", "2026-12-kanagawa", "神奈川県で降りる"));
+    clock.set(Instant.parse("2027-01-31T15:00:00Z"));
+    var all = badges.forDevice(device);
+    assertThat(all).hasSize(6);
+    assertThat(all.getFirst().month()).isEqualTo("2027-01");
+    withdraw();
+    assertThat(badges.forDevice(device)).isEmpty();
   }
 
   @Test
