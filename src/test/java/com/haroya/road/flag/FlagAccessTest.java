@@ -1,0 +1,326 @@
+package com.haroya.road.flag;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
+
+import com.haroya.road.common.ApiException;
+import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.moderation.api.ReportIntake;
+import com.haroya.road.support.IntegrationTest;
+import com.haroya.road.support.QueryContracts;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+
+@IntegrationTest
+class FlagAccessTest {
+  @Autowired JdbcTemplate jdbc;
+  @Autowired FlagRepository flags;
+  @Autowired QueryContracts contracts;
+  @MockitoSpyBean ReportIntake reports;
+  @MockitoSpyBean FlagAccess access;
+  private DeviceFixture devices;
+  private RestClient client;
+  private User author;
+  private User reader;
+  private long flag;
+  private byte[] jpeg;
+
+  private record User(UUID id, String mark, String token) {}
+
+  @BeforeEach
+  void setup(@LocalServerPort int port) throws Exception {
+    devices = new DeviceFixture(jdbc);
+    client =
+        RestClient.builder()
+            .baseUrl("http://localhost:" + port)
+            .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {})
+            .build();
+    author = register("writer");
+    reader = register("reader");
+    var output = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), "jpeg", output);
+    jpeg = output.toByteArray();
+    flag = plant(jpeg);
+  }
+
+  private User register(String name) throws Exception {
+    var issued =
+        client
+            .post()
+            .uri("/api/devices")
+            .body(Map.of("nickname", name))
+            .retrieve()
+            .body(JsonNode.class);
+    String token = issued.get("token").asString();
+    var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+    devices.track(hash);
+    return new User(devices.idFor(hash), issued.get("mark").asString(), token);
+  }
+
+  private long plant(byte[] photo) {
+    var planted =
+        new PeopleFlag(
+            author.id(), UUID.randomUUID(), "s005093", "title", "body", photo, Instant.EPOCH);
+    flags.insert(planted, photo);
+    return planted.id();
+  }
+
+  private void receive(User user, Long openedDay) {
+    jdbc.update(
+        """
+      insert into flag_receipts(viewer,flag,day,slot,received_at,expires_day,opened_day)
+      values(uuid_to_bin(?),?,1,'N1',86400000,8,?)
+      """,
+        user.id().toString(),
+        flag,
+        openedDay);
+  }
+
+  @AfterEach
+  void cleanup() {
+    jdbc.update("delete from reports where reporter=uuid_to_bin(?)", reader.id().toString());
+    jdbc.update("delete from flag_receipts where flag=?", flag);
+    jdbc.update("delete from flag_photos where flag=?", flag);
+    jdbc.update("delete from people_flags where author=uuid_to_bin(?)", author.id().toString());
+    devices.close();
+  }
+
+  @Test
+  void bothRoutesRequireAuthentication() throws Exception {
+    var anonymous = new User(null, null, null);
+    var unknown = new User(null, null, UUID.randomUUID().toString());
+    unauthorized(contracts.capture("flag-access-anonymous", () -> photo(anonymous, flag)).value());
+    unauthorized(
+        contracts.capture("flag-access-anonymous", () -> hide(anonymous, false, "")).value());
+    unauthorized(contracts.capture("flag-access-unknown", () -> photo(unknown, flag)).value());
+    unauthorized(contracts.capture("flag-access-unknown", () -> hide(unknown, true, "")).value());
+  }
+
+  private static void unauthorized(ResponseEntity<?> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(401);
+  }
+
+  @Test
+  void returnsOnlyTheOwnersAndOpenersJpeg() throws Exception {
+    receive(reader, 2L);
+    image(contracts.capture("flag-photo", () -> photo(author, flag)).value());
+    image(contracts.capture("flag-photo", () -> photo(reader, flag)).value());
+    var stranger = register("other");
+    missing(contracts.capture("flag-photo", () -> photo(stranger, flag)).value());
+    missing(photo(reader, Long.MAX_VALUE));
+    long withoutPhoto = plant(null);
+    missing(contracts.capture("flag-photo", () -> photo(author, withoutPhoto)).value());
+  }
+
+  @Test
+  void unopenedReceiptCannotBorrowAnotherReadersAccess() throws Exception {
+    receive(reader, null);
+    receive(register("other"), 2L);
+    missing(contracts.capture("flag-photo", () -> photo(reader, flag)).value());
+    noContent(contracts.capture("flag-hide", () -> hide(reader, false, "ignored")).value());
+    noContent(contracts.capture("flag-hide-repeat", () -> hide(reader, false, "")).value());
+    assertThat(hidden()).isTrue();
+    assertThat(notes()).isEmpty();
+  }
+
+  @Test
+  void rechecksBlocksOnEachRequest() throws Exception {
+    receive(reader, 2L);
+    image(photo(reader, flag));
+    var path = "/api/people/{mark}/block";
+    try {
+      noContent(
+          client
+              .put()
+              .uri(path, author.mark())
+              .headers(h -> h.setBearerAuth(reader.token()))
+              .retrieve()
+              .toBodilessEntity());
+      missing(contracts.capture("flag-photo-blocked", () -> photo(reader, flag)).value());
+      image(photo(author, flag));
+    } finally {
+      noContent(
+          client
+              .delete()
+              .uri(path, author.mark())
+              .headers(h -> h.setBearerAuth(reader.token()))
+              .retrieve()
+              .toBodilessEntity());
+    }
+    image(photo(reader, flag));
+  }
+
+  @Test
+  void onlyRecipientsMayHideOrReport() throws Exception {
+    receive(register("other"), 2L);
+    for (var user : List.of(author, reader)) {
+      var denied = contracts.capture("flag-hide-missing", () -> hide(user, true, "")).value();
+      assertThat(denied.getStatusCode().value()).isEqualTo(404);
+      assertThat(denied.getBody().path("error").asString()).isEqualTo("not_found");
+    }
+    assertThat(
+            jdbc.queryForObject(
+                "select hidden from flag_receipts where flag=?", Boolean.class, flag))
+        .isFalse();
+    assertThat(notes()).isEmpty();
+  }
+
+  @Test
+  void reportPreservesOpeningAndFirstNoteAndHidesOnlyThisReceipt() throws Exception {
+    var other = register("other");
+    receive(reader, 2L);
+    receive(other, 2L);
+    String note = "👩‍👩‍👧‍👧".repeat(500);
+    noContent(
+        contracts.capture("flag-hide-report", () -> hide(reader, true, " " + note + " ")).value());
+    noContent(
+        contracts.capture("flag-hide-report-repeat", () -> hide(reader, true, "changed")).value());
+    assertThat(notes()).containsExactly(note);
+    assertThat(hidden()).isTrue();
+    assertThat(
+            jdbc.queryForObject(
+                "select opened_day from flag_receipts where viewer=uuid_to_bin(?) and flag=?",
+                Long.class,
+                reader.id().toString(),
+                flag))
+        .isEqualTo(2L);
+    missing(contracts.capture("flag-photo", () -> photo(reader, flag)).value());
+    image(photo(other, flag));
+    image(photo(author, flag));
+  }
+
+  @Test
+  void malformedRequestsAndOverlongReportsDoNotHide() {
+    receive(reader, 2L);
+    for (var body :
+        List.of(
+            Map.of(),
+            Map.of("report", "false", "note", ""),
+            Map.of("report", true, "note", 1),
+            Map.of("report", false))) {
+      assertThat(send(reader, body).getStatusCode().value()).isEqualTo(400);
+    }
+    var rejected = hide(reader, true, "a".repeat(501));
+    assertThat(rejected.getStatusCode().value()).isEqualTo(400);
+    assertThat(rejected.getBody().path("error").asString()).isEqualTo("report_note");
+    assertThat(hidden()).isFalse();
+    assertThat(notes()).isEmpty();
+    image(photo(reader, flag));
+  }
+
+  @Test
+  void failureAfterReportInsertRollsBackBothWrites() throws Exception {
+    receive(reader, 2L);
+    doAnswer(
+            call -> {
+              call.callRealMethod();
+              throw ApiException.conflict("report");
+            })
+        .doCallRealMethod()
+        .when(AopTestUtils.<ReportIntake>getUltimateTargetObject(reports))
+        .accept(reader.id(), ReportIntake.Kind.FLAG, Long.toString(flag), null, "note");
+    var failed = contracts.capture("flag-hide-report", () -> hide(reader, true, "note")).value();
+    assertThat(failed.getStatusCode().value()).isEqualTo(409);
+    assertThat(hidden()).isFalse();
+    assertThat(notes()).isEmpty();
+    image(photo(reader, flag));
+    noContent(hide(reader, true, "note"));
+    assertThat(notes()).containsExactly("note");
+  }
+
+  @Test
+  void concurrentReportsCommitOnce() throws Exception {
+    receive(reader, null);
+    var start = new CyclicBarrier(2);
+    doAnswer(
+            call -> {
+              start.await(10, TimeUnit.SECONDS);
+              return call.callRealMethod();
+            })
+        .when(AopTestUtils.<FlagAccess>getUltimateTargetObject(access))
+        .hide(reader.id(), flag, true, "first");
+    Callable<ResponseEntity<JsonNode>> request = () -> hide(reader, true, "first");
+    try (var workers = Executors.newFixedThreadPool(2)) {
+      var first = workers.submit(request);
+      var second = workers.submit(request);
+      noContent(first.get(20, TimeUnit.SECONDS));
+      noContent(second.get(20, TimeUnit.SECONDS));
+    }
+    assertThat(hidden()).isTrue();
+    assertThat(notes()).containsExactly("first");
+  }
+
+  private boolean hidden() {
+    return jdbc.queryForObject(
+        "select hidden from flag_receipts where viewer=uuid_to_bin(?) and flag=?",
+        Boolean.class,
+        reader.id().toString(),
+        flag);
+  }
+
+  private List<String> notes() {
+    return jdbc.queryForList(
+        "select note from reports where reporter=uuid_to_bin(?) and kind='flag' and target=? and reason is null",
+        String.class,
+        reader.id().toString(),
+        Long.toString(flag));
+  }
+
+  private ResponseEntity<byte[]> photo(User user, long id) {
+    var request = client.get().uri("/api/flags/{id}/photo", id);
+    if (user.token() != null) request.headers(h -> h.setBearerAuth(user.token()));
+    return request.retrieve().toEntity(byte[].class);
+  }
+
+  private ResponseEntity<JsonNode> hide(User user, boolean report, String note) {
+    return send(user, Map.of("report", report, "note", note));
+  }
+
+  private ResponseEntity<JsonNode> send(User user, Object body) {
+    var request = client.post().uri("/api/flags/{id}/hide", flag);
+    if (user.token() != null) request.headers(h -> h.setBearerAuth(user.token()));
+    return request.body(body).retrieve().toEntity(JsonNode.class);
+  }
+
+  private void image(ResponseEntity<byte[]> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_JPEG);
+    assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+    assertThat(response.getBody()).isEqualTo(jpeg);
+  }
+
+  private static void missing(ResponseEntity<byte[]> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(404);
+    assertThat(new String(response.getBody(), StandardCharsets.UTF_8))
+        .isEqualTo("{\"error\":\"not_found\"}");
+  }
+
+  private static void noContent(ResponseEntity<?> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(204);
+    assertThat(response.getBody()).isNull();
+  }
+}
