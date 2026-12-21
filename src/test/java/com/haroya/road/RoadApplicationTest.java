@@ -2,39 +2,28 @@ package com.haroya.road;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.queryaudit.core.contract.QueryContractScope;
+import com.haroya.road.support.IntegrationTest;
+import com.haroya.road.support.QueryContracts;
 import io.queryaudit.core.model.QueryRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.client.RestClient;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.mysql.MySQLContainer;
 import tools.jackson.databind.JsonNode;
 
-@Testcontainers
-@SpringBootTest(
-    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = {
-      "query-audit.contracts.path=src/test/resources/query-contracts",
-      "management.endpoint.health.show-details=always"
-    })
+@IntegrationTest
 class RoadApplicationTest {
 
-  @Container @ServiceConnection static final MySQLContainer mysql = new MySQLContainer("mysql:8.4");
-
   @Test
-  void flywayInitializesMySql(@Autowired JdbcTemplate jdbc, @Autowired QueryContractScope contracts)
+  void flywayInitializesMySql(@Autowired JdbcTemplate jdbc, @Autowired QueryContracts contracts)
       throws Exception {
     try (var connection = jdbc.getDataSource().getConnection()) {
       var metadata = connection.getMetaData();
       assertThat(metadata.getDatabaseProductName()).isEqualTo("MySQL");
       assertThat(metadata.getDatabaseMajorVersion()).isEqualTo(8);
+      assertThat(metadata.getDatabaseMinorVersion()).isEqualTo(4);
     }
     var sql = "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0";
     var history = contracts.capture("flyway-history", () -> jdbc.queryForObject(sql, Long.class));
@@ -43,8 +32,7 @@ class RoadApplicationTest {
   }
 
   @Test
-  void healthIsUp(@LocalServerPort int port, @Autowired QueryContractScope contracts)
-      throws Exception {
+  void healthIsUp(@LocalServerPort int port, @Autowired QueryContracts contracts) throws Exception {
     var client = RestClient.create("http://localhost:" + port);
     var captured =
         contracts.capture(
@@ -57,7 +45,6 @@ class RoadApplicationTest {
     assertThat(health.at("/components/db/status").asString()).isEqualTo("UP");
     assertThat(health.at("/components/db/details/validationQuery").asString())
         .isEqualTo("isValid()");
-    contracts.verify(captured);
     assertThat(captured.queries()).isEmpty();
   }
 }

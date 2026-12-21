@@ -1,15 +1,15 @@
 package com.haroya.road.device;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.queryaudit.core.contract.CapturedQueries;
-import io.queryaudit.core.contract.QueryContractScope;
+import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.support.IntegrationTest;
+import com.haroya.road.support.QueryContracts;
+import com.haroya.road.support.TestClock;
+import io.queryaudit.core.contract.QueryContractViolation;
 import io.queryaudit.core.detector.MissingIndexDetector;
 import io.queryaudit.mysql.MySqlIndexMetadataProvider;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -22,45 +22,38 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntFunction;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.RestClient;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.mysql.MySQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-@Testcontainers
-@SpringBootTest(
-    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = "query-audit.contracts.path=src/test/resources/query-contracts")
+@IntegrationTest
 class DeviceApiTest {
-  @Container @ServiceConnection static final MySQLContainer mysql = new MySQLContainer("mysql:8.4");
   private static final Instant START = Instant.parse("2026-01-01T00:00:00.123456Z");
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
-  @MockitoBean Clock clock;
+  @Autowired TestClock clock;
   @Autowired JdbcTemplate jdbc;
+  private DeviceFixture devices;
   private RestClient client;
 
   @BeforeEach
   void setup(@LocalServerPort int port) {
-    jdbc.update("DELETE FROM devices");
-    when(clock.instant()).thenReturn(START);
+    devices = new DeviceFixture(jdbc);
+    clock.set(START);
     client =
         RestClient.builder()
             .baseUrl("http://localhost:" + port)
@@ -68,23 +61,57 @@ class DeviceApiTest {
             .build();
   }
 
+  @AfterEach
+  void cleanup() {
+    devices.close();
+  }
+
+  @Test
+  void failedContractStillCleansUpRegistration(@Autowired QueryContracts contracts) {
+    assertThatThrownBy(() -> contracts.capture("actuator-health", () -> register("mismatch")))
+        .isInstanceOf(QueryContractViolation.class);
+    devices.close();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM devices WHERE nickname_key = ?", Long.class, "mismatch"))
+        .isZero();
+  }
+
+  @RepeatedTest(2)
+  void cleanupPreservesAnotherOwnersDevice() {
+    try (var other = new DeviceFixture(jdbc)) {
+      var marker = post(other, Map.of("nickname", "marker")).getBody();
+      var owned = registerToken("owned");
+      devices.close();
+      assertThat(me("Bearer " + owned).getStatusCode().value()).isEqualTo(401);
+      assertThat(me("Bearer " + marker.path("token").asString()).getStatusCode().value())
+          .isEqualTo(200);
+    }
+  }
+
   @Test
   void assignedUuidIsNewOnlyUntilPersisted(
       @Autowired DeviceRepository repository, @Autowired DeviceHashes hashes) {
     UUID id = UUID.randomUUID();
+    byte[] hash = DeviceHashes.tokenHash(UUID.randomUUID());
     var device =
         new Device(
             id,
-            DeviceHashes.tokenHash(UUID.randomUUID()),
+            hash,
             new Nickname("Tokyo"),
             hashes.mark(id),
             LocalDateTime.ofInstant(START, ZoneOffset.UTC));
     assertThat(device.isNew()).isTrue();
     assertThat(repository.saveAndFlush(device)).isSameAs(device);
+    devices.track(hash);
     assertThat(device.isNew()).isFalse();
 
     UUID stored =
-        UUID.fromString(jdbc.queryForObject("SELECT BIN_TO_UUID(id) FROM devices", String.class));
+        UUID.fromString(
+            jdbc.queryForObject(
+                "SELECT BIN_TO_UUID(id) FROM devices WHERE mark = ?",
+                String.class,
+                hashes.mark(id)));
     assertThat(stored).isEqualTo(id);
     Device loaded = repository.findById(stored).orElseThrow();
     assertThat(loaded.getId()).isEqualTo(id);
@@ -92,7 +119,7 @@ class DeviceApiTest {
   }
 
   @Test
-  void deviceLifecycleAndQueries(@Autowired QueryContractScope contracts) throws Exception {
+  void deviceLifecycleAndQueries(@Autowired QueryContracts contracts) throws Exception {
     var registration = contracts.capture("device-register", () -> register("　か\u3099🚃 "));
     var issued = registration.value().getBody();
     String token = issued.path("token").asString();
@@ -106,9 +133,11 @@ class DeviceApiTest {
         {"token":"%s","nickname":"が🚃","mark":"%s"}
         """
             .formatted(token, mark));
-    verifyQueries(contracts, registration);
     byte[] hash = DeviceHashes.tokenHash(UUID.fromString(token));
-    assertThat(jdbc.queryForObject("SELECT token_hash FROM devices", byte[].class)).isEqualTo(hash);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT token_hash FROM devices WHERE mark = ?", byte[].class, mark))
+        .isEqualTo(hash);
 
     var rename = contracts.capture("device-rename", () -> rename("Bearer " + token, " Ｔaro "));
     assertResponse(
@@ -118,7 +147,6 @@ class DeviceApiTest {
         {"nickname":"Ｔaro","mark":"%s"}
         """
             .formatted(mark));
-    verifyQueries(contracts, rename);
 
     var me = contracts.capture("device-me", () -> me("Bearer " + token));
     assertResponse(
@@ -128,7 +156,6 @@ class DeviceApiTest {
         {"nickname":"Ｔaro","mark":"%s","recordPublic":false,"recordUpdatedAt":null}
         """
             .formatted(mark));
-    verifyQueries(contracts, me);
 
     try (var connection = jdbc.getDataSource().getConnection()) {
       var indexes = new MySqlIndexMetadataProvider().getIndexMetadata(connection);
@@ -142,24 +169,19 @@ class DeviceApiTest {
     assertThat(((Number) plan.get("rows")).intValue()).isOne();
   }
 
-  private void verifyQueries(QueryContractScope contracts, CapturedQueries<?> capture)
-      throws Exception {
-    contracts.verify(capture);
-    var path = Path.of("src/test/resources/query-contracts", capture.contractId() + ".sql");
-    assertThat(capture.queries())
-        .extracting(q -> q.sql().strip().replaceAll("\\s+", " "))
-        .containsExactlyElementsOf(Files.readAllLines(path));
-  }
-
   @ParameterizedTest
   @NullSource
   @ValueSource(
       strings = {"Basic token", "Bearer invalid", "Bearer 00000000-0000-4000-8000-000000000001"})
   void rejectsMissingMalformedAndUnknownCredentials(String header) {
-    registerToken("registered");
+    String token = registerToken("registered");
     assertResponse(me(header), 401, "{\"error\":\"unauthorized\"}");
     assertResponse(rename(header, "other"), 401, "{\"error\":\"unauthorized\"}");
-    assertThat(jdbc.queryForObject("SELECT nickname FROM devices", String.class))
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT nickname FROM devices WHERE token_hash = ?",
+                String.class,
+                DeviceHashes.tokenHash(UUID.fromString(token))))
         .isEqualTo("registered");
   }
 
@@ -169,11 +191,11 @@ class DeviceApiTest {
     String length = "{\"error\":\"nickname_length\",\"max\":12}";
     assertResponse(register("🚃".repeat(13)), 400, length);
     assertResponse(rename(bearer, "　 "), 400, length);
-    assertResponse(post("{}"), 400, length);
+    assertResponse(post(devices, "{}"), 400, length);
     String control = "{\"error\":\"nickname_control\"}";
     assertResponse(register("ab\tcd"), 400, control);
     assertResponse(rename(bearer, "ab\ncd"), 400, control);
-    assertResponse(post("{"), 400, "{\"error\":\"body_unreadable\"}");
+    assertResponse(post(devices, "{"), 400, "{\"error\":\"body_unreadable\"}");
     assertResponse(
         send(
             client
@@ -202,9 +224,9 @@ class DeviceApiTest {
 
   @Test
   void renameAndProfileKeepTheMarkIssuedUnderAnEarlierPepper() {
-    String bearer = "Bearer " + registerToken("before");
-    UUID id =
-        UUID.fromString(jdbc.queryForObject("SELECT BIN_TO_UUID(id) FROM devices", String.class));
+    String token = registerToken("before");
+    String bearer = "Bearer " + token;
+    UUID id = devices.idFor(DeviceHashes.tokenHash(UUID.fromString(token)));
     String previousMark = new DeviceHashes("previous-test").mark(id);
     jdbc.update(
         "UPDATE devices SET mark = ? WHERE id = UUID_TO_BIN(?)", previousMark, id.toString());
@@ -233,11 +255,11 @@ class DeviceApiTest {
     String bearer = "Bearer " + registerToken("first");
     assertThat(rename(bearer, "second").getStatusCode().value()).isEqualTo(200);
     registerToken("first");
-    when(clock.instant()).thenReturn(START.plusSeconds(3600).minusNanos(1000));
+    clock.set(START.plusSeconds(3600).minusNanos(1000));
     assertResponse(
         rename(bearer, "third"), 429, "{\"error\":\"rename_cooldown\",\"seconds\":3600}");
     assertThat(me(bearer).getBody().path("nickname").asString()).isEqualTo("second");
-    when(clock.instant()).thenReturn(START.plusSeconds(3600));
+    clock.set(START.plusSeconds(3600));
     assertThat(rename(bearer, "third").getStatusCode().value()).isEqualTo(200);
   }
 
@@ -249,7 +271,12 @@ class DeviceApiTest {
         .filteredOn(r -> r.getStatusCode().value() != 201)
         .hasSize(7)
         .allSatisfy(r -> assertResponse(r, 409, "{\"error\":\"nickname_taken\"}"));
-    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM devices", Long.class)).isOne();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM devices WHERE nickname_key = ?",
+                Long.class,
+                new Nickname("Tokyo").key()))
+        .isOne();
   }
 
   @Test
@@ -299,12 +326,17 @@ class DeviceApiTest {
   }
 
   private ResponseEntity<JsonNode> register(String nickname) {
-    return post(Map.of("nickname", nickname));
+    return post(devices, Map.of("nickname", nickname));
   }
 
-  private ResponseEntity<JsonNode> post(Object body) {
-    return send(
-        client.post().uri("/api/devices").contentType(MediaType.APPLICATION_JSON).body(body));
+  private ResponseEntity<JsonNode> post(DeviceFixture owner, Object body) {
+    var response =
+        send(client.post().uri("/api/devices").contentType(MediaType.APPLICATION_JSON).body(body));
+    if (response.getStatusCode().value() == 201) {
+      owner.track(
+          DeviceHashes.tokenHash(UUID.fromString(response.getBody().path("token").asString())));
+    }
+    return response;
   }
 
   private ResponseEntity<JsonNode> rename(String header, String nickname) {
