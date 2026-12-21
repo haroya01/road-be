@@ -1,0 +1,69 @@
+package com.haroya.road.moderation;
+
+import com.haroya.road.device.api.CurrentDevice;
+import com.haroya.road.device.api.DeviceDirectory;
+import com.haroya.road.device.api.Viewer;
+import com.haroya.road.moderation.api.BlockList;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class Blocks implements BlockList {
+  static final int PAGE_SIZE = 50;
+  private final BlockRepository blocks;
+  private final DeviceDirectory devices;
+  private final Clock clock;
+
+  Blocks(BlockRepository blocks, DeviceDirectory devices, Clock clock) {
+    this.blocks = blocks;
+    this.devices = devices;
+    this.clock = clock;
+  }
+
+  @Transactional
+  void block(CurrentDevice device, String mark) {
+    UUID blocked = target(device, mark);
+    if (blocks.exists(device.id(), blocked)) return;
+    blocks.insert(
+        new Block(device.id(), blocked, LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)));
+  }
+
+  @Transactional
+  void unblock(CurrentDevice device, String mark) {
+    blocks.unblock(device.id(), target(device, mark));
+  }
+
+  private UUID target(CurrentDevice device, String mark) {
+    return devices
+        .byMark(mark)
+        .filter(author -> author.mark().equals(mark) && !author.id().equals(device.id()))
+        .orElseThrow(ModerationError.BLOCK_TARGET::badRequest)
+        .id();
+  }
+
+  @Override
+  @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
+  public Set<UUID> hiddenBy(Viewer viewer) {
+    return viewer.isAnonymous() ? Set.of() : blocks.hiddenBy(viewer.id());
+  }
+
+  record Page(List<String> marks, String nextCursor) {}
+
+  @Transactional(readOnly = true)
+  Page page(CurrentDevice device, String cursor, int limit) {
+    if (limit < 1 || limit > PAGE_SIZE) throw ModerationError.BLOCK_PAGE.badRequest();
+    var after = cursor == null ? null : BlockCursor.decode(cursor);
+    var rows = blocks.page(device.id(), after, limit + 1);
+    var page = rows.subList(0, Math.min(rows.size(), limit));
+    var ids = page.stream().map(BlockCursor::blocked).toList();
+    var marks = devices.findAll(ids).stream().map(DeviceDirectory.Author::mark).toList();
+    return new Page(marks, rows.size() > limit ? page.getLast().encode() : null);
+  }
+}
