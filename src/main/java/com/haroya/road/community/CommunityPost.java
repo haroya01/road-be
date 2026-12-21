@@ -42,6 +42,7 @@ class CommunityPost {
 
   private Instant createdAt;
   private Instant expiresAt;
+  private boolean moderationHidden;
 
   protected CommunityPost() {}
 
@@ -61,7 +62,16 @@ class CommunityPost {
     return deviceId;
   }
 
+  void hide() {
+    moderationHidden = true;
+  }
+
   void requireVisible(Instant now) {
+    requireActive(now);
+    if (moderationHidden) throw CommunityError.NOT_FOUND.exception();
+  }
+
+  void requireActive(Instant now) {
     if (createdAt.isAfter(now) || !expiresAt.isAfter(now)) {
       throw CommunityError.NOT_FOUND.exception();
     }

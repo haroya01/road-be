@@ -1,11 +1,13 @@
-@junit | moderation-report-create | 3 | 1 | 0 | 0 | 4
+@junit | moderation-report-create | 4 | 2 | 0 | 0 | 6
 @junit | moderation-report-repeat | 3 | 0 | 0 | 0 | 3
 @junit | moderation-report-anonymous | 0 | 0 | 0 | 0 | 0
 @junit | moderation-report-unknown-token | 1 | 0 | 0 | 0 | 1
 @junit | moderation-report-invalid-target | 2 | 0 | 0 | 0 | 2
 @junit | moderation-report-invalid-reason | 1 | 0 | 0 | 0 | 1
-@junit | moderation-report-intake | 1 | 1 | 0 | 0 | 2
+@junit | moderation-report-intake | 2 | 2 | 0 | 0 | 4
 @junit | moderation-report-guest | 0 | 0 | 0 | 0 | 0
 @junit | moderation-report-targets | 1 | 0 | 0 | 0 | 1
 @junit | moderation-report-count | 1 | 0 | 0 | 0 | 1
 @junit | moderation-report-intake-repeat | 1 | 0 | 0 | 0 | 1
+@junit | moderation-report-fourth | 4 | 1 | 2 | 0 | 7
+@junit | moderation-report-invalid-mark | 1 | 0 | 0 | 0 | 1
