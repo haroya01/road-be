@@ -37,7 +37,8 @@ final class ApiSignatures {
   private static void checkType(String location, JavaType type, List<String> errors) {
     for (var raw : type.getAllInvolvedRawTypes()) {
       var c = raw.getBaseComponentType();
-      if (c.isAnnotatedWith(Entity.class)
+      if (c.getName().startsWith("jakarta.persistence.")
+          || c.isAnnotatedWith(Entity.class)
           || c.isAssignableTo(Repository.class)
           || c.isAnnotatedWith(org.springframework.stereotype.Repository.class)
           || c.isAssignableTo(Page.class)) {
@@ -45,7 +46,7 @@ final class ApiSignatures {
             location
                 + " exposes "
                 + c.getName()
-                + ". Use an API type instead of an entity, repository or Page");
+                + ". Use an API type instead of a JPA type, entity, repository or Page");
       }
     }
   }

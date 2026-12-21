@@ -10,6 +10,8 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import examples.Migrations;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class ModuleRulesTest {
   private static final JavaClasses good = new ClassFileImporter().importPackages("examples.good");
@@ -66,13 +68,30 @@ class ModuleRulesTest {
 
   @Test
   void exposedSignaturesExcludeEntitiesRepositoriesAndPagesEvenInsideGenerics() {
-    assertThat(shop.signatureErrors()).isEmpty();
     assertThat(broken.signatureErrors())
         .anySatisfy(error -> assertThat(error).contains("Catalog.list", "seller.Item"))
         .anySatisfy(error -> assertThat(error).contains("Catalog.save", "seller.Item"))
         .anySatisfy(error -> assertThat(error).contains("Catalog.<init>", "Items"))
         .anySatisfy(error -> assertThat(error).contains("Catalog.page", "domain.Page"))
         .anySatisfy(error -> assertThat(error).contains("Buyer exposes"));
+  }
+
+  @Test
+  void publicDtosAndInternalPersistenceTypesAreAllowed() {
+    assertThat(shop.signatureErrors()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "Catalog.manager(), jakarta.persistence.EntityManager",
+    "Catalog.lock, jakarta.persistence.LockModeType",
+    "Catalog.<init>, jakarta.persistence.EntityManagerFactory",
+    "Catalog.queries, jakarta.persistence.Query",
+    "Filter.predicates(), jakarta.persistence.criteria.Predicate"
+  })
+  void exposedSignaturesExcludePersistenceTypes(String location, String type) {
+    assertThat(broken.signatureErrors())
+        .anySatisfy(error -> assertThat(error).contains(location, " exposes " + type + "."));
   }
 
   @Test
