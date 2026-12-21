@@ -1,6 +1,5 @@
 package com.haroya.road.note;
 
-import static com.haroya.road.note.CardMetaTest.CLOCK;
 import static com.haroya.road.note.CardMetaTest.STATION;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -215,7 +214,7 @@ class CardUploadTest {
   }
 
   private static CardUpload prepare(Part... parts) {
-    return CardUpload.prepare(List.of(parts), CLOCK, new Random(19));
+    return CardUpload.prepare(List.of(parts));
   }
 
   private static void reject(Part... parts) {

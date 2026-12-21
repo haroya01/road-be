@@ -1,9 +1,13 @@
 package com.haroya.road.note;
 
-import java.time.Clock;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.random.RandomGenerator;
+import java.util.UUID;
+import tools.jackson.databind.json.JsonMapper;
 
 final class CardUpload {
   private static final int MAX_BACK_PHOTOS = 12;
@@ -31,7 +35,32 @@ final class CardUpload {
     this.backPhotos = backPhotos;
   }
 
-  static CardUpload prepare(List<Part> parts, Clock clock, RandomGenerator random) {
+  private static MessageDigest sha256() {
+    try {
+      return MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  byte[] requestHash(UUID author) {
+    return sha256().digest((author + ":" + meta.requestId()).getBytes(StandardCharsets.US_ASCII));
+  }
+
+  byte[] fingerprint(JsonMapper json) {
+    var hash = sha256();
+    update(hash, json.writeValueAsBytes(meta));
+    update(hash, image);
+    for (byte[] photo : backPhotos) update(hash, photo);
+    return hash.digest();
+  }
+
+  private static void update(MessageDigest hash, byte[] data) {
+    hash.update(ByteBuffer.allocate(Integer.BYTES).putInt(data.length).array());
+    hash.update(data);
+  }
+
+  static CardUpload prepare(List<Part> parts) {
     if (parts.size() > MAX_BACK_PHOTOS + 2) throw new IllegalArgumentException("too many parts");
     byte[] meta = null;
     byte[] image = null;
@@ -54,7 +83,7 @@ final class CardUpload {
       }
     }
     if (meta == null || image == null) throw new IllegalArgumentException("missing card part");
-    CardMeta validated = CardMeta.parse(meta, backs.size(), clock, random);
+    CardMeta validated = CardMeta.parse(meta, backs.size());
     CardImage front = CardImage.decode(image);
     return new CardUpload(
         validated,
