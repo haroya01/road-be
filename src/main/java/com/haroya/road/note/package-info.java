@@ -2,7 +2,7 @@
     name = "note",
     allowedDependencies = {"device", "moderation"},
     exposedPackages = {},
-    tables = {"cards", "card_images"})
+    tables = {"cards", "card_images", "card_likes"})
 package com.haroya.road.note;
 
 import com.haroya.road.common.RoadModule;

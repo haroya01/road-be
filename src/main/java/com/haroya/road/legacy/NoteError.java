@@ -1,0 +1,24 @@
+package com.haroya.road.legacy;
+
+import com.haroya.road.common.ApiException;
+import org.springframework.http.HttpStatus;
+
+enum NoteError {
+  NOT_FOUND(HttpStatus.NOT_FOUND, "not_found"),
+  STATION(HttpStatus.BAD_REQUEST, "station"),
+  STATIONS(HttpStatus.BAD_REQUEST, "stations"),
+  CATEGORY(HttpStatus.BAD_REQUEST, "category"),
+  SINCE(HttpStatus.BAD_REQUEST, "since");
+
+  private final HttpStatus status;
+  private final String code;
+
+  NoteError(HttpStatus status, String code) {
+    this.status = status;
+    this.code = code;
+  }
+
+  ApiException exception() {
+    return new ApiException(status, code);
+  }
+}
