@@ -56,6 +56,36 @@ tasks.withType(Test).configureEach {
 	systemProperty 'junit.jupiter.testclass.order.default', 'org.junit.jupiter.api.ClassOrderer$Random'
 	environment 'MARK_PEPPER', 'test-only'
 	maxHeapSize = '3g'
+	maxParallelForks = 1
+	outputs.upToDateWhen { false }
+	def completed = false
+	def violations
+	doFirst {
+		def urls = classpath.files.collect { it.toURI().toURL() } as URL[]
+		def loader = new URLClassLoader(urls, ClassLoader.platformClassLoader)
+		def inspection = loader.loadClass('com.haroya.road.support.OutputInspection').getConstructor().newInstance()
+		addTestOutputListener({ descriptor, event ->
+			inspection.accept(event.destination == TestOutputEvent.Destination.StdErr, event.message)
+		} as TestOutputListener)
+		addTestListener([
+			beforeSuite: {}, beforeTest: {}, afterTest: { descriptor, result -> },
+			afterSuite: { suite, result ->
+				if (suite.parent != null) return
+				try {
+					def selected = !filter.commandLineIncludePatterns.empty
+					inspection.finish(!selected, !selected && filter.includePatterns.empty)
+					logger.lifecycle(inspection.summary())
+					violations = inspection.violations()
+					completed = true
+				} finally {
+					loader.close()
+				}
+			}
+		] as TestListener)
+	}
+	doLast {
+		if (!completed || violations) throw new GradleException("Test output inspection failed: ${violations}")
+	}
 }
 
 tasks.named('test') {
@@ -81,7 +111,6 @@ tasks.register('quickTest', Test) {
 	classpath = sourceSets.test.runtimeClasspath
 	dependsOn 'spotlessCheck', 'commentRatchet', 'testClasses'
 	jacoco.enabled = false
-	outputs.upToDateWhen { false }
 	doFirst {
 		withSelection { selection ->
 			selection.patterns().each { filter.includeTestsMatching(it) }

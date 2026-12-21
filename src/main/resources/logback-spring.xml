@@ -1,0 +1,29 @@
+<configuration>
+    <springProfile name="!local">
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <filter class="com.haroya.road.common.logging.OutputFilter"/>
+            <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+                <format>logstash</format>
+            </encoder>
+        </appender>
+    </springProfile>
+    <springProfile name="local">
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <filter class="com.haroya.road.common.logging.OutputFilter"/>
+            <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
+                <pattern>@timestamp=%date{yyyy-MM-dd'T'HH:mm:ss.SSSXXX,UTC} level=%level event=%msg %kvp{NONE}%nopex%n</pattern>
+            </encoder>
+        </appender>
+    </springProfile>
+    <appender name="FRAMEWORK" class="com.haroya.road.common.logging.LogOutput"/>
+    <logger name="org.hibernate.SQL" level="OFF"/>
+    <logger name="org.hibernate.SQL_SLOW" level="OFF"/>
+    <logger name="org.hibernate.orm.jdbc.bind" level="OFF"/>
+    <logger name="org.hibernate.orm.jdbc.extract" level="OFF"/>
+    <logger name="road.events" level="INFO" additivity="false">
+        <appender-ref ref="CONSOLE"/>
+    </logger>
+    <root level="WARN">
+        <appender-ref ref="FRAMEWORK"/>
+    </root>
+</configuration>
