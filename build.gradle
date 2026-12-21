@@ -52,6 +52,7 @@ tasks.named('compileTestJava') {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	environment 'MARK_PEPPER', 'test-only'
 	maxHeapSize = '3g'
 	finalizedBy jacocoTestReport
 }
