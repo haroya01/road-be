@@ -54,6 +54,12 @@ class Blocks implements BlockList {
     return viewer.isAnonymous() ? Set.of() : blocks.hiddenBy(viewer.id());
   }
 
+  @Override
+  @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
+  public boolean blockedBetween(UUID first, UUID second) {
+    return blocks.existsEitherWay(first, second);
+  }
+
   record Page(List<String> marks, String nextCursor) {}
 
   @Transactional(readOnly = true)

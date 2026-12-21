@@ -4,6 +4,7 @@ import com.haroya.road.sighting.api.SightingCounts;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
@@ -55,6 +56,13 @@ class SightingRepository implements SightingCounts {
     if (types.contains(submission.typeId())) throw SightingError.DUPLICATE.exception();
     if (types.size() >= DAILY_LIMIT) throw SightingError.LIMIT.exception();
     return types.size() + 1;
+  }
+
+  Optional<UUID> owner(long id) {
+    return Optional.ofNullable(
+        em.createQuery("select s.deviceId from Sighting s where s.id=:id", UUID.class)
+            .setParameter("id", id)
+            .getSingleResultOrNull());
   }
 
   @Transactional(readOnly = true)

@@ -6,11 +6,12 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.Id;
 import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
+import java.util.Optional;
 import org.springframework.stereotype.Repository;
 
 @Repository
 class MysqlSightingPhotoStore implements SightingPhotoStore {
-  @Entity
+  @Entity(name = "SightingPhoto")
   @Table(name = "sighting_photos")
   static class Photo {
     @Id private long sighting;
@@ -36,6 +37,17 @@ class MysqlSightingPhotoStore implements SightingPhotoStore {
 
   MysqlSightingPhotoStore(EntityManager em) {
     this.em = em;
+  }
+
+  @Override
+  public Optional<byte[]> load(long id, Size size) {
+    String query =
+        switch (size) {
+          case THUMB -> "select p.thumbnail from SightingPhoto p where p.sighting=:id";
+          case FULL -> "select p.jpeg from SightingPhoto p where p.sighting=:id";
+        };
+    return Optional.ofNullable(
+        em.createQuery(query, byte[].class).setParameter("id", id).getSingleResultOrNull());
   }
 
   @Override

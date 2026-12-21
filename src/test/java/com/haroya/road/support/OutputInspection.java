@@ -25,6 +25,7 @@ public final class OutputInspection {
   private static final Pattern UNICODE = Pattern.compile("\\\\u([0-9a-fA-F]{4})");
   private static final Map<String, Pattern> RULES =
       Map.of(
+          "generated-password", Pattern.compile("(?i)generated security password"),
           "bearer", Pattern.compile("(?i)bearer\\s"),
           "consumer-key", Pattern.compile("(?i)acl(:|%3a)consumerKey"),
           "jdbc", Pattern.compile("(?i)jdbc:[a-z0-9_-]+:"),

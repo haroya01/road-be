@@ -31,7 +31,9 @@ class Scores {
       throw SeasonError.COMPLETIONS.exception();
     }
 
-    em.merge(new MonthlyScore(device, upload));
+    var score = em.find(MonthlyScore.class, new MonthlyScore.Key(device, season.month()));
+    if (score == null) em.persist(new MonthlyScore(device, upload));
+    else score.replace(upload);
     em.merge(new AllTimeScore(device, upload.allTimeStations()));
     if (completed == null) return;
     em.flush();

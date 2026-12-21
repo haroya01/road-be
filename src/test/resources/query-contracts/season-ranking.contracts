@@ -1,0 +1,4 @@
+@junit | season-ranking-invalid | 0 | 0 | 0 | 0 | 0
+@junit | season-ranking-small | 2 | 0 | 0 | 0 | 2
+@junit | season-ranking-window | 10 | 0 | 0 | 0 | 10
+@junit | season-ranking-badges | 1 | 0 | 0 | 0 | 1

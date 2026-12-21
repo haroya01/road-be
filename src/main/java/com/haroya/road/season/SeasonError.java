@@ -7,6 +7,7 @@ enum SeasonError {
   UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "season_unavailable"),
   PRIVATE(HttpStatus.FORBIDDEN, "record_private"),
   MONTH(HttpStatus.BAD_REQUEST, "month"),
+  CATEGORY(HttpStatus.BAD_REQUEST, "category"),
   CLOSED(HttpStatus.BAD_REQUEST, "month_closed"),
   VALUE(HttpStatus.BAD_REQUEST, "value"),
   COMPLETIONS(HttpStatus.BAD_REQUEST, "completed_quests");
