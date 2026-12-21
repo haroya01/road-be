@@ -3,6 +3,7 @@ package com.haroya.road.architecture;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.haroya.road.RoadApplication;
+import com.haroya.road.common.RoadModule;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -12,6 +13,8 @@ import com.tngtech.archunit.lang.ArchRule;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
+import java.util.TreeMap;
 
 @AnalyzeClasses(
     packagesOf = RoadApplication.class,
@@ -29,6 +32,18 @@ class ModuleArchitectureTest {
   @ArchTest
   static void declareEachFeatureInItsRootPackageInfo(JavaClasses classes) {
     assertThat(new ModuleRules(ROOT, classes).declarationErrors()).isEmpty();
+  }
+
+  @ArchTest
+  static void selectionUsesAllRuntimeDependencies(JavaClasses classes) throws Exception {
+    var expected = new TreeMap<String, Set<String>>();
+    for (var type : classes) {
+      if (type.isAnnotatedWith(RoadModule.class)) {
+        var module = type.reflect().getAnnotation(RoadModule.class);
+        expected.put(module.name(), Set.of(module.allowedDependencies()));
+      }
+    }
+    assertThat(TestSelection.graph(Path.of("."))).isNotEmpty().isEqualTo(expected);
   }
 
   @ArchTest
