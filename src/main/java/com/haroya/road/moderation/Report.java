@@ -1,5 +1,6 @@
 package com.haroya.road.moderation;
 
+import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.moderation.api.TextPolicy;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -8,6 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -39,6 +41,10 @@ class Report {
 
   @Column(nullable = false)
   private LocalDateTime createdAt;
+
+  static String kindName(Kind kind) {
+    return kind.name().toLowerCase(Locale.ROOT);
+  }
 
   protected Report() {}
 
