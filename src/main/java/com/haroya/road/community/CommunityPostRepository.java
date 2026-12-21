@@ -21,6 +21,11 @@ interface CommunityPostRepository extends JpaRepository<CommunityPost, Long> {
   @Query("select p from CommunityPost p where p.id = :id")
   Optional<CommunityPost> lock(long id);
 
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query(
+      "select p from CommunityPost p where p.id=(select child.parentId from CommunityPost child where child.id=:id)")
+  Optional<CommunityPost> lockParent(long id);
+
   record Latest(long postNumber, Instant createdAt, Instant expiresAt) {
     private static final Duration COOLDOWN = Duration.ofSeconds(5);
 

@@ -1,0 +1,13 @@
+ALTER TABLE flag_photos
+    DROP COLUMN jpeg,
+    ADD COLUMN object_key VARCHAR(128) NOT NULL UNIQUE;
+
+ALTER TABLE card_images
+    DROP COLUMN jpeg,
+    ADD COLUMN object_key VARCHAR(128) NOT NULL UNIQUE;
+
+ALTER TABLE sighting_photos
+    DROP COLUMN jpeg,
+    DROP COLUMN thumbnail,
+    ADD COLUMN full_key VARCHAR(128) NOT NULL UNIQUE,
+    ADD COLUMN thumb_key VARCHAR(128) NOT NULL UNIQUE;

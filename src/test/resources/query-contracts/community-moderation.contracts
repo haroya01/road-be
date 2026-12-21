@@ -2,7 +2,8 @@
 @junit | community-moderation-forbidden | 2 | 0 | 0 | 0 | 2
 @junit | community-moderation-block | 3 | 1 | 0 | 0 | 4
 @junit | community-moderation-block-repeat | 3 | 0 | 0 | 0 | 3
-@junit | community-moderation-report | 5 | 1 | 0 | 0 | 6
-@junit | community-moderation-report-repeat | 5 | 0 | 0 | 0 | 5
-@junit | community-moderation-self | 2 | 0 | 0 | 0 | 2
+@junit | community-moderation-report | 7 | 2 | 0 | 0 | 9
+@junit | community-moderation-report-repeat | 6 | 0 | 0 | 0 | 6
+@junit | community-moderation-self | 3 | 0 | 0 | 0 | 3
 @junit | community-moderation-anonymous | 0 | 0 | 0 | 0 | 0
+@junit | community-moderation-fourth | 7 | 1 | 2 | 0 | 10

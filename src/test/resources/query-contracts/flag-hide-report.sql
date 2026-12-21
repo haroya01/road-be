@@ -3,4 +3,6 @@ select pf1_0.moderation_hidden from people_flags pf1_0 where pf1_0.id=? for upda
 select fr1_0.hidden,fr1_0.opened_day,fr1_0.reported_opened from flag_receipts fr1_0 where fr1_0.viewer=? and fr1_0.flag=? for update of fr1_0
 update flag_receipts fr1_0 set hidden=true,reported_opened=? where fr1_0.viewer=? and fr1_0.flag=?
 select r1_0.id from reports r1_0 where r1_0.reporter=? and r1_0.kind=? and r1_0.target=? limit ?
-insert into reports (created_at,kind,note,reason,reporter,target) values (?,?,?,?,?,?)
+select mc1_0.case_number,mc1_0.first_at,mc1_0.hidden_at,mc1_0.hidden_by,mc1_0.kind,mc1_0.last_at,mc1_0.pending_count,mc1_0.round_no,mc1_0.target,mc1_0.total_count,mc1_0.version from moderation_cases mc1_0 where mc1_0.kind=? and mc1_0.target=? for update of mc1_0
+insert into reports (created_at,kind,note,reason,reporter,round_no,target) values (?,?,?,?,?,?,?)
+insert into moderation_cases (first_at,hidden_at,hidden_by,kind,last_at,pending_count,round_no,target,total_count,version,case_number) values (?,?,?,?,?,?,?,?,?,?,?)

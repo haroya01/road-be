@@ -1,0 +1,125 @@
+package com.haroya.road.note;
+
+import com.haroya.road.storage.api.PhotoIndex;
+import com.haroya.road.storage.api.PhotoObjects;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Id;
+import jakarta.persistence.IdClass;
+import jakarta.persistence.Table;
+import java.net.URI;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+@Repository
+class S3CardImageStore implements CardImageStore, PhotoIndex {
+  private final EntityManager em;
+  private final PhotoObjects objects;
+
+  private final Clock clock;
+  private final Duration ttl;
+
+  S3CardImageStore(
+      EntityManager em,
+      PhotoObjects objects,
+      Clock clock,
+      @Value("${note.image-url-ttl}") Duration ttl) {
+    this.objects = objects;
+    this.clock = clock;
+    if (ttl.toSeconds() < 1 || ttl.compareTo(Duration.ofDays(7)) > 0)
+      throw new IllegalArgumentException("note.image-url-ttl");
+    this.ttl = ttl;
+    this.em = em;
+  }
+
+  @Override
+  public void put(long cardId, String role, int position, byte[] jpeg) {
+    String key = prefix() + cardId + "/" + UUID.randomUUID() + "/" + role + "-" + position + ".jpg";
+    objects.put(key, jpeg);
+    em.persist(new StoredImage(cardId, role, position, key));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<URI> presign(long cardId, String role, int position) {
+    return Optional.ofNullable(
+            em.createQuery(
+                    """
+                select i.objectKey from StoredImage i join Card c on c.id=i.cardId
+                where i.cardId=:id and i.role=:role and i.position=:position and c.publishAt<=:now
+                """,
+                    String.class)
+                .setParameter("id", cardId)
+                .setParameter("role", role)
+                .setParameter("position", position)
+                .setParameter("now", LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))
+                .getSingleResultOrNull())
+        .map(key -> objects.presign(key, ttl));
+  }
+
+  @Override
+  public void deleteAfterCommit(long cardId) {
+    var keys =
+        em.createQuery("select i.objectKey from StoredImage i where i.cardId=:id", String.class)
+            .setParameter("id", cardId)
+            .getResultList();
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            keys.forEach(objects::delete);
+          }
+        });
+  }
+
+  @Override
+  public String prefix() {
+    return "cards/";
+  }
+
+  @Override
+  public List<String> referenced(List<String> keys) {
+    return em.createQuery(
+            "select i.objectKey from StoredImage i where i.objectKey in :keys", String.class)
+        .setParameter("keys", keys)
+        .getResultList();
+  }
+
+  @Entity(name = "StoredImage")
+  @Table(name = "card_images")
+  @IdClass(StoredImage.Key.class)
+  static class StoredImage {
+    record Key(long cardId, String role, int position) {}
+
+    @Id private long cardId;
+
+    @Id
+    @Column(length = 8)
+    private String role;
+
+    @Id private int position;
+
+    @Column(nullable = false, length = 128)
+    private String objectKey;
+
+    protected StoredImage() {}
+
+    StoredImage(long cardId, String role, int position, String objectKey) {
+      this.cardId = cardId;
+      this.role = role;
+      this.position = position;
+      this.objectKey = objectKey;
+    }
+  }
+}

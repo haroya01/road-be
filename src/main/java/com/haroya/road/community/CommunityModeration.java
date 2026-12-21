@@ -34,13 +34,14 @@ class CommunityModeration {
   }
 
   void delete(CurrentDevice device, long id) {
-    var post = lock(id);
+    var post = lockActive(id);
     if (!post.author().equals(device.id())) throw CommunityError.FORBIDDEN.exception();
     posts.delete(post);
   }
 
   void block(CurrentDevice device, long id) {
-    var author = lock(id).author();
+    var post = lockActive(id);
+    var author = post.author();
     if (author.equals(device.id())) throw CommunityError.BLOCK_TARGET.exception();
     if (!anonymousBlocks.exists(device.id(), author)) {
       anonymousBlocks.insert(new CommunityBlock(device.id(), author));
@@ -49,16 +50,20 @@ class CommunityModeration {
 
   void report(CurrentDevice device, long id, String reason) {
     if (!REASONS.contains(reason)) throw CommunityError.REPORT_REASON.exception();
-    var author = lock(id).author();
+    var parent = posts.lockParent(id);
+    var post = lockActive(id);
+    parent.ifPresent(root -> root.requireVisible(clock.instant()));
+    var author = post.author();
     if (author.equals(device.id())) throw CommunityError.REPORT_TARGET.exception();
     if (blocks.hiddenBy(new Viewer(device.id(), device.mark())).contains(author)
         || anonymousBlocks.exists(device.id(), author)) throw CommunityError.NOT_FOUND.exception();
-    reports.accept(device.id(), ReportIntake.Kind.COMMUNITY, Long.toString(id), reason, null);
+    if (reports.accept(device.id(), ReportIntake.Kind.COMMUNITY, Long.toString(id), reason, null))
+      post.hide();
   }
 
-  private CommunityPost lock(long id) {
+  private CommunityPost lockActive(long id) {
     var post = posts.lock(id).orElseThrow(CommunityError.NOT_FOUND::exception);
-    post.requireVisible(clock.instant());
+    post.requireActive(clock.instant());
     return post;
   }
 }

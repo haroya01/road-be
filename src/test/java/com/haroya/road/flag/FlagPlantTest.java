@@ -8,9 +8,11 @@ import static org.mockito.Mockito.verify;
 
 import com.haroya.road.common.ApiException;
 import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.storage.api.PhotoObjects;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
+import com.haroya.road.support.TestS3;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -27,6 +29,7 @@ import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,12 +44,16 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.client.RestClient;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 @IntegrationTest
 class FlagPlantTest {
+  @Autowired TestS3 s3;
+  @Autowired PhotoObjects objects;
+  @Autowired S3FlagPhotoStore index;
   @Autowired JdbcTemplate jdbc;
   @Autowired JsonMapper json;
   @Autowired QueryContracts contracts;
@@ -268,9 +275,14 @@ class FlagPlantTest {
     post.put("photo", Base64.getEncoder().encodeToString(original));
     var flag = created(contracts.capture("flag-plant-photo", this::submit).value());
     assertThat(flag.path("content").path("hasPhoto").asBoolean()).isTrue();
-    byte[] stored =
+    String key =
         jdbc.queryForObject(
-            "SELECT jpeg FROM flag_photos WHERE flag=?", byte[].class, flag.get("id").asLong());
+            "SELECT object_key FROM flag_photos WHERE flag=?",
+            String.class,
+            flag.get("id").asLong());
+    assertThat(key).startsWith("flags/" + flag.get("id").asLong() + "/");
+    assertThat(index.referenced(List.of(key, "absent"))).containsExactly(key);
+    byte[] stored = objects.get(key).orElseThrow();
     assertThat(new String(stored, StandardCharsets.ISO_8859_1)).doesNotContain("Exif");
     var image = ImageIO.read(new ByteArrayInputStream(stored));
     assertThat(image.getWidth()).isEqualTo(16);
@@ -342,17 +354,38 @@ class FlagPlantTest {
   }
 
   @Test
+  void uploadOutageRollsBack() throws Exception {
+    post.put("photo", Base64.getEncoder().encodeToString(jpeg(24, 16)));
+    s3.failNext(PutObjectRequest.class);
+    error(submit(), 503, "photo_storage_unavailable");
+    assertThat(count()).isZero();
+  }
+
+  @Test
   void failureAfterWritingPhotoRollsBackAndReleasesRequestId() throws Exception {
     post.put("photo", Base64.getEncoder().encodeToString(jpeg(24, 16)));
+    var failed = new AtomicLong();
     doAnswer(
             call -> {
               call.callRealMethod();
+              failed.set(call.getArgument(0, Long.class));
               throw ApiException.conflict("storage");
             })
         .doCallRealMethod()
         .when(photos)
         .save(anyLong(), any());
     error(submit(), 409, "storage");
+    assertThat(s3.keys("flags/" + failed.get() + "/")).hasSize(1);
+    int before = s3.reads();
+    var missing =
+        client
+            .get()
+            .uri("/api/flags/{id}/photo", failed.get())
+            .headers(h -> h.setBearerAuth(token))
+            .retrieve()
+            .toEntity(JsonNode.class);
+    error(missing, 404, "not_found");
+    assertThat(s3.reads()).isEqualTo(before);
     assertThat(count()).isZero();
     created(submit());
     assertThat(count()).isOne();

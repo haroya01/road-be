@@ -10,6 +10,8 @@ import com.haroya.road.flag.api.FlagReview;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
+import com.haroya.road.support.RequestOutput;
+import com.haroya.road.support.TestS3;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -37,13 +39,15 @@ import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import tools.jackson.databind.JsonNode;
 
 @IntegrationTest
 class FlagAccessTest {
+  @Autowired TestS3 s3;
   @Autowired JdbcTemplate jdbc;
   @Autowired FlagRepository flags;
-  @Autowired FlagReview review;
+  @MockitoSpyBean FlagReview review;
   @Autowired TransactionTemplate transactions;
   @Autowired QueryContracts contracts;
   @MockitoSpyBean ReportIntake reports;
@@ -71,6 +75,22 @@ class FlagAccessTest {
     ImageIO.write(new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), "jpeg", output);
     jpeg = output.toByteArray();
     flag = plant(jpeg);
+  }
+
+  @Test
+  void readOutageReturnsServiceUnavailableAndLogsOneWarning() throws Exception {
+    s3.failNext(GetObjectRequest.class);
+    try (var output = new RequestOutput()) {
+      var response = photo(author, flag);
+      assertThat(response.getStatusCode().value()).isEqualTo(503);
+      assertThat(new String(response.getBody(), StandardCharsets.UTF_8))
+          .isEqualTo("{\"error\":\"photo_storage_unavailable\"}");
+      var event = output.find(response.getHeaders().get("X-Request-Id"), 503);
+      assertThat(event.get("error_code").asString()).isEqualTo("photo_storage_unavailable");
+      assertThat(event.get("level").asString()).isEqualTo("WARN");
+      assertThat(event.has("fault")).isFalse();
+    }
+    image(photo(author, flag));
   }
 
   private User register(String name) throws Exception {
@@ -108,7 +128,8 @@ class FlagAccessTest {
 
   @AfterEach
   void cleanup() {
-    jdbc.update("delete from reports where reporter=uuid_to_bin(?)", reader.id().toString());
+    jdbc.update("delete from moderation_cases where kind='flag' and target=?", Long.toString(flag));
+    jdbc.update("delete from reports where kind='flag' and target=?", Long.toString(flag));
     jdbc.update("delete from flag_receipts where flag=?", flag);
     jdbc.update(
         "delete from flag_photos where flag in (select id from people_flags where author=uuid_to_bin(?))",
@@ -138,10 +159,12 @@ class FlagAccessTest {
     image(contracts.capture("flag-photo", () -> photo(author, flag)).value());
     image(contracts.capture("flag-photo", () -> photo(reader, flag)).value());
     var stranger = register("other");
+    int before = s3.reads();
     missing(contracts.capture("flag-photo", () -> photo(stranger, flag)).value());
     missing(photo(reader, Long.MAX_VALUE));
     long withoutPhoto = plant(null);
     missing(contracts.capture("flag-photo", () -> photo(author, withoutPhoto)).value());
+    assertThat(s3.reads()).isEqualTo(before);
   }
 
   @Test
@@ -154,13 +177,17 @@ class FlagAccessTest {
     noContent(hide(reader, false, ""));
     image(photo(other, flag));
     setHidden(true);
+    int reads = s3.reads();
     for (var user : List.of(author, reader, other)) {
       missing(contracts.capture("flag-photo", () -> photo(user, flag)).value());
     }
+    assertThat(s3.reads()).isEqualTo(reads);
     setHidden(false);
     image(photo(author, flag));
     image(photo(other, flag));
+    int afterRestore = s3.reads();
     missing(photo(reader, flag));
+    assertThat(s3.reads()).isEqualTo(afterRestore);
     assertThat(notes()).isEmpty();
   }
 
@@ -261,7 +288,9 @@ class FlagAccessTest {
   void unopenedReceiptCannotBorrowAnotherReadersAccess() throws Exception {
     receive(reader, null);
     receive(register("other"), 2L);
+    int reads = s3.reads();
     missing(contracts.capture("flag-photo", () -> photo(reader, flag)).value());
+    assertThat(s3.reads()).isEqualTo(reads);
     noContent(contracts.capture("flag-hide", () -> hide(reader, false, "ignored")).value());
     noContent(contracts.capture("flag-hide-repeat", () -> hide(reader, false, "")).value());
     assertThat(hidden()).isTrue();
@@ -281,7 +310,9 @@ class FlagAccessTest {
               .headers(h -> h.setBearerAuth(reader.token()))
               .retrieve()
               .toBodilessEntity());
+      int reads = s3.reads();
       missing(contracts.capture("flag-photo-blocked", () -> photo(reader, flag)).value());
+      assertThat(s3.reads()).isEqualTo(reads);
       image(photo(author, flag));
     } finally {
       noContent(
@@ -351,6 +382,48 @@ class FlagAccessTest {
     assertThat(hidden()).isFalse();
     assertThat(notes()).isEmpty();
     image(photo(reader, flag));
+  }
+
+  @Test
+  void fourthReceiptReportHidesThePhotoForOtherReaders() throws Exception {
+    receive(reader, 2L);
+    for (var member : List.of(register("one"), register("two"), register("three"))) {
+      receive(member, 2L);
+      noContent(hide(member, true, "note"));
+    }
+    image(photo(reader, flag));
+    var last = register("four");
+    receive(last, 2L);
+    noContent(contracts.capture("flag-hide-fourth", () -> hide(last, true, "note")).value());
+    missing(photo(reader, flag));
+    assertThat(hidden()).isFalse();
+  }
+
+  @Test
+  void failedSourceWriteRollsBackCaseReportAndReceipt() throws Exception {
+    receive(reader, 2L);
+    for (var member : List.of(register("one"), register("two"), register("three"))) {
+      receive(member, 2L);
+      noContent(hide(member, true, "note"));
+    }
+    doAnswer(
+            call -> {
+              call.callRealMethod();
+              throw ApiException.conflict("source");
+            })
+        .when(AopTestUtils.<FlagReview>getUltimateTargetObject(review))
+        .setHidden(flag, true);
+    assertThat(hide(reader, true, "note").getStatusCode().value()).isEqualTo(409);
+    assertThat(hidden()).isFalse();
+    assertThat(notes()).isEmpty();
+    image(photo(reader, flag));
+    assertThat(
+            jdbc.queryForMap(
+                "select pending_count,version,hidden_by from moderation_cases where kind='flag' and target=?",
+                Long.toString(flag)))
+        .containsEntry("pending_count", 3L)
+        .containsEntry("version", 3L)
+        .containsEntry("hidden_by", "NONE");
   }
 
   @Test

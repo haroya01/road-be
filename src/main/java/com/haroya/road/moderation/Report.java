@@ -42,6 +42,9 @@ class Report {
   @Column(nullable = false)
   private LocalDateTime createdAt;
 
+  @Column(nullable = false)
+  private long roundNo;
+
   static String kindName(Kind kind) {
     return kind.name().toLowerCase(Locale.ROOT);
   }
@@ -54,7 +57,9 @@ class Report {
       String target,
       String reason,
       String note,
-      LocalDateTime createdAt) {
+      LocalDateTime createdAt,
+      long roundNo) {
+    this.roundNo = roundNo;
     this.reporter = reporter;
     this.kind = kind;
     this.target = target;
