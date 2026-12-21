@@ -56,6 +56,7 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
           "daily_limit",
           "challenge_limit",
           "invalid_attestation",
+          "invalid_assertion",
           "station",
           "stations",
           "since",

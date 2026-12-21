@@ -10,6 +10,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.springframework.stereotype.Repository;
@@ -29,7 +30,7 @@ class AttestKeys {
 
   @Transactional
   void register(VerifiedKey key, byte[] challenge) {
-    if (!challenges.consume(challenge)) throw AttestationVerifier.invalid();
+    if (!challenges.consume(challenge)) throw AttestInput.ATTESTATION.invalid();
     em.createQuery(
             """
         insert into AttestKey (keyId, publicKey, signCount, environment, registeredAt)
@@ -41,12 +42,13 @@ class AttestKeys {
         .setParameter("environment", key.environment)
         .setParameter("now", LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))
         .executeUpdate();
-    if (!em.find(AttestKey.class, key.keyId).matches(key)) throw AttestationVerifier.invalid();
+    if (!em.find(AttestKey.class, key.keyId).matches(key)) throw AttestInput.ATTESTATION.invalid();
   }
 }
 
 @Entity
 @Table(name = "attest_keys")
+@DynamicUpdate
 class AttestKey {
   @Id
   @JdbcTypeCode(SqlTypes.BINARY)
@@ -67,5 +69,12 @@ class AttestKey {
 
   boolean matches(VerifiedKey key) {
     return environment.equals(key.environment) && Arrays.equals(publicKey, key.publicKey);
+  }
+
+  void verify(AttestationVerifier verifier, byte[] challenge, byte[] payload, byte[] assertion) {
+    var key = new VerifiedKey(keyId, publicKey, environment);
+    long next = verifier.verifyAssertion(key, signCount, challenge, payload, assertion);
+    if (next <= signCount) throw AttestInput.ASSERTION.invalid();
+    signCount = next;
   }
 }
