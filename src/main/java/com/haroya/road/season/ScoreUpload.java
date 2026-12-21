@@ -22,12 +22,12 @@ record ScoreUpload(
     var month = openMonth(body.path("month"), today);
     var values = body.path("values");
     if (values.size() != 5) throw SeasonError.VALUE.exception();
-    var distance = number(values.path("distance"), 100_000, 1);
-    int stations = number(values.path("stations"), 10_000, 0).intValueExact();
-    var dayDistance = number(values.path("dayDistance"), 5_000, 1);
-    int dayLines = number(values.path("dayLines"), 1_000, 0).intValueExact();
-    int prefectures = number(values.path("prefectures"), 47, 0).intValueExact();
-    int total = number(body.path("allTimeStations"), 10_000, 0).intValueExact();
+    var distance = ScoreCategory.DISTANCE.read(values);
+    int stations = ScoreCategory.STATIONS.read(values).intValueExact();
+    var dayDistance = ScoreCategory.DAY_DISTANCE.read(values);
+    int dayLines = ScoreCategory.DAY_LINES.read(values).intValueExact();
+    int prefectures = ScoreCategory.PREFECTURES.read(values).intValueExact();
+    int total = ScoreCategory.ALL_TIME.read(body).intValueExact();
     if (dayDistance.compareTo(distance) > 0 || prefectures > stations || stations > total) {
       throw SeasonError.VALUE.exception();
     }
@@ -47,16 +47,6 @@ record ScoreUpload(
     var month = Season.parseMonth(input.asString(), YearMonth.from(today));
     if (Season.closed(month, today)) throw SeasonError.CLOSED.exception();
     return month;
-  }
-
-  private static BigDecimal number(JsonNode input, int max, int scale) {
-    if (!input.isNumber() || !Double.isFinite(input.doubleValue()))
-      throw SeasonError.VALUE.exception();
-    var value = input.decimalValue();
-    if (value.signum() < 0
-        || value.compareTo(BigDecimal.valueOf(max)) > 0
-        || value.stripTrailingZeros().scale() > scale) throw SeasonError.VALUE.exception();
-    return value.setScale(scale);
   }
 
   private static @Nullable List<String> completed(JsonNode input) {
