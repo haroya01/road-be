@@ -41,6 +41,17 @@ class Note {
 
   protected Note() {}
 
+  Note reply(UUID author, String text, Instant now) {
+    var reply = new Note();
+    reply.deviceId = author;
+    reply.parentId = id;
+    reply.stationId = stationId;
+    reply.category = category;
+    reply.body = text;
+    reply.createdAt = now;
+    return reply;
+  }
+
   long id() {
     return id;
   }
