@@ -1,0 +1,1 @@
+select we1_0.device,we1_0.event_id,we1_0.version,we1_0.featured,we1_0.participating,we1_0.stations,we1_0.winter_public from winter_entries we1_0 where (we1_0.device,we1_0.event_id,we1_0.version) in ((?,?,?))

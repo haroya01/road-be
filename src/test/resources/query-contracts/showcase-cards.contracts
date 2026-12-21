@@ -7,3 +7,11 @@
 @junit | showcase-cards-get | 3 | 0 | 0 | 0 | 3
 @junit | showcase-cards-closed | 1 | 0 | 0 | 0 | 1
 @junit | showcase-cards-leave | 2 | 0 | 1 | 0 | 3
+@junit | showcase-cards-private | 2 | 0 | 0 | 0 | 2
+@junit | showcase-cards-publish | 4 | 0 | 1 | 0 | 5
+@junit | showcase-cards-feature | 4 | 0 | 1 | 0 | 5
+@junit | showcase-cards-hide | 3 | 0 | 1 | 0 | 4
+@junit | showcase-cover-hidden | 1 | 0 | 0 | 0 | 1
+@junit | showcase-cover-visible | 2 | 0 | 0 | 0 | 2
+@junit | showcase-cards-correct-join | 3 | 1 | 1 | 0 | 5
+@junit | showcase-cards-correct-sync | 3 | 0 | 1 | 0 | 4
