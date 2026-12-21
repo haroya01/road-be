@@ -1,0 +1,1 @@
+select count(r1_0.id) from reports r1_0 where r1_0.kind=? and r1_0.target=?

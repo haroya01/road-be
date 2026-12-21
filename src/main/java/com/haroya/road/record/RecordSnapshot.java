@@ -1,5 +1,6 @@
 package com.haroya.road.record;
 
+import com.haroya.road.record.api.PublicRecords.Journey;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -19,8 +20,6 @@ record RecordSnapshot(List<String> ridden, List<String> visited, List<Journey> j
   private static final Pattern HOP =
       Pattern.compile("(?:[0-9a-f]{10}|" + SLUG + ")\\|" + STATION + "\\|" + STATION);
   private static final ZoneOffset SERVICE_DAY_OFFSET = ZoneOffset.ofHours(9 - 3);
-
-  record Journey(String day) {}
 
   static RecordSnapshot from(JsonNode request, Instant now) {
     return new RecordSnapshot(

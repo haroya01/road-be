@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.record.api.PublicRecords;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
@@ -244,7 +245,8 @@ class RecordApiTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void maximumSnapshotRoundTripsThroughMysqlJson(boolean existing) throws Exception {
+  void maximumSnapshotRoundTripsThroughMysqlJson(boolean existing, @Autowired PublicRecords reads)
+      throws Exception {
     var hops = new ArrayList<>(List.of(FERRY));
     var stations = new ArrayList<>(List.of("miyajima-pier", "miyajimaguchi-pier"));
     for (int i = 1; i < 12000; i++) hops.add("0123456789|s%06d|s%06d".formatted(i, i + 1));
@@ -264,11 +266,18 @@ class RecordApiTest {
         """
         {"updatedAt":"2026-12-01T18:00:05.123456Z","ridden":12000,"visited":10000}
         """);
+    assertThat(contracts.capture("record-content-maximum", () -> reads.content(device)).value())
+        .contains(
+            new PublicRecords.Content(
+                hops,
+                stations,
+                List.of(new PublicRecords.Journey("2026-12-01")),
+                START.plusSeconds(5)));
     var stored = snapshot();
     assertThat(stored).isEqualTo(JSON.valueToTree(body));
     assertThat(JSON.treeToValue(stored, RecordSnapshot.class))
         .isEqualTo(
-            new RecordSnapshot(hops, stations, List.of(new RecordSnapshot.Journey("2026-12-01"))));
+            new RecordSnapshot(hops, stations, List.of(new PublicRecords.Journey("2026-12-01"))));
   }
 
   @ParameterizedTest
