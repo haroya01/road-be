@@ -14,6 +14,8 @@ import com.tngtech.archunit.lang.ArchRule;
     packagesOf = RoadApplication.class,
     importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
+  @ArchTest static final ArchRule approvedOutput = LoggingRules.output;
+  @ArchTest static final ArchRule closedLogInputs = LoggingRules.inputs;
 
   @ArchTest
   static final ArchRule noFieldInjection =
