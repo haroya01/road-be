@@ -1,0 +1,32 @@
+package com.haroya.road.community;
+
+import jakarta.persistence.LockModeType;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+
+interface CommunityPostRepository extends JpaRepository<CommunityPost, Long> {
+  @Query("select p.deviceId from CommunityPost p where p.id = :id")
+  Optional<UUID> author(long id);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select p from CommunityPost p where p.id = :id")
+  Optional<CommunityPost> lock(long id);
+
+  record Latest(long postNumber, Instant createdAt, Instant expiresAt) {
+    private static final Duration COOLDOWN = Duration.ofSeconds(5);
+
+    long next(Instant now) {
+      if (expiresAt.isAfter(now) && createdAt.plus(COOLDOWN).isAfter(now)) {
+        throw CommunityError.COOLDOWN.exception();
+      }
+      return postNumber + 1;
+    }
+  }
+
+  Optional<Latest> findFirstByDeviceIdOrderByPostNumberDesc(UUID deviceId);
+}

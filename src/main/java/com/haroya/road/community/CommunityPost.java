@@ -1,0 +1,108 @@
+package com.haroya.road.community;
+
+import com.haroya.road.moderation.api.TextPolicy;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+@Entity
+@Table(name = "community_posts")
+class CommunityPost {
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  private Long id;
+
+  @JdbcTypeCode(SqlTypes.BINARY)
+  @Column(length = 16, nullable = false)
+  private UUID deviceId;
+
+  @Column(nullable = false)
+  private long postNumber;
+
+  private Long parentId;
+
+  @Column(length = 32, nullable = false)
+  private String lineId;
+
+  @Column(length = 8, nullable = false)
+  private String kind;
+
+  @Column(length = 8)
+  private String status;
+
+  @Column(length = 200 * TextPolicy.CODE_POINT_LIMIT_MULTIPLIER, nullable = false)
+  private String body;
+
+  private Instant createdAt;
+  private Instant expiresAt;
+
+  protected CommunityPost() {}
+
+  CommunityPost(UUID author, long number, CommunityDraft draft, CommunityPost parent, Instant now) {
+    deviceId = author;
+    postNumber = number;
+    parentId = parent == null ? null : parent.id;
+    lineId = parent == null ? draft.line() : parent.lineId;
+    kind = draft.kind();
+    status = draft.status();
+    body = draft.body();
+    createdAt = now;
+    expiresAt = parent == null ? now.plus(CommunityDraft.WINDOW) : parent.expiresAt;
+  }
+
+  void requireVisible(Instant now) {
+    if (createdAt.isAfter(now) || !expiresAt.isAfter(now)) {
+      throw CommunityError.NOT_FOUND.exception();
+    }
+  }
+
+  void requireThread(CommunityDraft draft) {
+    if (parentId != null
+        || !"murmur".equals(kind)
+        || !kind.equals(draft.kind())
+        || !lineId.equals(draft.line())) {
+      throw CommunityError.THREAD.exception();
+    }
+  }
+
+  record Item(
+      long id,
+      Long parentId,
+      String line,
+      String kind,
+      String source,
+      String status,
+      String body,
+      Instant createdAt,
+      Instant expiresAt,
+      int agreements,
+      boolean agreed,
+      int replies,
+      boolean mine,
+      boolean originalPoster) {}
+
+  Item published(CommunityPost parent) {
+    return new Item(
+        id,
+        parentId,
+        lineId,
+        kind,
+        "user",
+        status,
+        body,
+        createdAt,
+        expiresAt,
+        0,
+        false,
+        0,
+        true,
+        parent != null && deviceId.equals(parent.deviceId));
+  }
+}
