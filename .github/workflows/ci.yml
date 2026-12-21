@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v6
         with:
@@ -27,6 +29,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       - run: ./gradlew build
+        env:
+          MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
       - name: Upload test reports
         if: failure()
