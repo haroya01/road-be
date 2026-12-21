@@ -1,0 +1,86 @@
+package com.haroya.road.flag;
+
+import com.haroya.road.flag.FlagHandout.Candidate;
+import com.haroya.road.flag.FlagHandout.Recipient;
+import jakarta.persistence.EntityManager;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class FlagDayRepository {
+  private final EntityManager em;
+
+  FlagDayRepository(EntityManager em) {
+    this.em = em;
+  }
+
+  Long lastDay(UUID viewer) {
+    return em.createQuery("select d.lastDay from FlagDay d where d.viewer=:viewer", Long.class)
+        .setParameter("viewer", viewer)
+        .getSingleResultOrNull();
+  }
+
+  void insertDay(UUID viewer, long day) {
+    em.persist(new FlagDay(viewer, day));
+    em.flush();
+  }
+
+  boolean advance(UUID viewer, long day) {
+    return em.createQuery(
+                "update FlagDay d set d.lastDay=:day where d.viewer=:viewer and d.lastDay<:day")
+            .setParameter("viewer", viewer)
+            .setParameter("day", day)
+            .executeUpdate()
+        == 1;
+  }
+
+  private record Previous(long flag, String station, long expiresDay, Long openedDay) {}
+
+  Recipient recipient(UUID viewer, long day, Set<UUID> blocked) {
+    var received = new HashSet<Long>();
+    var occupied = new HashSet<String>();
+    var previous =
+        em.createQuery(
+                """
+      select r.flag,f.station,r.expiresDay,r.openedDay from FlagReceipt r
+      join PeopleFlag f on f.id=r.flag where r.viewer=:viewer
+      """,
+                Previous.class)
+            .setParameter("viewer", viewer)
+            .getResultList();
+    for (var row : previous) {
+      received.add(row.flag);
+      if (row.openedDay != null || row.expiresDay > day) occupied.add(row.station);
+    }
+    return new Recipient(viewer, blocked, received, occupied);
+  }
+
+  List<Candidate> candidates(Recipient recipient) {
+    var excluded = new HashSet<>(recipient.blockedAuthors());
+    excluded.add(recipient.device());
+    return em.createQuery(
+            """
+        select c.id,s.station,c.author
+        from (select distinct p.station as station from PeopleFlag p) s
+        join lateral (
+          select f.id as id, f.author as author from PeopleFlag f
+          where f.station=s.station and f.author not in :excluded
+            and f.id not in :received
+          order by f.station desc, f.id desc limit 32
+        ) c
+        where s.station not in :occupied
+        """,
+            Candidate.class)
+        .setParameter("excluded", excluded)
+        .setParameter("received", recipient.receivedFlags())
+        .setParameter("occupied", recipient.activeOrOpenedStations())
+        .getResultList();
+  }
+
+  void save(FlagReceipt receipt) {
+    em.persist(receipt);
+  }
+}

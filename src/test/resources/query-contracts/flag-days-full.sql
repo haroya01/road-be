@@ -1,0 +1,8 @@
+select fd1_0.last_day from flag_days fd1_0 where fd1_0.viewer=?
+insert into flag_days (last_day,viewer) values (?,?)
+select b1_0.blocked from blocks b1_0 where b1_0.blocker=?
+select fr1_0.flag,pf1_0.station,fr1_0.expires_day,fr1_0.opened_day from flag_receipts fr1_0 join people_flags pf1_0 on pf1_0.id=fr1_0.flag where fr1_0.viewer=?
+select c1_0.c0,s1_0.c0,c1_0.c1 from (select distinct pf1_0.station from people_flags pf1_0) s1_0(c0) join lateral (select pf2_0.id,pf2_0.author from people_flags pf2_0 where pf2_0.station=s1_0.c0 and pf2_0.author not in (?) and 1=1 order by pf2_0.station desc,pf2_0.id desc limit 32) c1_0(c0,c1) on true where 1=1
+insert into flag_receipts (day,expires_day,hidden,opened_day,received_at,slot,viewer,flag) values (?,?,?,?,?,?,?,?)
+insert into flag_receipts (day,expires_day,hidden,opened_day,received_at,slot,viewer,flag) values (?,?,?,?,?,?,?,?)
+insert into flag_receipts (day,expires_day,hidden,opened_day,received_at,slot,viewer,flag) values (?,?,?,?,?,?,?,?)

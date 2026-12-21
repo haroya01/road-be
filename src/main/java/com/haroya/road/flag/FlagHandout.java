@@ -67,18 +67,31 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
 
   Result choose(
       Instant now, Recipient recipient, List<Alight> history, List<Candidate> candidates) {
+    Validation validation = validate(now, history);
+    if (validation != Validation.VALID || history.isEmpty()) {
+      return new Result(validation, List.of());
+    }
+    return new Result(Validation.VALID, pick(dayOf(now), recipient, history, candidates));
+  }
+
+  static long dayOf(Instant now) {
+    return now.atZone(TOKYO).toLocalDate().toEpochDay();
+  }
+
+  Validation validate(Instant now, List<Alight> history) {
     if (history.size() > 100) {
-      return new Result(Validation.TOO_MANY, List.of());
+      return Validation.TOO_MANY;
     }
     for (Alight event : history) {
       Validation validation = Alight.validate(event, stations, now);
       if (validation != Validation.VALID) {
-        return new Result(validation, List.of());
+        return validation;
       }
     }
-    if (history.isEmpty()) {
-      return new Result(Validation.VALID, List.of());
-    }
+    return Validation.VALID;
+  }
+
+  List<Pick> pick(long day, Recipient recipient, List<Alight> history, List<Candidate> candidates) {
     var origins =
         history.stream()
             .sorted(Comparator.comparingLong(Alight::time).reversed())
@@ -87,7 +100,6 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
             .limit(10)
             .map(stations::get)
             .toList();
-    long day = now.atZone(TOKYO).toLocalDate().toEpochDay();
     var pool = eligible(recipient, candidates, day, origins);
     var picks = new ArrayList<Pick>();
     var chosen = new ArrayList<Station>();
@@ -99,7 +111,7 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
         pool.remove(next);
       }
     }
-    return new Result(Validation.VALID, List.copyOf(picks));
+    return List.copyOf(picks);
   }
 
   private record Option(long id, Station station, boolean near) {}
