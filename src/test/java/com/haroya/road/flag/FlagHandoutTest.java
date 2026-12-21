@@ -1,0 +1,212 @@
+package com.haroya.road.flag;
+
+import static com.haroya.road.flag.FlagHandout.Slot.F;
+import static com.haroya.road.flag.FlagHandout.Slot.N1;
+import static com.haroya.road.flag.FlagHandout.Slot.N2;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.haroya.road.flag.Alight.Validation;
+import com.haroya.road.flag.FlagHandout.Candidate;
+import com.haroya.road.flag.FlagHandout.Pick;
+import com.haroya.road.flag.FlagHandout.Recipient;
+import java.io.IOException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.LongStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class FlagHandoutTest {
+  private static final Instant MIDNIGHT = Instant.parse("2026-12-31T15:00:00Z");
+  private static final long DAY = LocalDate.of(2027, 1, 1).toEpochDay();
+  private static final UUID VIEWER = new UUID(1, 2);
+  private static final UUID AUTHOR = new UUID(3, 4);
+  private static final UUID BLOCKED = new UUID(5, 6);
+  private static final Recipient READER = new Recipient(VIEWER, Set.of(), Set.of(), Set.of());
+  private static final String RIDE = "4f67495c-64fa-4183-9e2f-079007eb2bf5";
+  private static final List<Alight> HOME = List.of(alight("home", 1));
+
+  private static Alight alight(String id, long time) {
+    return new Alight(id, "line", RIDE, time, true);
+  }
+
+  private static Candidate flag(long id, String station) {
+    return new Candidate(id, station, AUTHOR);
+  }
+
+  private static Station east(double meters) {
+    return new Station("stop", 0, meters / 6_378_137, Set.of("line"));
+  }
+
+  private static FlagHandout rules(Map<String, Station> stops) {
+    var stations = new HashMap<>(stops);
+    stations.put("home", east(0));
+    return new FlagHandout(stations);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"29999.99, N1", "30000, N1", "30000.01, F"})
+  void includesThirtyKmInNearRange(double meters, FlagHandout.Slot slot) {
+    var handout = rules(Map.of("edge", east(meters)));
+    var result = handout.choose(MIDNIGHT, READER, HOME, List.of(flag(1, "edge")));
+    assertThat(result.picks()).extracting(Pick::slot).containsExactly(slot);
+  }
+
+  @Test
+  void expiresOnTokyoCalendarDaysFromMidnight() {
+    var handout = rules(Map.of("away", east(50000)));
+    var flags = List.of(flag(1, "home"), flag(2, "away"));
+    assertThat(handout.choose(MIDNIGHT.minusMillis(1), READER, HOME, flags).picks())
+        .containsExactly(new Pick(1, N1, DAY + 6), new Pick(2, F, DAY + 29));
+    assertThat(handout.choose(MIDNIGHT, READER, HOME, flags).picks())
+        .containsExactly(new Pick(1, N1, DAY + 7), new Pick(2, F, DAY + 30));
+  }
+
+  @Test
+  void emptyHistoryOrEmptyPoolGivesNothing() {
+    var handout = rules(Map.of());
+    assertThat(handout.choose(MIDNIGHT, READER, HOME, List.of()).picks()).isEmpty();
+    var empty = handout.choose(MIDNIGHT, READER, List.of(), List.of(flag(1, "home")));
+    assertThat(empty.validation()).isEqualTo(Validation.VALID);
+    assertThat(empty.picks()).isEmpty();
+  }
+
+  @Test
+  void validatesWholeHistoryBeforeLimitingOrigins() {
+    var handout = rules(Map.of());
+    var flags = List.of(flag(1, "home"));
+    var history = new ArrayList<>(Collections.nCopies(100, alight("home", 2)));
+    assertThat(handout.choose(MIDNIGHT, READER, history, flags).picks()).hasSize(1);
+    history.add(alight("home", 1));
+    var excess = handout.choose(MIDNIGHT, READER, history, flags);
+    assertThat(excess.validation()).isEqualTo(Validation.TOO_MANY);
+    assertThat(excess.picks()).isEmpty();
+    history.removeLast();
+    history.set(99, alight("missing", 1));
+    var invalid = handout.choose(MIDNIGHT, READER, history, flags);
+    assertThat(invalid.validation()).isEqualTo(Validation.UNKNOWN_STATION);
+    assertThat(invalid.picks()).isEmpty();
+  }
+
+  @Test
+  void usesLatestTenDistinctIdsEvenWithIdenticalCoordinates() {
+    var stations = new HashMap<String, Station>();
+    var history = new ArrayList<Alight>();
+    for (int i = 1; i <= 11; i++) {
+      stations.put("s" + i, east(Math.min(i, 3) * 100000));
+      history.add(alight("s" + i, i));
+    }
+    history.add(alight("s11", 12));
+    var flags = List.of(flag(1, "s1"), flag(2, "s2"));
+    assertThat(rules(stations).choose(MIDNIGHT, READER, history, flags).picks())
+        .containsExactly(new Pick(2, N1, DAY + 7), new Pick(1, F, DAY + 30));
+  }
+
+  @Test
+  void islandHistoryKeepsOnlyOneDistantStationWhenNearSlotsAreEmpty() throws IOException {
+    var handout = new FlagHandout(Station.load());
+    var island = List.of(new Alight("miyajima-pier", "jr-miyajima", RIDE, 1, true));
+    var distant = List.of(flag(1, "s005093"), flag(2, "s000375"));
+    assertThat(handout.choose(MIDNIGHT, READER, island, distant).picks())
+        .extracting(Pick::slot)
+        .containsExactly(F);
+    assertThat(
+            handout
+                .choose(MIDNIGHT, READER, island, List.of(flag(3, "miyajimaguchi-pier")))
+                .picks())
+        .containsExactly(new Pick(3, N1, DAY + 7));
+  }
+
+  @Test
+  void nearOnlySpreadsAcrossNeighborhoodsWithoutFillingFarSlot() {
+    var handout = rules(Map.of("next", east(100), "west", east(-20000), "west2", east(-20100)));
+    var flags = List.of(flag(1, "home"), flag(2, "next"), flag(3, "west"), flag(4, "west2"));
+    var picks = handout.choose(MIDNIGHT, READER, HOME, flags).picks();
+    assertThat(picks).extracting(Pick::slot).containsExactly(N1, N2);
+    assertThat(picks).extracting(p -> p.flagId() <= 2).containsExactlyInAnyOrder(true, false);
+    assertThat(picks).extracting(Pick::expiresDay).containsOnly(DAY + 7);
+  }
+
+  @Test
+  void farSlotMaximizesMinimumDistanceToBothNearPicks() {
+    var handout =
+        rules(
+            Map.of(
+                "west",
+                east(-29000),
+                "east",
+                east(29000),
+                "left",
+                east(-55000),
+                "right",
+                east(55000),
+                "north",
+                new Station("north", 0.0063, 0, Set.of("line"))));
+    var flags =
+        List.of(
+            flag(1, "west"), flag(2, "east"), flag(3, "left"), flag(4, "right"), flag(5, "north"));
+    assertThat(handout.choose(MIDNIGHT, READER, HOME, flags).picks())
+        .hasSize(3)
+        .endsWith(new Pick(5, F, DAY + 30));
+  }
+
+  @Test
+  void excludesBeforeDeduplicationAndSkipsUnknownStations() {
+    var handout = rules(Map.of("active", east(100000), "opened", east(200000), "other", east(10)));
+    var reader = new Recipient(VIEWER, Set.of(BLOCKED), Set.of(3L), Set.of("active", "opened"));
+    var flags =
+        List.of(
+            new Candidate(1, "home", VIEWER),
+            new Candidate(2, "other", BLOCKED),
+            flag(3, "other"),
+            flag(4, "active"),
+            flag(5, "opened"),
+            flag(6, "gone"));
+    assertThat(handout.choose(MIDNIGHT, reader, HOME, flags).picks()).isEmpty();
+    var more = new ArrayList<>(flags);
+    more.add(flag(7, "other"));
+    more.add(flag(8, "other"));
+    var picks = handout.choose(MIDNIGHT, reader, HOME, more).picks();
+    assertThat(picks).hasSize(1);
+    assertThat(picks.getFirst().flagId()).isIn(7L, 8L);
+  }
+
+  @Test
+  void differentStationIdsCanShareCoordinatesAndStillFillBothSlots() {
+    var handout = rules(Map.of("another", east(0)));
+    var flags = List.of(flag(1, "home"), flag(2, "another"));
+    var picks = handout.choose(MIDNIGHT, READER, HOME, flags).picks();
+    assertThat(picks).extracting(Pick::flagId).containsExactlyInAnyOrder(1L, 2L);
+    assertThat(picks).extracting(Pick::slot).containsExactly(N1, N2);
+  }
+
+  @Test
+  void stationWinnerIsStableWithinDeviceDayRegardlessOfPoolOrder() {
+    var handout = rules(Map.of());
+    var flags = LongStream.rangeClosed(1, 100).mapToObj(i -> flag(i, "home")).toList();
+    var today = handout.choose(MIDNIGHT, READER, HOME, flags);
+    assertThat(today.picks()).hasSize(1);
+    assertThat(handout.choose(MIDNIGHT, READER, HOME, flags)).isEqualTo(today);
+    assertThat(handout.choose(MIDNIGHT.plusSeconds(86399), READER, HOME, flags.reversed()))
+        .isEqualTo(today);
+    var another = new Recipient(new UUID(9, 2), Set.of(), Set.of(), Set.of());
+    long id = today.picks().getFirst().flagId();
+    assertThat(handout.choose(MIDNIGHT, another, HOME, flags).picks().getFirst().flagId())
+        .isNotEqualTo(id);
+    assertThat(
+            handout
+                .choose(MIDNIGHT.plusSeconds(86400), READER, HOME, flags)
+                .picks()
+                .getFirst()
+                .flagId())
+        .isNotEqualTo(id);
+  }
+}
