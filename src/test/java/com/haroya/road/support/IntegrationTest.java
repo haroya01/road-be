@@ -1,5 +1,6 @@
 package com.haroya.road.support;
 
+import com.haroya.road.config.TestSecurityConfiguration;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -17,7 +18,7 @@ import org.springframework.context.annotation.Import;
       "query-audit.contracts.path=src/test/resources/query-contracts",
       "management.endpoint.health.show-details=always"
     })
-@Import(IntegrationTestConfiguration.class)
+@Import({IntegrationTestConfiguration.class, TestSecurityConfiguration.class})
 @ResourceLock("road-mysql")
 @ExtendWith(TestClock.Reset.class)
 public @interface IntegrationTest {}
