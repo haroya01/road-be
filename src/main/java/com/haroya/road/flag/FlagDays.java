@@ -57,7 +57,7 @@ class FlagDays {
     var recipient = repository.recipient(id, day, blocks.hiddenBy(viewer));
     var candidates = repository.candidates(recipient);
     for (var pick : handout.pick(day, recipient, history, candidates)) {
-      repository.save(new FlagReceipt(id, day, now.toEpochMilli(), pick));
+      repository.save(id, day, now.toEpochMilli(), pick);
     }
   }
 }

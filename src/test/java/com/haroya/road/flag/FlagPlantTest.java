@@ -235,6 +235,14 @@ class FlagPlantTest {
   }
 
   @Test
+  void retryDoesNotReturnGloballyHiddenContent() throws Exception {
+    long id = created(submit()).get("id").asLong();
+    jdbc.update("update people_flags set moderation_hidden=true where id=?", id);
+    error(contracts.capture("flag-plant-retry", this::submit).value(), 404, "not_found");
+    assertThat(count()).isOne();
+  }
+
+  @Test
   void retriesAreScopedToAuthorAndPostingIntent() throws Exception {
     var first = created(submit());
     assertThat(created(contracts.capture("flag-plant-retry", this::submit).value()))

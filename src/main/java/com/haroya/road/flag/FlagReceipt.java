@@ -1,6 +1,5 @@
 package com.haroya.road.flag;
 
-import com.haroya.road.flag.FlagHandout.Pick;
 import com.haroya.road.flag.FlagHandout.Slot;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -45,14 +44,13 @@ class FlagReceipt {
   @Column(nullable = false)
   private boolean hidden;
 
-  protected FlagReceipt() {}
+  @Column private Boolean reportedOpened;
 
-  FlagReceipt(UUID viewer, long day, long receivedAt, Pick pick) {
-    this.viewer = viewer;
-    this.flag = pick.flagId();
-    this.day = day;
-    this.slot = pick.slot();
-    this.receivedAt = receivedAt;
-    this.expiresDay = pick.expiresDay();
-  }
+  static final String OPENED_REPORT =
+      """
+      exists (select 1 from FlagReceipt r where r.flag=f.id
+                and r.reportedOpened=true and r.openedDay is not null)
+      """;
+
+  protected FlagReceipt() {}
 }
