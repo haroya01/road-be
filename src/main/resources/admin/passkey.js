@@ -16,7 +16,17 @@ async function post(path, body) {
 async function authenticate(button) {
   const path = button.dataset.passkey;
   const create = path === '/enroll/register';
-  const target = path === '/admin/reauth' ? Object.fromEntries(new FormData(button.form)) : {};
+  let target = {};
+  if (path === '/admin/reauth') {
+    if (!button.form.reportValidity()) return;
+    const fields = new FormData(button.form);
+    target = {
+      caseNumber: button.form.getAttribute('action').split('/').at(-2),
+      version: fields.get('version'),
+      action: fields.get('action'),
+      reason: fields.get('reason')
+    };
+  }
   const options = await (await post(path + '/options', target)).json();
   const credential = create
     ? await navigator.credentials.create({publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options)})
@@ -32,7 +42,7 @@ async function authenticate(button) {
   } else if (path === '/admin/reauth') {
     button.form.requestSubmit();
   } else {
-    location.replace('/admin/login');
+    location.replace('/admin/cases');
   }
 }
 

@@ -3,6 +3,7 @@ package com.haroya.road.admin;
 import static com.haroya.road.admin.Operator.require;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.UUID;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.DefaultCsrfToken;
@@ -29,6 +30,21 @@ final class AdminSession {
 
   record Challenge(
       Purpose purpose, long generation, Instant expires, Object options, Target target) {}
+
+  record Review(UUID number, long version, String nickname) {}
+
+  private final LinkedHashMap<UUID, Review> forms = new LinkedHashMap<>();
+
+  UUID issueForm(Review review) {
+    var operation = UUID.randomUUID();
+    if (forms.size() >= 64) forms.pollFirstEntry();
+    forms.put(operation, review);
+    return operation;
+  }
+
+  boolean matches(UUID operation, Review review) {
+    return review.equals(forms.get(operation));
+  }
 
   private record Proof(Target target, Instant expires) {}
 

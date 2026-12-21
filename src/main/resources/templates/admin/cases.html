@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>신고함</title>
+  <link rel="stylesheet" href="/admin/assets/auth.css">
+</head>
+<body class="cases">
+<main>
+  <header>
+    <h1>신고함</h1>
+    <form method="post" action="/admin/logout">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <button class="plain">로그아웃</button>
+    </form>
+  </header>
+  <section class="totals">
+    <strong th:text="|미처리 ${page.pending}건|"></strong>
+    <a href="/admin/cases?queue=AUTO" th:text="|자동 숨김 ${page.automatic}건|"></a>
+    <small th:if="${age}" th:text="|가장 오래된 신고 · ${age} 전|"></small>
+  </section>
+  <nav aria-label="사건 상태">
+    <a th:href="@{/admin/cases(kind=${kind})}" th:classappend="${queue == 'PENDING'} ? 'active'">미처리</a>
+    <a th:href="@{/admin/cases(queue='HIDDEN',kind=${kind})}" th:classappend="${queue == 'HIDDEN'} ? 'active'">숨김</a>
+    <a th:href="@{/admin/cases(queue='CLOSED',kind=${kind})}" th:classappend="${queue == 'CLOSED'} ? 'active'">종결</a>
+  </nav>
+  <form class="filter" method="get" action="/admin/cases">
+    <input type="hidden" name="queue" th:value="${queue}">
+    <select name="kind" aria-label="신고 종류">
+      <option value="">전체 종류</option>
+      <option th:each="type : ${types}" th:value="${type}" th:text="${kinds.get(type)}" th:selected="${kind == type}"></option>
+    </select>
+    <button>적용</button>
+  </form>
+  <p th:text="${queue == 'AUTO' ? '자동 숨김 · 오래된 순' : '오래된 순'} + ' · 한국/일본 시간'"></p>
+  <p th:if="${page.items.empty}">신고가 없습니다.</p>
+  <a class="row" th:each="item : ${page.items}" th:href="@{/admin/cases/{id}(id=${item.number})}">
+    <strong th:text="${kinds[item.kind]}"></strong>
+    <b th:text="${labels.status(item)}"></b>
+    <span th:text="|미처리 ${item.pending} · 누적 ${item.total}|"></span>
+    <span th:if="${!item.reasons.empty}" th:text="|${labels.reason(item.reasons[0].code)} ${item.reasons[0].count}|"></span>
+    <small th:if="${item.firstAt != null}" th:text="|최초 ${labels.time(item.firstAt)}|"></small>
+    <small th:if="${item.lastAt != null}" th:text="|최근 ${labels.time(item.lastAt)}|"></small>
+    <small th:if="${item.hiddenAt != null}" th:text="|숨김 ${labels.time(item.hiddenAt)}|"></small>
+    <small th:if="${item.closedAt != null}" th:text="|종결 ${labels.time(item.closedAt)}|"></small>
+  </a>
+  <a class="more" th:if="${next}" th:href="@{/admin/cases(queue=${queue},kind=${kind},cursor=${next})}">다음 20건</a>
+</main>
+</body>
+</html>
