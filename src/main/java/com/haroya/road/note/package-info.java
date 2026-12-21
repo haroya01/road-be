@@ -1,6 +1,6 @@
 @RoadModule(
     name = "note",
-    allowedDependencies = {},
+    allowedDependencies = "moderation",
     exposedPackages = {},
     tables = {})
 package com.haroya.road.note;
