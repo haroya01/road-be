@@ -1,0 +1,33 @@
+package com.haroya.road.record;
+
+import java.time.LocalDateTime;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+
+interface RecordRepository extends JpaRepository<DeviceRecord, UUID> {
+  @Query("select r.revision from DeviceRecord r where r.device = :device")
+  Optional<Long> revisionOf(UUID device);
+
+  @Modifying
+  @Query(
+      """
+      update DeviceRecord r set r.ridden = :ridden, r.visited = :visited, r.journeys = :journeys,
+        r.updatedAt = :now, r.revision = r.revision + 1
+      where r.device = :device and r.revision = :revision and r.updatedAt <= :cutoff
+      """)
+  int replace(
+      UUID device,
+      long revision,
+      String ridden,
+      String visited,
+      String journeys,
+      LocalDateTime now,
+      LocalDateTime cutoff);
+
+  @Modifying
+  @Query("delete from DeviceRecord r where r.device = :device")
+  void withdraw(UUID device);
+}
