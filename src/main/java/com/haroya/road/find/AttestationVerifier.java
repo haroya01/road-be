@@ -1,7 +1,5 @@
 package com.haroya.road.find;
 
-import com.haroya.road.common.ApiException;
-
 interface AttestationVerifier {
   final class VerifiedKey {
     final byte[] keyId;
@@ -17,7 +15,8 @@ interface AttestationVerifier {
 
   VerifiedKey verify(byte[] keyId, byte[] attestation, byte[] challenge);
 
-  static ApiException invalid() {
-    return ApiException.badRequest("invalid_attestation");
+  default long verifyAssertion(
+      VerifiedKey key, long counter, byte[] challenge, byte[] payload, byte[] assertion) {
+    throw AttestInput.ASSERTION.invalid();
   }
 }
