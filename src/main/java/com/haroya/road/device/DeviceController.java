@@ -1,5 +1,6 @@
 package com.haroya.road.device;
 
+import com.haroya.road.device.api.CurrentDevice;
 import java.time.Instant;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;

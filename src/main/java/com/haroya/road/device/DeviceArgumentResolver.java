@@ -1,5 +1,6 @@
 package com.haroya.road.device;
 
+import com.haroya.road.device.api.CurrentDevice;
 import java.util.List;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;

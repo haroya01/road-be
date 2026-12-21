@@ -1,12 +1,15 @@
 package com.haroya.road.device;
 
 import com.haroya.road.common.ApiException;
+import com.haroya.road.device.api.CurrentDevice;
+import com.haroya.road.device.api.Viewer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -15,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class Devices {
   private static final Duration RENAME_COOLDOWN = Duration.ofHours(1);
+  private static final Pattern VIEWER_BEARER =
+      Pattern.compile("Bearer +([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})");
 
   private final DeviceRepository repository;
   private final DeviceHashes hashes;
@@ -90,6 +95,21 @@ class Devices {
     return repository
         .findByTokenHash(DeviceHashes.tokenHash(token))
         .orElseThrow(ApiException::unauthorized);
+  }
+
+  @Transactional(readOnly = true)
+  Viewer viewer(String header) {
+    if (header == null) {
+      return Viewer.anonymous();
+    }
+    var bearer = VIEWER_BEARER.matcher(header);
+    if (!bearer.matches()) {
+      return Viewer.anonymous();
+    }
+    UUID token = UUID.fromString(bearer.group(1));
+    return repository
+        .findViewerByTokenHash(DeviceHashes.tokenHash(token))
+        .orElseGet(Viewer::anonymous);
   }
 
   private LocalDateTime now() {

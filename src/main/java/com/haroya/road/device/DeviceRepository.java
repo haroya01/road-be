@@ -1,6 +1,11 @@
 package com.haroya.road.device;
 
+import com.haroya.road.device.api.CurrentDevice;
+import com.haroya.road.device.api.DeviceDirectory.Author;
+import com.haroya.road.device.api.Viewer;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -9,6 +14,12 @@ import org.springframework.data.jpa.repository.Query;
 
 interface DeviceRepository extends JpaRepository<Device, UUID> {
   Optional<CurrentDevice> findByTokenHash(byte[] tokenHash);
+
+  Optional<Viewer> findViewerByTokenHash(byte[] tokenHash);
+
+  Optional<Author> findByMark(String mark);
+
+  List<Author> findByIdIn(Collection<UUID> ids);
 
   boolean existsByNicknameKeyAndIdNot(String nicknameKey, UUID id);
 
