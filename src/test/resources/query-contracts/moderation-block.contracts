@@ -1,0 +1,16 @@
+@junit | moderation-block-put | 3 | 1 | 0 | 0 | 4
+@junit | moderation-block-repeat | 3 | 0 | 0 | 0 | 3
+@junit | moderation-block-delete | 2 | 0 | 0 | 1 | 3
+@junit | moderation-block-absent | 2 | 0 | 0 | 1 | 3
+@junit | moderation-block-invalid-target | 2 | 0 | 0 | 0 | 2
+@junit | moderation-block-anonymous | 0 | 0 | 0 | 0 | 0
+@junit | moderation-block-unknown | 1 | 0 | 0 | 0 | 1
+@junit | moderation-block-hidden | 1 | 0 | 0 | 0 | 1
+@junit | moderation-block-guest | 0 | 0 | 0 | 0 | 0
+@junit | moderation-block-invalid-page | 1 | 0 | 0 | 0 | 1
+@junit | moderation-block-empty | 2 | 0 | 0 | 0 | 2
+@junit | moderation-block-list | 3 | 0 | 0 | 0 | 3
+@junit | moderation-block-list-pair | 3 | 0 | 0 | 0 | 3
+@junit | moderation-block-list-maximum | 3 | 0 | 0 | 0 | 3
+@junit | moderation-block-next | 3 | 0 | 0 | 0 | 3
+@junit | moderation-block-next-empty | 2 | 0 | 0 | 0 | 2
