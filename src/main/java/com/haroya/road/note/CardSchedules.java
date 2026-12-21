@@ -38,6 +38,7 @@ class CardSchedules {
   @Transactional
   void withdraw(UUID author, long id) {
     var card = cards.findByIdAndAuthor(id, author).orElseThrow(CardError.NOT_FOUND::exception);
+    images.deleteAfterCommit(id);
     cards.delete(card);
   }
 

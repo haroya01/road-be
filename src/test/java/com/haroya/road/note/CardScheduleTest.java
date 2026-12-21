@@ -13,9 +13,11 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.IMAGE_JPEG;
 
 import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.storage.api.PhotoObjects;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
+import com.haroya.road.support.TestS3;
 import jakarta.persistence.EntityManager;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -23,6 +25,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -56,12 +59,17 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 @IntegrationTest
 class CardScheduleTest {
+  @Autowired TestS3 s3;
+  @Autowired PhotoObjects objects;
+  @Autowired S3CardImageStore index;
   @MockitoSpyBean CardImageStore store;
   @Autowired EntityManager em;
   @Autowired QueryContracts contracts;
@@ -142,6 +150,8 @@ class CardScheduleTest {
     assertImage(id, "thumb", 0, 320);
     for (int i = 0; i < count; i++) assertImage(id, "back", i, 10 + i);
     assertThat(images(id)).isEqualTo(count + 2);
+    var keys = s3.keys("cards/" + id + "/");
+    assertThat(index.referenced(keys)).containsExactlyInAnyOrderElementsOf(keys);
   }
 
   @ParameterizedTest
@@ -286,6 +296,8 @@ class CardScheduleTest {
     assertThat(failedId.get()).isPositive();
     assertThat(cards()).isZero();
     assertThat(images(failedId.get())).isZero();
+    assertThat(s3.keys("cards/" + failedId.get() + "/")).hasSize(2);
+    assertThat(store.presign(failedId.get(), "front", 0)).isEmpty();
     var receipt = created(post(token, 1));
     assertThat(images(receipt.get("id").asLong())).isEqualTo(3);
   }
@@ -338,9 +350,12 @@ class CardScheduleTest {
         id,
         authors.getLast());
     assertThat(images(id)).isEqualTo(4);
+    assertThat(s3.keys("cards/" + id + "/")).hasSize(4);
     var response = contracts.capture("note-withdraw-present", () -> withdraw(token, id)).value();
     assertThat(response.getStatusCode().value()).isEqualTo(204);
     assertThat(response.getBody()).isNull();
+    assertThat(s3.keys("cards/" + id + "/")).isEmpty();
+    assertThat(store.presign(id, "front", 0)).isEmpty();
     notFound(contracts.capture("note-withdraw-absent", () -> withdraw(token, id)).value());
     assertThat(receipts(mine(token))).isEmpty();
     assertThat(images(id)).isZero();
@@ -348,6 +363,69 @@ class CardScheduleTest {
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM card_likes WHERE card_id=?", Integer.class, id))
         .isZero();
+  }
+
+  @Test
+  void uploadOutageRollsBack() throws Exception {
+    s3.failNext(PutObjectRequest.class);
+    var result = post(token, 0);
+    rejected(result, 503);
+    assertThat(result.getBody().path("error").asString()).isEqualTo("photo_storage_unavailable");
+    assertThat(cards()).isZero();
+  }
+
+  @Test
+  void onlySignsPublishedImagesAndFailedDeleteCannotReissue() throws Exception {
+    var receipt = created(post(token, 0));
+    long id = receipt.get("id").asLong();
+    var publish = Instant.parse(receipt.get("publishAt").asString());
+    clock.set(publish.minusMillis(1));
+    assertThat(store.presign(id, "front", 0)).isEmpty();
+    clock.set(publish);
+    int before = s3.reads();
+    var url = store.presign(id, "front", 0).orElseThrow();
+    assertThat(url.getQuery()).contains("X-Amz-Expires=300");
+    assertThat(url.getPath()).endsWith("/front-0.jpg");
+    assertThat(store.presign(id, "back", 0)).isEmpty();
+    assertThat(s3.reads()).isEqualTo(before);
+    s3.failNext(DeleteObjectRequest.class);
+    assertThat(withdraw(token, id).getStatusCode().value()).isEqualTo(204);
+    assertThat(s3.keys("cards/" + id + "/")).hasSize(1);
+    assertThat(store.presign(id, "front", 0)).isEmpty();
+    assertThat(store.presign(id, "thumb", 0)).isEmpty();
+    assertThat(receipts(mine(token))).isEmpty();
+  }
+
+  @Test
+  void signedLifetimeMustFitS3Limits(@Autowired java.time.Clock time) throws Exception {
+    assertThatThrownBy(() -> new S3CardImageStore(em, objects, time, Duration.ofMillis(999)))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(
+            () -> new S3CardImageStore(em, objects, time, Duration.ofDays(7).plusSeconds(1)))
+        .isInstanceOf(IllegalArgumentException.class);
+    var receipt = created(post(token, 0));
+    long id = receipt.get("id").asLong();
+    clock.set(Instant.parse(receipt.get("publishAt").asString()));
+    var shortLived = new S3CardImageStore(em, objects, time, Duration.ofSeconds(1));
+    assertThat(shortLived.presign(id, "thumb", 0).orElseThrow().getQuery())
+        .contains("X-Amz-Expires=1&");
+  }
+
+  @Test
+  void rolledBackWithdrawalNeverDeletes(
+      @Autowired CardSchedules schedules, @Autowired TransactionTemplate transaction)
+      throws Exception {
+    var receipt = created(post(token, 0));
+    long id = receipt.get("id").asLong();
+    transaction.executeWithoutResult(
+        status -> {
+          schedules.withdraw(UUID.fromString(authors.getFirst()), id);
+          em.flush();
+          assertThat(s3.keys("cards/" + id + "/")).hasSize(2);
+          status.setRollbackOnly();
+        });
+    assertThat(s3.keys("cards/" + id + "/")).hasSize(2);
+    assertThat(images(id)).isEqualTo(2);
   }
 
   @Test
@@ -448,13 +526,15 @@ class CardScheduleTest {
   }
 
   private void assertImage(long id, String role, int position, int width) throws IOException {
-    byte[] data =
+    String key =
         jdbc.queryForObject(
-            "SELECT jpeg FROM card_images WHERE card_id=? AND role=? AND position=?",
-            byte[].class,
+            "SELECT object_key FROM card_images WHERE card_id=? AND role=? AND position=?",
+            String.class,
             id,
             role,
             position);
+    assertThat(key).startsWith("cards/" + id + "/").endsWith("/" + role + "-" + position + ".jpg");
+    byte[] data = objects.get(key).orElseThrow();
     assertThat(ImageIO.read(new ByteArrayInputStream(data)).getWidth()).isEqualTo(width);
     assertThat(data.length).isLessThan(1_500_000);
   }
