@@ -1,6 +1,8 @@
 package com.haroya.road.device;
 
+import com.haroya.road.device.DeviceRepository.Entry;
 import com.haroya.road.device.api.DeviceDirectory;
+import com.haroya.road.device.api.Viewer;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -22,7 +24,18 @@ class DatabaseDeviceDirectory implements DeviceDirectory {
 
   @Override
   public Optional<Author> byMark(String mark) {
-    return repository.findByMark(mark);
+    return exact(mark).map(Entry::publicAuthor);
+  }
+
+  @Override
+  public Optional<Author> visibleProfile(String mark, Viewer viewer) {
+    return exact(mark)
+        .filter(entry -> !entry.moderationHidden() || entry.id().equals(viewer.id()))
+        .map(entry -> new Author(entry.id(), entry.nickname(), entry.mark()));
+  }
+
+  private Optional<Entry> exact(String mark) {
+    return repository.findByMark(mark).filter(entry -> entry.mark().equals(mark));
   }
 
   @Override
@@ -32,8 +45,8 @@ class DatabaseDeviceDirectory implements DeviceDirectory {
     }
     var requested = new LinkedHashSet<>(ids);
     var authors = new HashMap<UUID, Author>();
-    for (var author : repository.findByIdIn(requested)) {
-      authors.put(author.id(), author);
+    for (var entry : repository.findByIdIn(requested)) {
+      authors.put(entry.id(), entry.publicAuthor());
     }
     return requested.stream().map(authors::get).filter(Objects::nonNull).toList();
   }
