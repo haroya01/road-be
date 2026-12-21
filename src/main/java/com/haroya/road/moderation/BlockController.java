@@ -1,8 +1,7 @@
 package com.haroya.road.moderation;
 
 import com.haroya.road.device.api.CurrentDevice;
-import org.hibernate.exception.ConstraintViolationException;
-import org.springframework.dao.DataIntegrityViolationException;
+import com.haroya.road.moderation.api.BlockWrite;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,17 +22,7 @@ class BlockController {
   @PutMapping("/api/people/{mark}/block")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void block(CurrentDevice device, @PathVariable String mark) {
-    try {
-      blocks.block(device, mark);
-    } catch (DataIntegrityViolationException e) {
-      if (!isDuplicate(e)) throw e;
-    }
-  }
-
-  private static boolean isDuplicate(DataIntegrityViolationException e) {
-    return e.getCause() instanceof ConstraintViolationException violation
-        && violation.getErrorCode() == 1062
-        && "blocks.PRIMARY".equals(violation.getConstraintName());
+    BlockWrite.put("blocks.PRIMARY", () -> blocks.block(device, mark));
   }
 
   @DeleteMapping("/api/people/{mark}/block")
