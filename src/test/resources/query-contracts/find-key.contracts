@@ -1,0 +1,2 @@
+@junit | find-key-register | 1 | 1 | 0 | 1 | 3
+@junit | find-key-invalid | 0 | 0 | 0 | 0 | 0
