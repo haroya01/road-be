@@ -2,7 +2,12 @@ package com.haroya.road.legacy;
 
 import static java.util.stream.Collectors.toMap;
 
+import com.haroya.road.device.api.Viewer;
+import com.haroya.road.moderation.api.BlockList;
+import com.haroya.road.moderation.api.ReportIntake.Kind;
+import com.haroya.road.moderation.api.ReportQuery;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.TypedQuery;
 import java.time.Instant;
 import java.util.List;
@@ -14,12 +19,52 @@ import org.springframework.stereotype.Repository;
 @Repository
 class NoteQuery {
   private final EntityManager em;
+  private final BlockList blocks;
+  private final ReportQuery reports;
 
-  NoteQuery(EntityManager em) {
+  NoteQuery(EntityManager em, BlockList blocks, ReportQuery reports) {
     this.em = em;
+    this.blocks = blocks;
+    this.reports = reports;
   }
 
-  record Hidden(Set<UUID> authors, List<Long> notes) {}
+  record Hidden(Set<UUID> authors, List<Long> notes) {
+    void requireVisible(Note note) {
+      if (authors.contains(note.deviceId()) || notes.contains(note.id())) {
+        throw NoteError.NOT_FOUND.exception();
+      }
+    }
+  }
+
+  Hidden hidden(Viewer viewer) {
+    return new Hidden(
+        blocks.hiddenBy(viewer),
+        reports.reportedBy(viewer, Kind.NOTE).stream().map(Long::valueOf).toList());
+  }
+
+  private static Note lock(TypedQuery<Note> query) {
+    Note note = query.setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();
+    if (note == null) throw NoteError.NOT_FOUND.exception();
+    return note;
+  }
+
+  Note lockRoot(long id) {
+    return lock(
+        em.createQuery(
+                """
+                select r from Note r where r.parentId is null and r.id =
+                  (select coalesce(n.parentId, n.id) from Note n where n.id = :id)
+                """,
+                Note.class)
+            .setParameter("id", id));
+  }
+
+  Note lockReply(long id, long root) {
+    return lock(
+        em.createQuery("select n from Note n where n.id = :id and n.parentId = :root", Note.class)
+            .setParameter("id", id)
+            .setParameter("root", root));
+  }
 
   private <T> TypedQuery<T> visible(
       Hidden hidden, String select, String conditions, Class<T> type) {

@@ -1,0 +1,8 @@
+@junit | legacy-write-anonymous | 0 | 0 | 0 | 0 | 0
+@junit | legacy-write-missing | 2 | 0 | 0 | 0 | 2
+@junit | legacy-write-rejected | 4 | 0 | 0 | 0 | 4
+@junit | legacy-write-reply | 5 | 1 | 0 | 0 | 6
+@junit | legacy-write-like | 6 | 1 | 0 | 0 | 7
+@junit | legacy-write-unlike | 6 | 0 | 0 | 1 | 7
+@junit | legacy-write-root-like | 5 | 1 | 0 | 0 | 6
+@junit | legacy-write-root-unlike | 5 | 0 | 0 | 1 | 6

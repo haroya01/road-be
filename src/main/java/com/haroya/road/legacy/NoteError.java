@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 
 enum NoteError {
   NOT_FOUND(HttpStatus.NOT_FOUND, "not_found"),
+  BODY_LENGTH(HttpStatus.BAD_REQUEST, "body_length"),
   STATION(HttpStatus.BAD_REQUEST, "station"),
   STATIONS(HttpStatus.BAD_REQUEST, "stations"),
   CATEGORY(HttpStatus.BAD_REQUEST, "category"),
