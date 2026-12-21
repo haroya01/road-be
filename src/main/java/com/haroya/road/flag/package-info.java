@@ -1,8 +1,8 @@
 @RoadModule(
     name = "flag",
-    allowedDependencies = {},
+    allowedDependencies = {"device", "moderation"},
     exposedPackages = {},
-    tables = {})
+    tables = {"people_flags", "flag_photos"})
 package com.haroya.road.flag;
 
 import com.haroya.road.common.RoadModule;
