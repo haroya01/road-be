@@ -1,4 +1,15 @@
+road:
+  api:
+    host: localhost
+  admin:
+    enabled: false
+    internal-port: 8081
+
 spring:
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  thymeleaf:
+    check-template-location: false
   main:
     banner-mode: "off"
   application:
@@ -19,6 +30,16 @@ spring:
     open-in-view: false
 
 server:
+  forward-headers-strategy: none
+  servlet:
+    session:
+      tracking-modes: cookie
+      cookie:
+        name: __Host-admin
+        secure: true
+        http-only: true
+        same-site: strict
+        path: /
   tomcat:
     accesslog:
       enabled: false
