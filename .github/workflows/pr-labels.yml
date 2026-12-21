@@ -4,10 +4,6 @@ on:
   pull_request:
     types: [opened, labeled, unlabeled, synchronize, reopened]
 
-concurrency:
-  group: pr-labels-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 permissions:
   pull-requests: read
 
@@ -28,7 +24,7 @@ jobs:
             [ "$types" -eq 1 ] && [ "$areas" -ge 1 ]
           }
           attempts=1
-          if [ "$EVENT" = "opened" ]; then attempts=4; fi
+          case "$EVENT" in opened|labeled) attempts=4 ;; esac
           for i in $(seq "$attempts"); do
             if check; then exit 0; fi
             if [ "$i" -lt "$attempts" ]; then sleep 5; fi
