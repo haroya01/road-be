@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf" th:content="${_csrf.token}">
+  <title>관리자 패스키 등록</title>
+  <link rel="stylesheet" href="/enroll/auth.css">
+  <script defer src="/enroll/passkey.js"></script>
+</head>
+<body>
+<main>
+  <h1>관리자 패스키 등록</h1>
+  <p th:if="${rejected}" role="alert">승인값을 확인할 수 없습니다. 발급 목적과 유효 시간을 확인하세요.</p>
+  <form th:unless="${granted}" method="post" action="/enroll/approve" autocomplete="off">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <label>SSH 승인값 <input type="password" name="approval" required maxlength="101" autocomplete="off"></label>
+    <p>승인값은 발급 후 5분 동안 한 번만 쓸 수 있습니다.</p>
+    <button name="purpose" value="INITIAL">최초 등록 시작</button>
+    <p>분실 복구를 시작하면 기존 패스키와 로그인 세션이 즉시 정지됩니다. 중단하면 새 복구 승인이 필요합니다.</p>
+    <button name="purpose" value="RECOVER">기존 키 정지 및 복구 시작</button>
+  </form>
+  <section th:if="${granted}">
+    <p>새 패스키를 만든 뒤 같은 패스키로 본인을 확인하세요.</p>
+    <button th:unless="${pending}" data-passkey="/enroll/register">패스키 만들기</button>
+    <button th:if="${pending}" data-passkey="/enroll/confirm">새 패스키 확인</button>
+  </section>
+  <p role="status"></p>
+</main>
+</body>
+</html>
