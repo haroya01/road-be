@@ -28,7 +28,7 @@ class AttestConfiguration {
       throws GeneralSecurityException, IOException {
     if (appId.isEmpty() && environment.isEmpty()) {
       return (keyId, attestation, challenge) -> {
-        throw AttestationVerifier.invalid();
+        throw AttestInput.ATTESTATION.invalid();
       };
     }
     return new AppleAttestVerifier(appId, environment, appAttestRoot);
