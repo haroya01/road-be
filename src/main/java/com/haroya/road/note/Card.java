@@ -86,8 +86,14 @@ class Card {
 
   record Receipt(long id, String status, Instant publishAt) {}
 
+  record Publication(long id, LocalDateTime publishAt) {
+    Receipt receipt(Instant now) {
+      Instant publication = publishAt.toInstant(ZoneOffset.UTC);
+      return new Receipt(id, now.isBefore(publication) ? "scheduled" : "published", publication);
+    }
+  }
+
   Receipt receipt(Instant now) {
-    Instant publication = publishAt.toInstant(ZoneOffset.UTC);
-    return new Receipt(id, now.isBefore(publication) ? "scheduled" : "published", publication);
+    return new Publication(id, publishAt).receipt(now);
   }
 }

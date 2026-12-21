@@ -1,5 +1,6 @@
 package com.haroya.road.community;
 
+import com.haroya.road.community.AgreementRepository.Tally;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
@@ -21,18 +22,28 @@ class Community {
   private final BlockList blocks;
   private final ReportQuery reports;
   private final Clock clock;
+  private final AgreementRepository agreements;
+  private final OfficialNotices notices;
 
-  Community(CommunityPostRepository posts, BlockList blocks, ReportQuery reports, Clock clock) {
+  Community(
+      CommunityPostRepository posts,
+      BlockList blocks,
+      ReportQuery reports,
+      Clock clock,
+      AgreementRepository agreements,
+      OfficialNotices notices) {
     this.posts = posts;
     this.blocks = blocks;
     this.reports = reports;
     this.clock = clock;
+    this.agreements = agreements;
+    this.notices = notices;
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   CommunityPost.Item publish(CurrentDevice device, Long parentId, JsonNode request) {
     CommunityPost parent =
-        parentId == null ? null : lockParent(new Viewer(device.id(), device.mark()), parentId);
+        parentId == null ? null : lockVisible(new Viewer(device.id(), device.mark()), parentId);
     Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
     if (parent != null) parent.requireVisible(now);
     CommunityDraft draft = CommunityDraft.from(request, now);
@@ -56,7 +67,21 @@ class Community {
     }
   }
 
-  private CommunityPost lockParent(Viewer viewer, long id) {
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  Tally agree(CurrentDevice device, long id, boolean on) {
+    if (id <= 0) throw CommunityError.NOT_FOUND.exception();
+    var post = lockVisible(new Viewer(device.id(), device.mark()), id);
+    post.requireService(clock.instant());
+    return agreements.setPost(id, device.id(), on);
+  }
+
+  @Transactional(isolation = Isolation.REPEATABLE_READ)
+  Tally agreeOfficial(CurrentDevice device, String line, Instant issuedAt, boolean on) {
+    notices.check(device.id(), line, issuedAt, clock.instant());
+    return agreements.setOfficial(line, issuedAt, device.id(), on);
+  }
+
+  private CommunityPost lockVisible(Viewer viewer, long id) {
     var author =
         posts.unblockedAuthor(id, viewer.id()).orElseThrow(CommunityError.NOT_FOUND::exception);
     if (blocks.hiddenBy(viewer).contains(author)
