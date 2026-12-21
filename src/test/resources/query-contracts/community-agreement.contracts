@@ -1,0 +1,10 @@
+@junit | community-agreement-anonymous | 0 | 0 | 0 | 0 | 0
+@junit | community-agreement-invalid | 1 | 0 | 0 | 0 | 1
+@junit | community-agreement-anonymous-block | 2 | 0 | 0 | 0 | 2
+@junit | community-agreement-blocked | 3 | 0 | 0 | 0 | 3
+@junit | community-agreement-reported | 4 | 0 | 0 | 0 | 4
+@junit | community-agreement-expired | 5 | 0 | 0 | 0 | 5
+@junit | community-agreement-post-on | 6 | 1 | 0 | 0 | 7
+@junit | community-agreement-post-off | 6 | 0 | 0 | 1 | 7
+@junit | community-agreement-official-on | 2 | 1 | 0 | 0 | 3
+@junit | community-agreement-official-off | 2 | 0 | 0 | 1 | 3
