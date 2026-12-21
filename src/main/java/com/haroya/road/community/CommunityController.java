@@ -1,9 +1,12 @@
 package com.haroya.road.community;
 
 import com.haroya.road.device.api.CurrentDevice;
+import com.haroya.road.moderation.api.BlockWrite;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -12,9 +15,31 @@ import tools.jackson.databind.JsonNode;
 @RestController
 class CommunityController {
   private final Community community;
+  private final CommunityModeration moderation;
 
-  CommunityController(Community community) {
+  CommunityController(Community community, CommunityModeration moderation) {
     this.community = community;
+    this.moderation = moderation;
+  }
+
+  @DeleteMapping("/api/community/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void delete(CurrentDevice device, @PathVariable long id) {
+    moderation.delete(device, id);
+  }
+
+  @PutMapping("/api/community/{id}/block")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void block(CurrentDevice device, @PathVariable long id) {
+    BlockWrite.put("community_blocks.PRIMARY", () -> moderation.block(device, id));
+  }
+
+  @PostMapping("/api/community/{id}/reports")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void report(CurrentDevice device, @PathVariable long id, @RequestBody JsonNode request) {
+    var reason = request.path("reason");
+    if (!reason.isString()) throw CommunityError.REPORT_REASON.exception();
+    moderation.report(device, id, reason.stringValue());
   }
 
   @PostMapping("/api/community")

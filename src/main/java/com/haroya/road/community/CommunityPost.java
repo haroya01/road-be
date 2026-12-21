@@ -57,6 +57,10 @@ class CommunityPost {
     expiresAt = parent == null ? now.plus(CommunityDraft.WINDOW) : parent.expiresAt;
   }
 
+  UUID author() {
+    return deviceId;
+  }
+
   void requireVisible(Instant now) {
     if (createdAt.isAfter(now) || !expiresAt.isAfter(now)) {
       throw CommunityError.NOT_FOUND.exception();
