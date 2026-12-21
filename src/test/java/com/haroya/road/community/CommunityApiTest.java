@@ -1,13 +1,17 @@
 package com.haroya.road.community;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
+import com.haroya.road.community.api.PostReview;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.moderation.api.CaseActions;
+import com.haroya.road.moderation.api.CaseQuery;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.ReportQuery;
 import com.haroya.road.moderation.fixture.ReportFixture;
@@ -16,6 +20,7 @@ import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,6 +42,8 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
@@ -859,5 +866,268 @@ class CommunityApiTest {
               });
       rejected(reply.get(15, TimeUnit.SECONDS), 404, "not_found");
     }
+  }
+
+  private ResponseEntity<JsonNode> get(Member member, String suffix) {
+    return send(member, client.get().uri("/api/community" + suffix));
+  }
+
+  private JsonNode page(Member member, String suffix) {
+    var response = get(member, suffix);
+    assertThat(response.getStatusCode().value()).as("%s", response.getBody()).isEqualTo(200);
+    return response.getBody();
+  }
+
+  @Test
+  void feedCombinesAnonymousItemsAndOnlyFirstPageOfficialTallies() throws Exception {
+    long service = reportId();
+    long root = publish(reader, null);
+    clock.set(NOW.plusSeconds(5));
+    long reply = publish(reader, root);
+    publish(author, root);
+    tally(agree(reader, service + "/agreement", true), 1, true);
+    tally(agree(author, service + "/agreement", true), 2, true);
+    tally(agree(author, official(LINE, ISSUED), true), 1, true);
+    tally(agree(reader, official(LINE, ISSUED), true), 2, true);
+    tally(agree(author, official(LINE, NOW), true), 1, true);
+    tally(agree(author, official("9e3fb91cbf", ISSUED), true), 1, true);
+
+    var feed =
+        contracts
+            .capture("community-feed-page", () -> get(reader, "?lines=abcdef," + LINE))
+            .value()
+            .getBody();
+    assertThat(feed.propertyNames()).containsExactlyInAnyOrder("items", "next", "official");
+    assertThat(feed.path("next").isNull()).isTrue();
+    assertThat(feed.path("items").size()).isEqualTo(2);
+    var first = feed.at("/items/0");
+    assertThat(first.path("id").asLong()).isEqualTo(root);
+    assertThat(first.path("mine").asBoolean()).isTrue();
+    assertThat(first.path("replies").asInt()).isEqualTo(2);
+    assertThat(feed.at("/items/1"))
+        .isEqualTo(
+            json.readTree(
+                """
+      {"id":%d,"parentId":null,"line":"72d0b41dc2","kind":"service","source":"user",
+       "status":"delay","body":"","createdAt":"%s","expiresAt":"%s",
+       "agreements":2,"agreed":true,"replies":0,"mine":false,"originalPoster":false}
+      """
+                    .formatted(service, NOW, END)));
+    assertThat(feed.path("official"))
+        .isEqualTo(
+            json.readTree(
+                """
+        [{"line":"72d0b41dc2","issuedAt":"%s","agreements":1,"agreed":false},
+         {"line":"72d0b41dc2","issuedAt":"%s","agreements":2,"agreed":true}]
+        """
+                    .formatted(NOW, ISSUED)));
+    var replies = page(author, "/" + root + "/replies");
+    assertThat(replies.at("/items/0/mine").asBoolean()).isTrue();
+    assertThat(replies.at("/items/0/originalPoster").asBoolean()).isFalse();
+    assertThat(replies.at("/items/1/id").asLong()).isEqualTo(reply);
+    assertThat(replies.at("/items/1/originalPoster").asBoolean()).isTrue();
+    assertThat(replies.at("/items/1/mine").asBoolean()).isFalse();
+    assertThat(replies.path("official").size()).isZero();
+    assertThat(page(reader, "?kind=murmur").path("official").size()).isZero();
+    assertThat(page(reader, "?before=" + root).path("official").size()).isZero();
+    assertThat(page(reader, "?lines=abcdef").path("items").size()).isZero();
+    var guest = page(null, "?kind=service");
+    assertThat(guest.path("items").size()).isOne();
+    assertThat(guest.at("/items/0/agreed").asBoolean()).isFalse();
+    assertThat(guest.path("official").size()).isEqualTo(3);
+    rejected(get(reader, "/" + reply + "/replies"), 404, "not_found");
+    rejected(get(reader, "/" + service + "/replies"), 404, "not_found");
+    rejected(get(reader, "?before=bad"), 400, "type_mismatch");
+  }
+
+  @Test
+  void feedHonorsTheSameMicrosecondWindowEvenWithoutItems() {
+    long root = publish(author, null);
+    publish(reader, root);
+    tally(agree(reader, official(LINE, NOW), true), 1, true);
+    clock.set(NOW.minusNanos(1000));
+    assertThat(page(null, "").path("items").size()).isZero();
+    assertThat(page(null, "").path("official").size()).isZero();
+    rejected(get(reader, "/" + root + "/replies"), 404, "not_found");
+    clock.set(END.minusNanos(1000));
+    assertThat(page(null, "").at("/items/0/replies").asInt()).isOne();
+    assertThat(page(null, "/" + root + "/replies").path("items").size()).isOne();
+    assertThat(page(null, "?kind=service").path("official").size()).isOne();
+    clock.set(END);
+    assertThat(page(reader, "").path("items").size()).isZero();
+    assertThat(page(reader, "").path("official").size()).isZero();
+    rejected(get(reader, "/" + root + "/replies"), 404, "not_found");
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void feedSkipsAnEntireBlockedPageBeforeLimiting(boolean replies) throws Exception {
+    Long root = replies ? publish(reader, null) : null;
+    String path = replies ? "/" + root + "/replies" : "";
+    var visible = new ArrayList<Long>();
+    for (int i = 0; i < 61; i++) {
+      clock.set(NOW.plusSeconds((i + 1) * 5L));
+      if (i > 0 && i <= 30) publish(author, root);
+      else visible.add(publish(reader, root));
+    }
+    clock.set(NOW.plusSeconds(310));
+    noContent(report(reader, publish(author, root), "spam"));
+    blockAuthor();
+    var first =
+        contracts
+            .capture(
+                replies ? "community-feed-replies" : "community-feed-full", () -> get(reader, path))
+            .value()
+            .getBody();
+    assertThat(first.path("items").size()).isEqualTo(30);
+    for (int i = 0; i < 30; i++)
+      assertThat(first.path("items").path(i).path("id").asLong()).isEqualTo(visible.get(30 - i));
+    assertThat(first.path("next").asLong()).isEqualTo(visible.get(1));
+    var last = page(reader, path + "?before=" + visible.get(1));
+    assertThat(last.path("items").size()).isOne();
+    assertThat(last.at("/items/0/id").asLong()).isEqualTo(visible.getFirst());
+    assertThat(last.path("next").isNull()).isTrue();
+    if (replies) assertThat(page(reader, "").at("/items/0/replies").asInt()).isEqualTo(31);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"global", "anonymous", "report"})
+  void feedAppliesPersonalFiltersToParentsAndCounts(String filter) throws Exception {
+    long root = publish(author, null);
+    long mine = publish(reader, null);
+    clock.set(NOW.plusSeconds(5));
+    long reply = publish(author, mine);
+    publish(reader, root);
+    switch (filter) {
+      case "global" -> blockAuthor();
+      case "anonymous" -> noContent(block(reader, root));
+      default -> {
+        noContent(report(reader, root, "spam"));
+        noContent(report(reader, reply, "spam"));
+      }
+    }
+    var feed = page(reader, "");
+    assertThat(feed.path("items").size()).isOne();
+    assertThat(feed.at("/items/0/id").asLong()).isEqualTo(mine);
+    assertThat(feed.at("/items/0/replies").asInt()).isZero();
+    assertThat(page(reader, "/" + mine + "/replies").path("items").size()).isZero();
+    rejected(get(reader, "/" + root + "/replies"), 404, "not_found");
+    assertThat(page(null, "/" + root + "/replies").path("items").size()).isOne();
+    assertThat(page(null, "").at("/items/0/replies").asInt()).isOne();
+  }
+
+  @Test
+  void feedRestoresOnlyTheReportedReplyWithoutForgettingPersonalReports(
+      @Autowired PostReview review, @Autowired CaseQuery cases, @Autowired CaseActions actions)
+      throws Exception {
+    long root = publish(reader, null);
+    long reply = publish(author, root);
+    clock.set(NOW.plusSeconds(5));
+    publish(reader, root);
+    for (var member : List.of(reader, register("two"), register("three")))
+      noContent(report(member, reply, "spam"));
+    assertThat(page(null, "").at("/items/0/replies").asInt()).isEqualTo(2);
+    noContent(report(register("four"), reply, "spam"));
+    assertThat(page(null, "").at("/items/0/replies").asInt()).isOne();
+    assertThat(page(null, "/" + root + "/replies").path("items").size()).isOne();
+    var detail = review.inspect(reply).orElseThrow();
+    assertThat(detail.reply()).isTrue();
+    assertThat(detail.body()).isEqualTo("各駅停車で一駅");
+    assertThat(detail.expiresAt()).isEqualTo(END);
+    assertThat(detail.hidden()).isTrue();
+    var item =
+        cases.page(CaseQuery.Queue.HIDDEN, ReportIntake.Kind.COMMUNITY, null).items().stream()
+            .filter(c -> c.target().equals(Long.toString(reply)))
+            .findFirst()
+            .orElseThrow();
+    transactions.executeWithoutResult(
+        tx -> {
+          assertThat(review.lock(reply)).contains(detail);
+          actions.lock(item.number()).orElseThrow();
+          actions.decide(item.number(), item.version(), CaseActions.Decision.RESTORE);
+          review.setHidden(reply, false);
+        });
+    assertThat(page(null, "").at("/items/0/replies").asInt()).isEqualTo(2);
+    noContent(report(register("five"), reply, "spam"));
+    assertThat(page(null, "/" + root + "/replies").path("items").size()).isEqualTo(2);
+    assertThat(page(reader, "").at("/items/0/replies").asInt()).isOne();
+    noContent(delete(author, reply));
+    assertThat(review.inspect(reply)).isEmpty();
+    transactions.executeWithoutResult(tx -> assertThat(review.lock(reply)).isEmpty());
+  }
+
+  @Test
+  void feedChecksParentAgainAfterReviewAndRollsBackWithTheCaller(@Autowired PostReview review)
+      throws Exception {
+    long root = publish(author, null);
+    long child = publish(reader, root);
+    transactions.executeWithoutResult(
+        tx -> {
+          review.lock(root).orElseThrow();
+          review.setHidden(root, true);
+          tx.setRollbackOnly();
+        });
+    assertThat(page(null, "/" + root + "/replies").path("items").size()).isOne();
+    transactions.executeWithoutResult(
+        tx -> {
+          review.lock(root).orElseThrow();
+          review.setHidden(root, true);
+        });
+    assertThat(page(author, "").path("items").size()).isZero();
+    rejected(
+        contracts
+            .capture("community-feed-hidden", () -> get(reader, "/" + root + "/replies"))
+            .value(),
+        404,
+        "not_found");
+    assertThat(review.inspect(child).orElseThrow().hidden()).isFalse();
+    noContent(delete(author, root));
+    assertThat(review.inspect(child)).isEmpty();
+  }
+
+  @Test
+  void reviewLocksBothParentAndReplyUntilTheCallerCommits(@Autowired PostReview review) {
+    long root = publish(author, null);
+    long reply = publish(reader, root);
+    assertThatThrownBy(() -> review.lock(reply))
+        .isInstanceOf(IllegalTransactionStateException.class);
+    assertThatThrownBy(() -> review.setHidden(reply, true))
+        .isInstanceOf(IllegalTransactionStateException.class);
+    var other = new TransactionTemplate(transactions.getTransactionManager());
+    other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    String sql = "SELECT id FROM community_posts WHERE id = ? FOR UPDATE NOWAIT";
+    transactions.executeWithoutResult(
+        tx -> {
+          assertThat(review.lock(reply)).isPresent();
+          for (long id : List.of(root, reply)) {
+            assertThatThrownBy(() -> other.execute(s -> jdbc.queryForObject(sql, Long.class, id)))
+                .rootCause()
+                .isInstanceOfSatisfying(
+                    SQLException.class, e -> assertThat(e.getErrorCode()).isEqualTo(3572));
+          }
+        });
+    for (long id : List.of(root, reply)) {
+      Long unlocked = other.execute(s -> jdbc.queryForObject(sql, Long.class, id));
+      assertThat(unlocked).isEqualTo(id);
+    }
+  }
+
+  @Test
+  void reviewLockSeesAChangeCommittedAfterInspection(@Autowired PostReview review) {
+    long root = publish(author, null);
+    var other = new TransactionTemplate(transactions.getTransactionManager());
+    other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    transactions.executeWithoutResult(
+        tx -> {
+          assertThat(review.inspect(root).orElseThrow().hidden()).isFalse();
+          other.executeWithoutResult(
+              second -> {
+                review.lock(root).orElseThrow();
+                review.setHidden(root, true);
+              });
+          assertThat(review.lock(root).orElseThrow().hidden()).isTrue();
+          review.setHidden(root, false);
+        });
+    assertThat(review.inspect(root).orElseThrow().hidden()).isFalse();
   }
 }

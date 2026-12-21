@@ -2,10 +2,13 @@ package com.haroya.road.community;
 
 import com.haroya.road.community.AgreementRepository.Tally;
 import com.haroya.road.device.api.CurrentDevice;
+import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockWrite;
 import java.time.Instant;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -19,10 +22,26 @@ import tools.jackson.databind.JsonNode;
 class CommunityController {
   private final Community community;
   private final CommunityModeration moderation;
+  private final CommunityFeed feed;
 
-  CommunityController(Community community, CommunityModeration moderation) {
+  CommunityController(Community community, CommunityModeration moderation, CommunityFeed feed) {
     this.community = community;
     this.moderation = moderation;
+    this.feed = feed;
+  }
+
+  @GetMapping({"/api/community", "/api/community/{id}/replies"})
+  CommunityFeed.Page page(
+      Viewer viewer,
+      @PathVariable(required = false) Long id,
+      @RequestParam(required = false) String lines,
+      @RequestParam(required = false) String kind,
+      @RequestParam(required = false) Long before) {
+    return feed.page(
+        viewer,
+        id,
+        new CommunityQuery.Filter(
+            lines == null ? List.of() : List.of(lines.split(",", -1)), kind, before));
   }
 
   @DeleteMapping("/api/community/{id}")

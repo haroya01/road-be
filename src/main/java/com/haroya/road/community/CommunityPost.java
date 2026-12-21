@@ -62,6 +62,10 @@ class CommunityPost {
     return deviceId;
   }
 
+  long id() {
+    return id;
+  }
+
   void hide() {
     moderationHidden = true;
   }
@@ -101,13 +105,17 @@ class CommunityPost {
       String body,
       Instant createdAt,
       Instant expiresAt,
-      int agreements,
+      long agreements,
       boolean agreed,
-      int replies,
+      long replies,
       boolean mine,
       boolean originalPoster) {}
 
   Item published(CommunityPost parent) {
+    return item(deviceId, parent == null ? null : parent.author(), null, 0);
+  }
+
+  Item item(UUID viewer, UUID original, CommunityQuery.Agreements tally, long replies) {
     return new Item(
         id,
         parentId,
@@ -118,10 +126,10 @@ class CommunityPost {
         body,
         createdAt,
         expiresAt,
-        0,
-        false,
-        0,
-        true,
-        parent != null && deviceId.equals(parent.deviceId));
+        tally == null ? 0 : tally.agreements(),
+        tally != null && tally.agreed(),
+        replies,
+        deviceId.equals(viewer),
+        deviceId.equals(original));
   }
 }

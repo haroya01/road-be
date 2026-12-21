@@ -1,7 +1,7 @@
 @RoadModule(
     name = "community",
     allowedDependencies = {"device", "moderation"},
-    exposedPackages = {},
+    exposedPackages = "com.haroya.road.community.api",
     tables = {
       "community_posts",
       "community_blocks",
