@@ -9,6 +9,7 @@ import tools.jackson.databind.JsonNode;
 final class WinterEvent {
   static final String ID = "winter-2026";
   static final int VERSION = 1;
+  static final int MIN_STATIONS = 5;
   private static final Instant START = OffsetDateTime.parse("2026-12-11T00:00+09:00").toInstant();
   private static final Instant END = OffsetDateTime.parse("2027-01-12T00:00+09:00").toInstant();
   private static final Instant DEADLINE = END.plus(72, ChronoUnit.HOURS);
@@ -24,7 +25,10 @@ final class WinterEvent {
   enum Action {
     JOIN,
     SYNC,
-    LEAVE
+    LEAVE,
+    PUBLISH,
+    FEATURE,
+    HIDE
   }
 
   record Update(Action action, int count) {}
@@ -41,14 +45,24 @@ final class WinterEvent {
           case "join" -> Action.JOIN;
           case "sync" -> Action.SYNC;
           case "leave" -> Action.LEAVE;
+          case "publish" -> Action.PUBLISH;
+          case "feature" -> Action.FEATURE;
+          case "hide" -> Action.HIDE;
           default -> throw ApiException.badRequest("card_action");
         };
-    if (action == Action.LEAVE) {
-      if (body.size() != 3) throw ApiException.badRequest("card_action");
+    boolean keyed = action == Action.PUBLISH || action == Action.FEATURE || action == Action.HIDE;
+    if (keyed && !ID.equals(body.path("key").asString("")))
+      throw ApiException.badRequest("card_action");
+    int fields = keyed ? 4 : 3;
+    if (action == Action.LEAVE || action == Action.FEATURE || action == Action.HIDE) {
+      if (body.size() != fields) throw ApiException.badRequest("card_action");
       return new Update(action, 0);
     }
     var count = body.path("count");
-    if (body.size() != 4 || !count.isInt() || count.intValue() < 0 || count.intValue() > 10000) {
+    if (body.size() != fields + 1
+        || !count.isInt()
+        || count.intValue() < 0
+        || count.intValue() > 10000) {
       throw ApiException.badRequest("winter_count");
     }
     return new Update(action, count.intValue());

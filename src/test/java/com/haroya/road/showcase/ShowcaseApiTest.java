@@ -3,6 +3,8 @@ package com.haroya.road.showcase;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.record.api.RecordWithdrawn;
+import com.haroya.road.showcase.api.PublicCards;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
@@ -13,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -23,13 +26,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @IntegrationTest
 class ShowcaseApiTest {
@@ -38,6 +44,15 @@ class ShowcaseApiTest {
       """
       {"action":"leave","eventId":"winter-2026","version":1}
       """;
+  private static final String PUBLISH =
+      """
+      {"action":"publish","eventId":"winter-2026","version":1,"key":"winter-2026","count":5}
+      """;
+  private static final String FEATURE =
+      """
+      {"action":"feature","eventId":"winter-2026","version":1,"key":"winter-2026"}
+      """;
+  private static final String HIDE = FEATURE.replace("feature", "hide");
   private static final Instant START = Instant.parse("2026-12-10T15:00:00Z");
   private static final Instant END = Instant.parse("2027-01-11T15:00:00Z");
   private static final Instant DEADLINE = Instant.parse("2027-01-14T15:00:00Z");
@@ -87,6 +102,7 @@ class ShowcaseApiTest {
   @AfterEach
   void cleanup() {
     try (var fixture = devices) {
+      withdraw();
       for (String id : ids)
         jdbc.update("delete from winter_entries where device=uuid_to_bin(?)", id);
     }
@@ -143,6 +159,224 @@ class ShowcaseApiTest {
         "winter_closed");
     var left = ok(contracts.capture("showcase-cards-leave", () -> put(LEAVE)).value());
     assertThat(left.path("participating").asBoolean()).isFalse();
+  }
+
+  @Test
+  void coverOnlyContainsThePublishedWinter(
+      @Autowired PublicCards cards, @Autowired ObjectMapper mapper) throws Exception {
+    var owner = UUID.fromString(ids.getFirst());
+    assertThat(cards.forDevice(owner)).isEmpty();
+    shareRecord();
+    ok(put(change("join", 5)));
+    assertThat(contracts.capture("showcase-cover-hidden", () -> cards.forDevice(owner)).value())
+        .isEmpty();
+    visible(contracts.capture("showcase-cards-publish", () -> put(PUBLISH)).value(), false);
+    assertThat(cards.forDevice(owner).orElseThrow().featured()).isNull();
+    var pinned =
+        visible(contracts.capture("showcase-cards-feature", () -> put(FEATURE)).value(), true);
+    var cover =
+        contracts
+            .capture("showcase-cover-visible", () -> cards.forDevice(owner))
+            .value()
+            .orElseThrow();
+    var json = mapper.readTree(mapper.writeValueAsBytes(cover));
+    assertThat(json.path("stations").toString()).isEqualTo("[]");
+    assertThat(json.path("featured").asString()).isEqualTo("winter-2026");
+    assertThat(json.path("winter")).isEqualTo(pinned.path("winter"));
+    ok(contracts.capture("showcase-cards-hide", () -> put(HIDE)).value());
+    assertThat(cards.forDevice(owner)).isEmpty();
+  }
+
+  @Test
+  void withdrawalRunsInTheRecordTransaction(
+      @Autowired TransactionTemplate tx,
+      @Autowired ApplicationEventPublisher events,
+      @Autowired PublicCards cards) {
+    var owner = UUID.fromString(ids.getFirst());
+    shareRecord();
+    ok(put(change("join", 5)));
+    visible(put(PUBLISH), false);
+    visible(put(FEATURE), true);
+    tx.executeWithoutResult(
+        status -> {
+          events.publishEvent(new RecordWithdrawn(owner));
+          assertThat(cards.forDevice(owner)).isEmpty();
+          status.setRollbackOnly();
+        });
+    assertThat(cards.forDevice(owner).orElseThrow().featured()).isEqualTo("winter-2026");
+  }
+
+  @Test
+  void publishingRequiresPublicRecordsAndMatchingEligibleParticipation() throws Exception {
+    empty(ok(put(HIDE)));
+    error(
+        contracts.capture("showcase-cards-private", () -> put(PUBLISH)).value(),
+        403,
+        "record_private");
+    shareRecord();
+    error(put(PUBLISH), 400, "not_participating");
+    ok(put(change("join", 4)));
+    error(put(PUBLISH.replace("5", "4")), 400, "winter_count");
+    ok(put(change("sync", 5)));
+    error(put(PUBLISH.replace("5", "15")), 400, "winter_count");
+    error(put(FEATURE), 400, "card_action");
+    ok(get());
+    var shown = visible(put(PUBLISH), false);
+    score(shown, 5, false);
+    assertThat(visible(get(), false)).isEqualTo(shown);
+    var pinned = visible(put(FEATURE), true);
+    assertThat(visible(put(FEATURE), true)).isEqualTo(pinned);
+    assertThat(visible(put(PUBLISH), true)).isEqualTo(pinned);
+  }
+
+  @Test
+  void changesAreScopedToTheAuthenticatedDevice() throws Exception {
+    shareRecord();
+    ok(put(change("join", 5)));
+    var shown = visible(put(PUBLISH), false);
+    var other = register();
+    var stranger =
+        anonymous
+            .mutate()
+            .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + other.path("token").asString())
+            .build();
+    empty(ok(put(stranger, HIDE)));
+    error(put(stranger, FEATURE), 403, "record_private");
+    assertThat(visible(get(), false)).isEqualTo(shown);
+  }
+
+  @Test
+  void deadlineFreezesTheCountButStillAllowsVisibilityChanges() {
+    shareRecord();
+    ok(put(change("join", 5)));
+    visible(put(PUBLISH), false);
+    visible(put(FEATURE), true);
+    clock.set(DEADLINE);
+    score(visible(get(), true), 5, true);
+    score(ok(put(HIDE)), 5, true);
+    score(ok(put(HIDE)), 5, true);
+    error(put(FEATURE), 400, "card_action");
+    score(visible(put(PUBLISH), false), 5, true);
+    score(visible(put(FEATURE), true), 5, true);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"join", "sync"})
+  void changingTheDisplayedCountRequiresNewConsent(String action) throws Exception {
+    shareRecord();
+    ok(put(change("join", 5)));
+    visible(put(PUBLISH), false);
+    visible(put(FEATURE), true);
+    visible(put(change(action, 5)), true);
+    score(
+        ok(
+            contracts
+                .capture("showcase-cards-correct-" + action, () -> put(change(action, 15)))
+                .value()),
+        15,
+        false);
+    score(ok(put(change(action, 5))), 5, false);
+    visible(put(PUBLISH), false);
+    visible(put(FEATURE), true);
+    assertThat(ok(put(LEAVE)).path("participating").asBoolean()).isFalse();
+    error(put(PUBLISH), 400, "not_participating");
+    score(ok(put(change("join", 5))), 5, false);
+  }
+
+  @Test
+  void invalidCardKeysVersionsAndFieldsCannotChangeVisibility() {
+    shareRecord();
+    ok(put(change("join", 5)));
+    visible(put(PUBLISH), false);
+    var pinned = visible(put(FEATURE), true);
+    for (String body :
+        List.of(
+            HIDE.replace("1", "2"),
+            HIDE.replace("2026", "2027"),
+            HIDE.replace("key", "mark"),
+            HIDE.replace("\"key\":\"winter-2026\"", "\"key\":\"station:1\""),
+            HIDE.replace("}", ",\"count\":5}"),
+            FEATURE.replace("}", ",\"count\":5}"),
+            PUBLISH.replace(",\"count\":5", ""),
+            PUBLISH.replace("5", "5.0"),
+            PUBLISH.replace("key", "device"),
+            PUBLISH.replace("}", ",\"mark\":\"" + mark + "\"}"))) {
+      assertThat(put(body).getStatusCode().value()).isEqualTo(400);
+    }
+    assertThat(visible(get(), true)).isEqualTo(pinned);
+  }
+
+  @Test
+  void withdrawalClearsEveryVersionWithoutLeavingOrRestoringOnReshare(
+      @Autowired PublicCards cards) {
+    shareRecord();
+    ok(put(change("join", 5)));
+    visible(put(PUBLISH), false);
+    visible(put(FEATURE), true);
+    jdbc.update(
+        """
+      insert into winter_entries(device,event_id,version,stations,participating,winter_public,featured)
+      values(uuid_to_bin(?),'winter-2026',2,30,true,true,true)
+      """,
+        ids.getFirst());
+    ok(put(HIDE));
+    assertThat(cards.forDevice(UUID.fromString(ids.getFirst()))).isEmpty();
+    visible(put(PUBLISH), false);
+    visible(put(FEATURE), true);
+    assertThat(withdraw().getStatusCode().value()).isEqualTo(204);
+    assertThat(cards.forDevice(UUID.fromString(ids.getFirst()))).isEmpty();
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from winter_entries where device=uuid_to_bin(?) and (winter_public or featured)",
+                Integer.class,
+                ids.getFirst()))
+        .isZero();
+    error(put(FEATURE), 403, "record_private");
+    score(ok(put(HIDE)), 5, false);
+    shareRecord();
+    score(ok(get()), 5, false);
+    error(put(FEATURE), 400, "card_action");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"publish", "feature"})
+  void withdrawalRacingWithVisibilityChangesAlwaysHidesTheEntry(String action) throws Exception {
+    shareRecord();
+    ok(put(change("join", 5)));
+    if (action.equals("feature")) visible(put(PUBLISH), false);
+    var result = race(() -> put(action.equals("feature") ? FEATURE : PUBLISH), this::withdraw);
+    assertThat(result.getLast().getStatusCode().value()).isEqualTo(204);
+    if (result.getFirst().getStatusCode().value() == 200)
+      visible(result.getFirst(), action.equals("feature"));
+    else error(result.getFirst(), 403, "record_private");
+    score(ok(get()), 5, false);
+  }
+
+  private void shareRecord() {
+    assertThat(
+            client
+                .put()
+                .uri("/me/record")
+                .body(Map.of("ridden", List.of(), "visited", List.of()))
+                .retrieve()
+                .toBodilessEntity()
+                .getStatusCode()
+                .value())
+        .isEqualTo(200);
+  }
+
+  private ResponseEntity<JsonNode> withdraw() {
+    return client.delete().uri("/me/record").retrieve().toEntity(JsonNode.class);
+  }
+
+  private static JsonNode visible(ResponseEntity<JsonNode> response, boolean featured) {
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    var cards = response.getBody();
+    assertThat(cards.path("stations").toString()).isEqualTo("[]");
+    assertThat(cards.path("winterPublic").toString()).isEqualTo("true");
+    if (featured) assertThat(cards.path("featured").asString()).isEqualTo("winter-2026");
+    else assertThat(cards.hasNonNull("featured")).isFalse();
+    return cards;
   }
 
   @Test
@@ -295,19 +529,25 @@ class ShowcaseApiTest {
   }
 
   private List<ResponseEntity<JsonNode>> race(String first, String second) throws Exception {
+    return race(() -> put(first), () -> put(second));
+  }
+
+  private List<ResponseEntity<JsonNode>> race(
+      Callable<ResponseEntity<JsonNode>> first, Callable<ResponseEntity<JsonNode>> second)
+      throws Exception {
     var start = new CyclicBarrier(2);
     try (var executor = Executors.newFixedThreadPool(2)) {
       var one =
           executor.submit(
               () -> {
                 start.await(10, TimeUnit.SECONDS);
-                return put(first);
+                return first.call();
               });
       var two =
           executor.submit(
               () -> {
                 start.await(10, TimeUnit.SECONDS);
-                return put(second);
+                return second.call();
               });
       return List.of(one.get(20, TimeUnit.SECONDS), two.get(20, TimeUnit.SECONDS));
     }
@@ -354,7 +594,11 @@ class ShowcaseApiTest {
   }
 
   private ResponseEntity<JsonNode> put(String body) {
-    return client
+    return put(client, body);
+  }
+
+  private static ResponseEntity<JsonNode> put(RestClient requester, String body) {
+    return requester
         .put()
         .uri(PATH)
         .contentType(MediaType.APPLICATION_JSON)
