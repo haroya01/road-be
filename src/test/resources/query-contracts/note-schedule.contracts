@@ -1,0 +1,7 @@
+@junit | note-schedule-0 | 1 | 3 | 0 | 0 | 4
+@junit | note-schedule-1 | 1 | 4 | 0 | 0 | 5
+@junit | note-schedule-12 | 1 | 15 | 0 | 0 | 16
+@junit | note-schedule-rollback | 1 | 3 | 0 | 0 | 4
+@junit | note-schedule-invalid | 1 | 0 | 0 | 0 | 1
+@junit | note-schedule-anonymous | 0 | 0 | 0 | 0 | 0
+@junit | note-schedule-replay | 2 | 1 | 0 | 0 | 3

@@ -57,7 +57,8 @@ class Community {
   }
 
   private CommunityPost lockParent(Viewer viewer, long id) {
-    var author = posts.author(id).orElseThrow(CommunityError.NOT_FOUND::exception);
+    var author =
+        posts.unblockedAuthor(id, viewer.id()).orElseThrow(CommunityError.NOT_FOUND::exception);
     if (blocks.hiddenBy(viewer).contains(author)
         || reports.reportedBy(viewer, ReportIntake.Kind.COMMUNITY).contains(Long.toString(id))) {
       throw CommunityError.NOT_FOUND.exception();

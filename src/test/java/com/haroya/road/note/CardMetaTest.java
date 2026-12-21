@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Random;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -19,13 +20,14 @@ class CardMetaTest {
   static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-31T15:00:00Z"), ZoneOffset.UTC);
   static final String STATION =
       """
-      {"kind":"station","setLabel":"駅","stationIds":["s000001"],"between":false,
+      {"requestId":"%s","kind":"station","setLabel":"駅","stationIds":["s000001"],"between":false,
        "datePrecision":"none","publishAt":"2027-01-01T15:00:00Z","showPhotos":false}
       """
+          .formatted(UUID.randomUUID())
           .strip();
 
   private static CardMeta parse(String json) {
-    return CardMeta.parse(json.getBytes(UTF_8), 0, CLOCK, new Random(19));
+    return CardMeta.parse(json.getBytes(UTF_8), 0);
   }
 
   static String with(String fields) {
@@ -47,8 +49,9 @@ class CardMetaTest {
     assertThat(card.message()).isNull();
     assertThat(card.showPhotos()).isFalse();
     Instant february = Instant.parse("2027-01-31T15:00:00Z");
-    assertThat(card.publishAt()).isBetween(february, Instant.parse("2027-02-28T14:59:59.999Z"));
-    assertThat(parse(with("\"writtenMonth\":\"2026-12\"")).publishAt())
+    assertThat(card.publishAt(CLOCK, new Random(19)))
+        .isBetween(february, Instant.parse("2027-02-28T14:59:59.999Z"));
+    assertThat(parse(with("\"writtenMonth\":\"2026-12\"")).publishAt(CLOCK, new Random(19)))
         .isAfter(CLOCK.instant())
         .isBefore(february);
   }
@@ -82,7 +85,8 @@ class CardMetaTest {
   void generalCardsKeepPlaceOrderAndUseNextTokyoMidnight(String kind, String ids) {
     CardMeta card = parse(card(kind, ids, ids.contains(",")));
     assertThat(card.kind()).isEqualTo(kind);
-    assertThat(card.publishAt()).isEqualTo(Instant.parse("2027-01-01T15:00:00Z"));
+    assertThat(card.publishAt(CLOCK, new Random(19)))
+        .isEqualTo(Instant.parse("2027-01-01T15:00:00Z"));
     assertThat(String.join(",", card.stationIds())).isEqualTo(ids.replace("\"", ""));
   }
 
@@ -134,6 +138,7 @@ class CardMetaTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
+        "requestId",
         "kind",
         "setLabel",
         "stationIds",
@@ -199,6 +204,7 @@ class CardMetaTest {
   }
 
   private static void invalid(String json) {
-    assertThatIllegalArgumentException().isThrownBy(() -> parse(json));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> parse(json).publishAt(CLOCK, new Random(19)));
   }
 }
