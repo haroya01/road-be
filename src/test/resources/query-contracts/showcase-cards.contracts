@@ -1,0 +1,9 @@
+@junit | showcase-cards-anonymous | 0 | 0 | 0 | 0 | 0
+@junit | showcase-cards-unknown | 1 | 0 | 0 | 0 | 1
+@junit | showcase-cards-empty | 2 | 0 | 0 | 0 | 2
+@junit | showcase-cards-inactive | 2 | 0 | 0 | 0 | 2
+@junit | showcase-cards-join | 3 | 1 | 0 | 0 | 4
+@junit | showcase-cards-sync | 3 | 0 | 1 | 0 | 4
+@junit | showcase-cards-get | 3 | 0 | 0 | 0 | 3
+@junit | showcase-cards-closed | 1 | 0 | 0 | 0 | 1
+@junit | showcase-cards-leave | 2 | 0 | 1 | 0 | 3
