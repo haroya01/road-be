@@ -32,6 +32,8 @@ final class LogFields {
   private static final Pattern SITE =
       Pattern.compile("([a-zA-Z0-9.$_]{1,160})#([a-zA-Z0-9$_]{1,80}):[1-9][0-9]{0,5}");
 
+  private LogFields() {}
+
   static boolean site(String value) {
     var match = SITE.matcher(value);
     if (!match.matches()) return false;

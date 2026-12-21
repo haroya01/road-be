@@ -2,18 +2,22 @@ package com.haroya.road.common.logging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.classic.filter.ThresholdFilter;
 import ch.qos.logback.classic.joran.JoranConfigurator;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.LoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxy;
 import ch.qos.logback.core.ConsoleAppender;
+import ch.qos.logback.core.read.ListAppender;
 import com.haroya.road.support.OutputInspection;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -38,6 +42,7 @@ class LogOutputTest {
   final Logger events = context.getLogger("road.events");
   ConsoleAppender<ILoggingEvent> console;
   LogOutput output;
+  OutputFilter filter;
 
   void configure(boolean local) throws Exception {
     var env = new StandardEnvironment();
@@ -59,6 +64,7 @@ class LogOutputTest {
     console = (ConsoleAppender<ILoggingEvent>) events.getAppender("CONSOLE");
     console.setOutputStream(bytes);
     output = LogOutput.verify(context, local);
+    filter = (OutputFilter) console.getCopyOfAttachedFiltersList().getFirst();
   }
 
   @Test
@@ -162,7 +168,39 @@ class LogOutputTest {
   }
 
   @Test
-  void blocksOtherAppendersOrMissingFilter() throws Exception {
+  void keepsTheFailureTypeWhenTheStackHasNoApplicationCode() throws Exception {
+    configure(false);
+    var failure = new SQLException("hidden");
+    failure.setStackTrace(
+        new StackTraceElement[] {
+          new StackTraceElement("java.sql.DriverManager", "getConnection", "DriverManager.java", 1)
+        });
+    context.getLogger("com.zaxxer.hikari").error("hidden", failure);
+    assertThat(lines())
+        .singleElement()
+        .asString()
+        .contains("framework.error", "java.sql.SQLException", "com.zaxxer.hikari")
+        .doesNotContain("site", "hidden", "DriverManager");
+  }
+
+  @Test
+  void usesOnlyTheFirstApplicationFrameAfterLibraryFrames() throws Exception {
+    configure(false);
+    var failure = assertThrows(NumberFormatException.class, this::parseInvalidNumber);
+    root.error("hidden", failure);
+    assertThat(lines())
+        .singleElement()
+        .asString()
+        .contains("LogOutputTest#parseInvalidNumber:")
+        .doesNotContain("java.lang.Integer", "usesOnlyTheFirstApplicationFrame", "hidden", ".java");
+  }
+
+  private int parseInvalidNumber() {
+    return Integer.parseInt("hidden");
+  }
+
+  @Test
+  void rejectsWrongProfileOrEnabledSql() throws Exception {
     configure(false);
     assertThatThrownBy(() -> LogOutput.verify(context, true))
         .isInstanceOf(IllegalStateException.class);
@@ -170,21 +208,71 @@ class LogOutputTest {
     sql.setLevel(Level.DEBUG);
     assertThatThrownBy(() -> LogOutput.verify(context, false))
         .isInstanceOf(IllegalStateException.class);
-    sql.setLevel(Level.OFF);
-    var extra = context.getLogger("bypass");
-    extra.addAppender(console);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"ROOT", "road.events", "org.hibernate"})
+  void rejectsAdditionalAppendersThatWouldReceiveUnfilteredEvents(String name) throws Exception {
+    configure(false);
+    var bypass = new ListAppender<ILoggingEvent>();
+    bypass.start();
+    context.getLogger(name).addAppender(bypass);
     assertThatThrownBy(() -> LogOutput.verify(context, false))
-        .isInstanceOf(IllegalStateException.class);
-    extra.detachAppender(console);
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Unexpected appender");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"ROOT", "road.events"})
+  void rejectsRoutesThatSilenceWarningsOrReadiness(String name) throws Exception {
+    configure(false);
+    context.getLogger(name).setLevel(Level.ERROR);
+    assertInvalidOutput();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"ROOT", "road.events"})
+  void requiresBothTheFrameworkConverterAndTheConsole(String name) throws Exception {
+    configure(false);
+    context.getLogger(name).detachAndStopAllAppenders();
+    assertInvalidOutput();
+  }
+
+  @Test
+  void rejectsPropagationBackToTheFrameworkConverter() throws Exception {
+    configure(false);
+    events.setAdditive(true);
+    assertInvalidOutput();
+  }
+
+  @Test
+  void rejectsStderrAsTheConsoleTarget() throws Exception {
+    configure(false);
+    console.setTarget("System.err");
+    assertInvalidOutput();
+  }
+
+  @Test
+  void requiresTheOutputFilterEvenWithAThresholdFilter() throws Exception {
+    configure(false);
     console.clearAllFilters();
+    assertInvalidOutput();
+    var threshold = new ThresholdFilter();
+    threshold.setLevel("WARN");
+    threshold.start();
+    console.addFilter(threshold);
+    assertInvalidOutput();
+  }
+
+  private void assertInvalidOutput() {
     assertThatThrownBy(() -> LogOutput.verify(context, false))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Invalid log output");
   }
 
   @Test
   void rejectionCountsAreReportedAtMostOncePerMinute() throws Exception {
     configure(false);
-    var filter = (OutputFilter) console.getCopyOfAttachedFiltersList().getFirst();
     var invalid = event(Level.INFO, "unknown");
     invalid.setTimeStamp(1000);
     filter.decide(invalid);
@@ -198,9 +286,85 @@ class LogOutputTest {
   }
 
   @Test
+  void healthRequiresAWarnWithOnlyAPositiveRejectionCount() throws Exception {
+    configure(false);
+    console.doAppend(event(Level.WARN, "log.health"));
+    var wrongLevel = event(Level.INFO, "log.health");
+    wrongLevel.addKeyValuePair(new KeyValuePair("rejected", 1L));
+    console.doAppend(wrongLevel);
+    for (var count : List.of(0L, -1L, "1")) {
+      var invalid = event(Level.WARN, "log.health");
+      invalid.addKeyValuePair(new KeyValuePair("rejected", count));
+      console.doAppend(invalid);
+    }
+    var details = event(Level.WARN, "log.health");
+    details.addKeyValuePair(new KeyValuePair("rejected", 1L));
+    details.addKeyValuePair(new KeyValuePair("message", "hidden"));
+    console.doAppend(details);
+    assertThat(filter.rejected()).isEqualTo(6);
+    assertThat(lines()).isEmpty();
+    output.ready();
+    var summary = JsonMapper.builder().build().readTree(lines().getLast());
+    assertThat(summary.get("event").asString()).isEqualTo("log.health");
+    assertThat(summary.get("rejected").longValue()).isEqualTo(6);
+  }
+
+  @Test
+  void rejectsIncompleteAndMislabeledFrameworkEvents() throws Exception {
+    configure(false);
+    var warning = event(Level.WARN, "framework.warn");
+    warning.addKeyValuePair(new KeyValuePair("source", "org.springframework"));
+    console.doAppend(warning);
+    var error = event(Level.ERROR, "framework.error");
+    error.addKeyValuePair(new KeyValuePair("exception", "none"));
+    console.doAppend(error);
+    console.doAppend(frameworkEvent(Level.ERROR, "framework.warn"));
+    console.doAppend(frameworkEvent(Level.WARN, "framework.error"));
+    assertThat(lines()).isEmpty();
+    assertThat(filter.rejected()).isEqualTo(4);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "RoadApplication#start:0",
+        "RoadApplication#start:-1",
+        "RoadApplication#start:16\nextra",
+        "legacy.RemovedService#run:42"
+      })
+  void dropsTheWholeEventWhenItsSiteCannotBeVerified(String site) throws Exception {
+    configure(false);
+    var error = frameworkEvent(Level.ERROR, "framework.error");
+    error.addKeyValuePair(new KeyValuePair("site", site));
+    console.doAppend(error);
+    assertThat(lines()).isEmpty();
+    assertThat(filter.rejected()).isOne();
+  }
+
+  @Test
+  void rejectsUnexpectedFieldsEvenWhenTheOtherFieldsAreValid() throws Exception {
+    configure(false);
+    var error = frameworkEvent(Level.ERROR, "framework.error");
+    error.addKeyValuePair(new KeyValuePair("message", "hidden"));
+    console.doAppend(error);
+    var withSite = frameworkEvent(Level.ERROR, "framework.error");
+    withSite.addKeyValuePair(new KeyValuePair("site", "RoadApplication#start:16"));
+    withSite.addKeyValuePair(new KeyValuePair("thread_name", "hidden"));
+    console.doAppend(withSite);
+    assertThat(lines()).isEmpty();
+    assertThat(filter.rejected()).isEqualTo(2);
+  }
+
+  private LoggingEvent frameworkEvent(Level level, String name) {
+    var e = event(level, name);
+    e.addKeyValuePair(new KeyValuePair("source", "org.springframework"));
+    e.addKeyValuePair(new KeyValuePair("exception", "java.lang.IllegalStateException"));
+    return e;
+  }
+
+  @Test
   void dropsContaminatedEventsAsAWhole() throws Exception {
     configure(false);
-    var filter = (OutputFilter) console.getCopyOfAttachedFiltersList().getFirst();
     var changes =
         List.<java.util.function.Consumer<LoggingEvent>>of(
             e -> e.setLoggerName("untrusted"),
@@ -210,6 +374,7 @@ class LogOutputTest {
             e -> e.setThrowableProxy(new ThrowableProxy(new Exception())),
             e -> e.addKeyValuePair(new KeyValuePair("v", 1)),
             e -> e.addKeyValuePair(new KeyValuePair("extra", "value")),
+            e -> e.addKeyValuePair(new KeyValuePair("site", null)),
             e ->
                 e.setKeyValuePairs(
                     List.of(new KeyValuePair("v", "1"), new KeyValuePair("release", "unknown"))),
@@ -225,8 +390,10 @@ class LogOutputTest {
     }
     console.doAppend(event(Level.WARN, "app.ready"));
     console.doAppend(event(Level.INFO, "not.registered"));
+    events.warn("framework.warn");
+    events.atWarn().addKeyValue("source", "other").log();
     assertThat(bytes.size()).isZero();
-    assertThat(filter.rejected()).isEqualTo(changes.size() + 2);
+    assertThat(filter.rejected()).isEqualTo(changes.size() + 4);
     output.ready();
     assertThat(lines())
         .hasSize(2)

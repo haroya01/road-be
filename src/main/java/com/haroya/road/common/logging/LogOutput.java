@@ -96,7 +96,7 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
   }
 
   private static String location(IThrowableProxy cause) {
-    if (cause == null || cause.getStackTraceElementProxyArray() == null) return null;
+    if (cause == null) return null;
     for (var frame : cause.getStackTraceElementProxyArray()) {
       var element = frame.getStackTraceElement();
       if (element.getClassName().startsWith(LogFields.ROOT)) {

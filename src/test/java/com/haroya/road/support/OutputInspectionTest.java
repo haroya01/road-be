@@ -82,11 +82,15 @@ class OutputInspectionTest {
             .replace("app.ready", "framework.warn")
             .replace("INFO", "WARN")
             .replace("}", ",\"source\":\"org.hibernate.orm.jdbc.error\",\"exception\":\"none\"}");
+    String withSite =
+        warn.replace("none", "java.sql.SQLException")
+            .replace("}", ",\"site\":\"RoadApplication#start:16\"}");
     for (var invalid :
         List.of(
             warn.replace("none", "java.lang.HiddenException"),
             warn.replace("none", "org.example.FakeException"),
             warn.replace("}", ",\"site\":\"Fake#send:12\"}"),
+            withSite.replace("}", ",\"thread_name\":\"hidden\"}"),
             warn.replace("jdbc.error", "jdbc.error.bad"))) {
       var check = new OutputInspection();
       check.accept(false, invalid);
@@ -96,7 +100,7 @@ class OutputInspectionTest {
     var check = new OutputInspection();
     check.accept(
         false,
-        warn
+        withSite
             + "\n"
             + READY
                 .replace("app.ready", "log.health")
