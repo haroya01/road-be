@@ -43,7 +43,7 @@ import tools.jackson.databind.JsonNode;
 class FlagAccessTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired FlagRepository flags;
-  @Autowired FlagReview review;
+  @MockitoSpyBean FlagReview review;
   @Autowired TransactionTemplate transactions;
   @Autowired QueryContracts contracts;
   @MockitoSpyBean ReportIntake reports;
@@ -108,7 +108,8 @@ class FlagAccessTest {
 
   @AfterEach
   void cleanup() {
-    jdbc.update("delete from reports where reporter=uuid_to_bin(?)", reader.id().toString());
+    jdbc.update("delete from moderation_cases where kind='flag' and target=?", Long.toString(flag));
+    jdbc.update("delete from reports where kind='flag' and target=?", Long.toString(flag));
     jdbc.update("delete from flag_receipts where flag=?", flag);
     jdbc.update(
         "delete from flag_photos where flag in (select id from people_flags where author=uuid_to_bin(?))",
@@ -351,6 +352,48 @@ class FlagAccessTest {
     assertThat(hidden()).isFalse();
     assertThat(notes()).isEmpty();
     image(photo(reader, flag));
+  }
+
+  @Test
+  void fourthReceiptReportHidesThePhotoForOtherReaders() throws Exception {
+    receive(reader, 2L);
+    for (var member : List.of(register("one"), register("two"), register("three"))) {
+      receive(member, 2L);
+      noContent(hide(member, true, "note"));
+    }
+    image(photo(reader, flag));
+    var last = register("four");
+    receive(last, 2L);
+    noContent(contracts.capture("flag-hide-fourth", () -> hide(last, true, "note")).value());
+    missing(photo(reader, flag));
+    assertThat(hidden()).isFalse();
+  }
+
+  @Test
+  void failedSourceWriteRollsBackCaseReportAndReceipt() throws Exception {
+    receive(reader, 2L);
+    for (var member : List.of(register("one"), register("two"), register("three"))) {
+      receive(member, 2L);
+      noContent(hide(member, true, "note"));
+    }
+    doAnswer(
+            call -> {
+              call.callRealMethod();
+              throw ApiException.conflict("source");
+            })
+        .when(AopTestUtils.<FlagReview>getUltimateTargetObject(review))
+        .setHidden(flag, true);
+    assertThat(hide(reader, true, "note").getStatusCode().value()).isEqualTo(409);
+    assertThat(hidden()).isFalse();
+    assertThat(notes()).isEmpty();
+    image(photo(reader, flag));
+    assertThat(
+            jdbc.queryForMap(
+                "select pending_count,version,hidden_by from moderation_cases where kind='flag' and target=?",
+                Long.toString(flag)))
+        .containsEntry("pending_count", 3L)
+        .containsEntry("version", 3L)
+        .containsEntry("hidden_by", "NONE");
   }
 
   @Test

@@ -6,6 +6,7 @@ import com.haroya.road.moderation.api.BlockList;
 import com.haroya.road.moderation.api.ReportIntake;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -36,7 +37,7 @@ class FlagAccess {
         .orElseThrow(FlagError.NOT_FOUND::exception);
   }
 
-  @Transactional
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   void hide(UUID viewer, long flag, boolean report, String note) {
     if (report && review.lock(flag).isEmpty()) throw FlagError.NOT_FOUND.exception();
     var receipt = receipts.lock(viewer, flag).orElseThrow(FlagError.NOT_FOUND::exception);
@@ -45,6 +46,7 @@ class FlagAccess {
     } else if (!receipt.hidden()) {
       receipts.hide(viewer, flag);
     }
-    if (report) reports.accept(viewer, ReportIntake.Kind.FLAG, Long.toString(flag), null, note);
+    if (report && reports.accept(viewer, ReportIntake.Kind.FLAG, Long.toString(flag), null, note))
+      review.setHidden(flag, true);
   }
 }

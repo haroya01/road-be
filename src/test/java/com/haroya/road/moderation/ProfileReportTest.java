@@ -4,9 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.haroya.road.common.ApiException;
+import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.moderation.api.CaseActions;
+import com.haroya.road.moderation.api.CaseActions.Decision;
+import com.haroya.road.moderation.api.CaseQuery;
+import com.haroya.road.moderation.api.CaseQuery.HiddenBy;
+import com.haroya.road.moderation.api.CaseQuery.Queue;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
+import com.haroya.road.moderation.fixture.ReportFixture;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
@@ -44,6 +51,10 @@ import tools.jackson.databind.JsonNode;
 @IntegrationTest
 class ProfileReportTest {
   @Autowired JdbcTemplate jdbc;
+  @Autowired CaseQuery cases;
+  @Autowired CaseActions actions;
+  @Autowired ProfileReview profiles;
+  @Autowired TransactionTemplate transactions;
   @Autowired QueryContracts contracts;
   private RestClient client;
   private DeviceFixture devices;
@@ -69,7 +80,8 @@ class ProfileReportTest {
 
   @AfterEach
   void cleanup() {
-    jdbc.update("DELETE FROM reports WHERE reporter = UUID_TO_BIN(?)", reporter.toString());
+    ReportFixture.cleanup(jdbc, reporter);
+    jdbc.update("delete from reports where kind='profile' and target=?", target);
     devices.close();
   }
 
@@ -114,6 +126,182 @@ class ProfileReportTest {
             row -> assertThat(row).containsEntry("reason", reason).containsEntry("note", null));
   }
 
+  @RepeatedTest(3)
+  void thirdAndFourthReportsHideOnceAndRetryKeepsTheVersion() throws Exception {
+    var second = register("second").path("token").asString();
+    var third = register("third").path("token").asString();
+    var fourth = register("fourth").path("token").asString();
+    for (var credential : List.of(token, second)) {
+      assertAccepted(post(credential, target, Map.of("reason", "spam")));
+    }
+    var barrier = new CyclicBarrier(2);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var calls =
+          List.of(third, fourth).stream()
+              .map(
+                  credential ->
+                      pool.submit(
+                          () -> {
+                            barrier.await(10, TimeUnit.SECONDS);
+                            return post(credential, target, Map.of("reason", "personal"));
+                          }))
+              .toList();
+      for (var call : calls) assertAccepted(call.get(20, TimeUnit.SECONDS));
+    }
+    assertAccepted(post(fourth, target, Map.of("reason", "other")));
+    assertThat(
+            client
+                .get()
+                .uri("/api/people/{mark}", target)
+                .retrieve()
+                .toBodilessEntity()
+                .getStatusCode()
+                .value())
+        .isEqualTo(404);
+    assertThat(
+            jdbc.queryForMap(
+                "select total_count,pending_count,version,hidden_by from moderation_cases where kind='profile' and target=?",
+                target))
+        .containsEntry("total_count", 4L)
+        .containsEntry("pending_count", 4L)
+        .containsEntry("version", 4L)
+        .containsEntry("hidden_by", "AUTO");
+  }
+
+  private CaseQuery.Summary current() {
+    return cases.page(Queue.PENDING, Kind.PROFILE, null).items().stream()
+        .filter(c -> c.target().equals(target))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private CaseQuery.Summary decide(CaseQuery.Summary item, Decision decision) {
+    return transactions.execute(
+        status -> {
+          profiles.lock(target).orElseThrow();
+          actions.lock(item.number()).orElseThrow();
+          var result = actions.decide(item.number(), item.version(), decision);
+          profiles.setHidden(target, result.hiddenBy() != HiddenBy.NONE);
+          return result;
+        });
+  }
+
+  @Test
+  void restoreClosesOnlyTheCurrentRoundAndPreservesTheOriginalVotes() throws Exception {
+    for (String credential :
+        List.of(
+            token,
+            register("two").get("token").asString(),
+            register("three").get("token").asString())) {
+      assertAccepted(post(credential, target, Map.of("reason", "spam")));
+    }
+    var before = current();
+    assertThat(before.hiddenBy()).isEqualTo(HiddenBy.NONE);
+    var fourth = register("four").get("token").asString();
+    assertAccepted(
+        contracts
+            .capture(
+                "moderation-report-fourth", () -> post(fourth, target, Map.of("reason", "other")))
+            .value());
+    var auto = current();
+    assertThat(auto.hiddenBy()).isEqualTo(HiddenBy.AUTO);
+    assertThat(auto.reasons())
+        .containsExactlyInAnyOrder(
+            new CaseQuery.Reason("spam", 3), new CaseQuery.Reason("other", 1));
+    assertThatThrownBy(() -> decide(before, Decision.DISMISS))
+        .isInstanceOfSatisfying(
+            ApiException.class, e -> assertThat(e.status().value()).isEqualTo(409));
+    assertThatThrownBy(() -> decide(auto, Decision.DISMISS)).isInstanceOf(ApiException.class);
+    var restored = decide(auto, Decision.RESTORE);
+    assertThat(restored.total()).isEqualTo(4);
+    assertThat(restored.pending()).isZero();
+    assertThat(restored.round()).isEqualTo(2);
+    assertThat(restored.firstAt()).isNull();
+    assertThat(profiles.inspect(target).orElseThrow().moderationHidden()).isFalse();
+    assertAccepted(post(token, target, Map.of("reason", "abuse")));
+    assertThat(cases.detail(auto.number()).orElseThrow().version()).isEqualTo(restored.version());
+    assertAccepted(
+        post(
+            register("five").get("token").asString(),
+            target,
+            Map.of("reason", "personal", "note", "memo")));
+    var next = current();
+    assertThat(next.total()).isEqualTo(5);
+    assertThat(next.pending()).isOne();
+    assertThat(next.hiddenBy()).isEqualTo(HiddenBy.NONE);
+    assertThat(next.reasons()).containsExactly(new CaseQuery.Reason("personal", 1));
+    assertThat(cases.history(auto.number(), 1, 0).reports()).hasSize(4);
+    assertThat(cases.history(auto.number(), 1, 0).decision().decision())
+        .isEqualTo(Decision.RESTORE);
+    assertThat(cases.history(auto.number(), 2, 0).reports())
+        .extracting(CaseQuery.Entry::note)
+        .containsExactly("memo");
+  }
+
+  @Test
+  void staleLookupCannotDismissAReportCommittedBeforeLock() throws Exception {
+    assertAccepted(post(token, target, Map.of("reason", "spam")));
+    var item = current();
+    String second = register("second").get("token").asString();
+    assertThatThrownBy(
+            () ->
+                transactions.executeWithoutResult(
+                    status -> {
+                      cases.detail(item.number()).orElseThrow();
+                      assertAccepted(post(second, target, Map.of("reason", "other")));
+                      decide(item, Decision.DISMISS);
+                    }))
+        .isInstanceOfSatisfying(
+            ApiException.class, e -> assertThat(e.status().value()).isEqualTo(409));
+    assertThat(current().pending()).isEqualTo(2);
+  }
+
+  @Test
+  void confirmsAnAutomaticHideWithoutDowngradingItOnFurtherReports() throws Exception {
+    for (String nickname : List.of("one", "two", "three", "four")) {
+      assertAccepted(
+          post(register(nickname).get("token").asString(), target, Map.of("reason", "spam")));
+    }
+    var manual = decide(current(), Decision.HIDE);
+    assertThat(manual.hiddenBy()).isEqualTo(HiddenBy.MANUAL);
+    assertThat(manual.pending()).isZero();
+    assertThat(cases.history(manual.number(), 1, 0).decision().previousHiddenBy())
+        .isEqualTo(HiddenBy.AUTO);
+    for (String nickname : List.of("five", "six", "seven", "eight")) {
+      assertAccepted(
+          post(register(nickname).get("token").asString(), target, Map.of("reason", "spam")));
+    }
+    assertThat(current().hiddenBy()).isEqualTo(HiddenBy.MANUAL);
+    assertThat(current().pending()).isEqualTo(4);
+    var confirmed = decide(current(), Decision.HIDE);
+    assertThat(confirmed.pending()).isZero();
+    assertThat(confirmed.hiddenBy()).isEqualTo(HiddenBy.MANUAL);
+    assertThatThrownBy(() -> decide(confirmed, Decision.HIDE)).isInstanceOf(ApiException.class);
+  }
+
+  @Test
+  void onlyOpenRoundsCanBeDismissedAndManualHidesCanBeRestored() throws Exception {
+    assertAccepted(post(token, target, Map.of("reason", "spam")));
+    var open = current();
+    assertThatThrownBy(() -> actions.lock(open.number()))
+        .isInstanceOf(IllegalTransactionStateException.class);
+    assertThatThrownBy(() -> actions.decide(open.number(), open.version(), Decision.HIDE))
+        .isInstanceOf(IllegalTransactionStateException.class);
+    assertThatThrownBy(() -> decide(open, Decision.RESTORE)).isInstanceOf(ApiException.class);
+    var closed = decide(open, Decision.DISMISS);
+    assertThatThrownBy(() -> decide(closed, Decision.DISMISS)).isInstanceOf(ApiException.class);
+    assertThatThrownBy(() -> decide(closed, Decision.HIDE)).isInstanceOf(ApiException.class);
+    assertAccepted(post(register("two").get("token").asString(), target, Map.of("reason", "spam")));
+    var hidden = decide(current(), Decision.HIDE);
+    assertThat(hidden.hiddenBy()).isEqualTo(HiddenBy.MANUAL);
+    assertThat(profiles.inspect(target).orElseThrow().moderationHidden()).isTrue();
+    assertThat(cases.page(Queue.HIDDEN, Kind.PROFILE, null).items())
+        .extracting(CaseQuery.Summary::number)
+        .contains(open.number());
+    assertThatThrownBy(() -> decide(hidden, Decision.DISMISS)).isInstanceOf(ApiException.class);
+    assertThat(decide(hidden, Decision.RESTORE).round()).isEqualTo(4);
+  }
+
   @Test
   void twoReportersCanIndependentlyReportTheSameProfile() throws Exception {
     String other = register("another").path("token").asString();
@@ -156,7 +344,9 @@ class ProfileReportTest {
       assertRejected(
           contracts
               .capture(
-                  "moderation-report-invalid-target",
+                  mark.endsWith(" ")
+                      ? "moderation-report-invalid-mark"
+                      : "moderation-report-invalid-target",
                   () -> post(token, mark, Map.of("reason", "spam")))
               .value(),
           400,
