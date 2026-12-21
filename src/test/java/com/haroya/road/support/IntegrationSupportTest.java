@@ -14,6 +14,7 @@ import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 
 @IntegrationTest
 class IntegrationSupportTest {
@@ -38,6 +39,13 @@ class IntegrationSupportTest {
   void rejectsMissingSql(@Autowired QueryContracts contracts) {
     assertThatThrownBy(() -> contracts.capture("flyway-history", () -> null))
         .isInstanceOf(QueryContractViolation.class);
+  }
+
+  @Test
+  void registeredTasksHaveNoAutomaticExecution(@Autowired ScheduledTaskHolder tasks) {
+    assertThat(tasks.getScheduledTasks())
+        .isNotEmpty()
+        .allSatisfy(task -> assertThat(task.nextExecution()).as(task.toString()).isNull());
   }
 
   @Test
