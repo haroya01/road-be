@@ -60,3 +60,20 @@ logging:
       rename:
         message: event
       exclude: thread_name,logger_name,level_value,@version,tags,stack_trace
+
+photos:
+  bucket: ${S3_BUCKET:}
+  region: ${S3_REGION:ap-northeast-1}
+
+note:
+  image-url-ttl: ${CARD_IMAGE_URL_TTL:5m}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "local & !prod & !production"
+
+photos:
+  bucket: road-local
+  region: us-east-1

@@ -61,8 +61,7 @@ public final class RequestLog {
     boolean empty = method.equals("HEAD") || status == 204 || status == 304;
     String error = code;
     if (error == null && status >= 400) error = status >= 500 ? "http_5xx" : "http_4xx";
-    boolean expected =
-        status == 503 && ("season_unavailable".equals(error) || "odpt_unavailable".equals(error));
+    boolean expected = status == 503 && LogOutput.EXPECTED_503.contains(error);
     RequestFault fault = failure;
     if (status >= 500 && !expected && fault == null) fault = RequestFault.from(null);
     if (aborted && status < 500) fault = null;
