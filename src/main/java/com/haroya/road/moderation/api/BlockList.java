@@ -6,4 +6,6 @@ import java.util.UUID;
 
 public interface BlockList {
   Set<UUID> hiddenBy(Viewer viewer);
+
+  boolean blockedBetween(UUID first, UUID second);
 }
