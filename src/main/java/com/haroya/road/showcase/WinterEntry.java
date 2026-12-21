@@ -1,5 +1,6 @@
 package com.haroya.road.showcase;
 
+import com.haroya.road.common.ApiException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -41,18 +42,36 @@ class WinterEntry {
   }
 
   boolean winterPublic() {
-    return winterPublic;
+    return winterPublic && participating && stations >= WinterEvent.MIN_STATIONS;
   }
 
   String featured() {
-    return featured ? eventId : null;
+    return featured && winterPublic() ? eventId : null;
   }
 
   void sync(int count) {
+    if (stations != count) hide();
     stations = count;
   }
 
   void leave() {
+    hide();
     participating = false;
+  }
+
+  void publish(int count) {
+    if (stations != count || count < WinterEvent.MIN_STATIONS)
+      throw ApiException.badRequest("winter_count");
+    winterPublic = true;
+  }
+
+  void feature() {
+    if (!winterPublic()) throw ApiException.badRequest("card_action");
+    featured = true;
+  }
+
+  void hide() {
+    winterPublic = false;
+    featured = false;
   }
 }
