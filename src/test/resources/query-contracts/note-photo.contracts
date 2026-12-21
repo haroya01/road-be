@@ -1,0 +1,5 @@
+@junit | note-photo-image | 1 | 0 | 0 | 0 | 1
+@junit | note-photo-thumb | 1 | 0 | 0 | 0 | 1
+@junit | note-photo-back | 1 | 0 | 0 | 0 | 1
+@junit | note-photo-unavailable | 1 | 0 | 0 | 0 | 1
+@junit | note-photo-invalid | 0 | 0 | 0 | 0 | 0

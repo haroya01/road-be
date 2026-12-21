@@ -23,6 +23,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.security.MessageDigest;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -46,6 +47,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -53,6 +55,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.TransactionDefinition;
@@ -77,9 +80,11 @@ class CardScheduleTest {
   @Autowired JsonMapper json;
   @Autowired TestClock clock;
   private RestClient client;
+  private RestClient photos;
   private DeviceFixture devices;
   private final List<String> authors = new ArrayList<>();
   private String token;
+  private String authorMark;
   private ObjectNode meta;
 
   @BeforeEach
@@ -91,6 +96,7 @@ class CardScheduleTest {
             .baseUrl("http://localhost:" + port)
             .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {})
             .build();
+    photos = client.mutate().requestFactory(new JdkClientHttpRequestFactory()).build();
     token = register();
     meta =
         json.readTree(STATION)
@@ -109,6 +115,7 @@ class CardScheduleTest {
     String bearer = issued.path("token").asString();
     var hash = MessageDigest.getInstance("SHA-256").digest(bearer.getBytes(UTF_8));
     devices.track(hash);
+    if (authors.isEmpty()) authorMark = issued.path("mark").asString();
     authors.add(devices.idFor(hash).toString());
     return bearer;
   }
@@ -372,6 +379,121 @@ class CardScheduleTest {
     rejected(result, 503);
     assertThat(result.getBody().path("error").asString()).isEqualTo("photo_storage_unavailable");
     assertThat(cards()).isZero();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"image,front-0", "thumb,thumb-0", "back/0,back-0"})
+  void redirectsOnlyFromPublicationUntilWithdrawal(String path, String object) throws Exception {
+    meta.put("showPhotos", true).put("backPhotoCount", 1);
+    var receipt = created(post(token, 1));
+    long id = receipt.get("id").asLong();
+    var publish = Instant.parse(receipt.get("publishAt").asString());
+    clock.set(publish.minusMillis(1));
+    missingPhoto(contracts.capture("note-photo-unavailable", () -> photo(id, path)).value());
+    clock.set(publish);
+    int reads = s3.reads();
+    var scope = "note-photo-" + path.split("/")[0];
+    var location = redirect(contracts.capture(scope, () -> photo(id, path)).value());
+    assertThat(location.getPath()).contains("/cards/" + id + "/").endsWith("/" + object + ".jpg");
+    assertThat(s3.reads()).isEqualTo(reads);
+    assertThat(withdraw(token, id).getStatusCode().value()).isEqualTo(204);
+    missingPhoto(contracts.capture("note-photo-unavailable", () -> photo(id, path)).value());
+  }
+
+  @Test
+  void hidingStopsNewRedirectsButIssuedUrlsRemainValidUntilExpiry(
+      @Autowired TransactionTemplate transaction) throws Exception {
+    meta.put("showPhotos", true).put("backPhotoCount", 1);
+    var receipt = created(post(token, 1));
+    long id = receipt.get("id").asLong();
+    clock.set(Instant.parse(receipt.get("publishAt").asString()));
+    var issued =
+        transaction.execute(
+            status -> {
+              jdbc.update("UPDATE cards SET moderation_hidden=true WHERE id=?", id);
+              return redirect(photo(id, "image"));
+            });
+    for (String path : List.of("image", "thumb", "back/0"))
+      missingPhoto(contracts.capture("note-photo-unavailable", () -> photo(id, path)).value());
+    var response = client.get().uri(issued).retrieve().toEntity(byte[].class);
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    assertThat(response.getHeaders().getContentType()).isEqualTo(IMAGE_JPEG);
+    assertThat(ImageIO.read(new ByteArrayInputStream(response.getBody())).getWidth())
+        .isEqualTo(640);
+    jdbc.update("UPDATE cards SET moderation_hidden=false WHERE id=?", id);
+    redirect(photo(id, "image"));
+  }
+
+  @Test
+  void backRequiresConsentAndAZeroBasedPositionWithinTheDeclaredCount() throws Exception {
+    meta.put("showPhotos", true).put("backPhotoCount", 12);
+    var receipt = created(post(token, 12));
+    long id = receipt.get("id").asLong();
+    clock.set(Instant.parse(receipt.get("publishAt").asString()));
+    assertThat(redirect(photo(id, "back/11")).getPath()).endsWith("/back-11.jpg");
+    for (String n : List.of("-1", "12"))
+      missingPhoto(
+          contracts.capture("note-photo-unavailable", () -> photo(id, "back/" + n)).value());
+    for (String n : List.of("2147483648", "x"))
+      missingPhoto(contracts.capture("note-photo-invalid", () -> photo(id, "back/" + n)).value());
+    jdbc.update("UPDATE cards SET back_photo_count=1 WHERE id=?", id);
+    missingPhoto(photo(id, "back/1"));
+    jdbc.update("UPDATE cards SET show_photos=false WHERE id=?", id);
+    missingPhoto(photo(id, "back/0"));
+    redirect(photo(id, "image"));
+    redirect(photo(id, "thumb"));
+  }
+
+  @Test
+  void anonymousPhotoUrlsCannotEnforcePersonalBlocks() throws Exception {
+    var receipt = created(post(token, 0));
+    long id = receipt.get("id").asLong();
+    clock.set(Instant.parse(receipt.get("publishAt").asString()));
+    String viewer = register();
+    var viewerClient = client.mutate().defaultHeaders(h -> h.setBearerAuth(viewer)).build();
+    String path = "/api/people/{mark}/block";
+    try {
+      assertThat(
+              viewerClient
+                  .put()
+                  .uri(path, authorMark)
+                  .retrieve()
+                  .toBodilessEntity()
+                  .getStatusCode()
+                  .value())
+          .isEqualTo(204);
+      redirect(photo(id, "image"));
+      missingPhoto(photo(id, "back/0"));
+    } finally {
+      assertThat(
+              viewerClient
+                  .delete()
+                  .uri(path, authorMark)
+                  .retrieve()
+                  .toBodilessEntity()
+                  .getStatusCode()
+                  .value())
+          .isEqualTo(204);
+    }
+  }
+
+  private ResponseEntity<byte[]> photo(long id, String path) {
+    return photos.get().uri("/api/cards/{id}/" + path, id).retrieve().toEntity(byte[].class);
+  }
+
+  private static URI redirect(ResponseEntity<byte[]> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(302);
+    assertThat(response.getBody()).isNull();
+    assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+    URI location = response.getHeaders().getLocation();
+    assertThat(location.getQuery()).contains("X-Amz-Expires=300&", "X-Amz-Signature=");
+    return location;
+  }
+
+  private void missingPhoto(ResponseEntity<byte[]> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(404);
+    assertThat(response.getHeaders().getLocation()).isNull();
+    assertThat(json.readTree(response.getBody()).path("error").asString()).isEqualTo("not_found");
   }
 
   @Test
