@@ -10,9 +10,11 @@ import com.haroya.road.common.ApiException;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.record.api.PublicRecords;
 import com.haroya.road.sighting.api.SightingCounts;
+import com.haroya.road.storage.api.PhotoObjects;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
+import com.haroya.road.support.TestS3;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -31,6 +33,7 @@ import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,10 +51,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import tools.jackson.databind.JsonNode;
 
 @IntegrationTest
 class SightingApiTest {
+  @Autowired TestS3 s3;
+  @Autowired PhotoObjects objects;
+  @Autowired S3SightingPhotoStore index;
   private static final String TYPE = "しなの鉄道/SR1系";
   private static final String OTHER = "しなの鉄道/115系";
   private static final Instant NOW = Instant.parse("2026-12-22T14:59:59Z");
@@ -202,9 +210,13 @@ class SightingApiTest {
     out.write(source, 2, source.length - 2);
     var made = ok(send(token, TYPE, out.toByteArray(), null), 201);
     long id = Long.parseLong(made.get("id").asString());
-    var row = jdbc.queryForMap("SELECT jpeg, thumbnail FROM sighting_photos WHERE sighting=?", id);
-    checkImage((byte[]) row.get("jpeg"), 600, 1200);
-    checkImage((byte[]) row.get("thumbnail"), 240, 480);
+    var row =
+        jdbc.queryForMap("SELECT full_key, thumb_key FROM sighting_photos WHERE sighting=?", id);
+    var keys = s3.keys("sightings/" + id + "/");
+    assertThat(keys).hasSize(2);
+    assertThat(index.referenced(keys)).containsExactlyInAnyOrderElementsOf(keys);
+    checkImage(objects.get((String) row.get("full_key")).orElseThrow(), 600, 1200);
+    checkImage(objects.get((String) row.get("thumb_key")).orElseThrow(), 240, 480);
   }
 
   private static void checkImage(byte[] bytes, int width, int height) throws Exception {
@@ -318,7 +330,11 @@ class SightingApiTest {
 
   private ResponseEntity<byte[]> measuredPhoto(String scenario, String bearer, long id, String size)
       throws Exception {
-    return contracts.capture("sighting-photo-" + scenario, () -> photo(bearer, id, size)).value();
+    int before = s3.reads();
+    var result =
+        contracts.capture("sighting-photo-" + scenario, () -> photo(bearer, id, size)).value();
+    assertThat(s3.reads() - before).isEqualTo(result.getStatusCode().is2xxSuccessful() ? 1 : 0);
+    return result;
   }
 
   private ResponseEntity<byte[]> photo(String bearer, long id, String size) {
@@ -418,16 +434,39 @@ class SightingApiTest {
   }
 
   @Test
+  void outagesUseFixedErrors() throws Exception {
+    s3.failNext(PutObjectRequest.class);
+    error(send(token, TYPE, jpeg, null), 503, "photo_storage_unavailable");
+    assertThat(ok(list(token), 200).isEmpty()).isTrue();
+    long id = submitPhoto();
+    for (String size : List.of("thumb", "full")) {
+      s3.failNext(GetObjectRequest.class);
+      var response = photo(token, id, size);
+      assertThat(response.getStatusCode().value()).isEqualTo(503);
+      assertThat(new String(response.getBody(), StandardCharsets.UTF_8))
+          .isEqualTo("{\"error\":\"photo_storage_unavailable\"}");
+      assertPhoto(photo(token, id, size), size);
+    }
+  }
+
+  @Test
   void failureAfterBothImagesRollsBackSubmissionAndCount() throws Exception {
+    var failed = new AtomicLong();
     doAnswer(
             call -> {
               call.callRealMethod();
+              failed.set(call.getArgument(0, Long.class));
               throw ApiException.conflict("storage");
             })
         .doCallRealMethod()
         .when(photos)
         .save(anyLong(), any());
     error(send(token, TYPE, jpeg, null), 409, "storage");
+    assertThat(s3.keys("sightings/" + failed.get() + "/")).hasSize(2);
+    int before = s3.reads();
+    notFound(photo(token, failed.get(), "thumb"));
+    notFound(photo(token, failed.get(), "full"));
+    assertThat(s3.reads()).isEqualTo(before);
     assertThat(ok(list(token), 200).isEmpty()).isTrue();
     assertThat(counts.approvedBy(authors.getFirst())).isZero();
     ok(send(token, TYPE, jpeg, null), 201);

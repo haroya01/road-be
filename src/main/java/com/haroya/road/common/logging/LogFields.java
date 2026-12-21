@@ -132,8 +132,7 @@ final class LogFields {
     if (status >= 400
         ? !(code instanceof String text && LogOutput.CODES.contains(text))
         : code != null) return false;
-    boolean expected =
-        status == 503 && ("season_unavailable".equals(code) || "odpt_unavailable".equals(code));
+    boolean expected = status == 503 && LogOutput.EXPECTED_503.contains(code);
     if (f.containsKey("fault")) return level.equals("ERROR") && !expected && fault(f);
     if ((status >= 500 && !expected) || f.containsKey("site") || f.containsKey("frames"))
       return false;

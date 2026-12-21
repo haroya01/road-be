@@ -26,6 +26,8 @@ import org.springframework.boot.logging.logback.StructuredLogEncoder;
 public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
   public static final Set<String> METHODS =
       Set.of("HEAD", "GET", "PUT", "POST", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT");
+  public static final Set<String> EXPECTED_503 =
+      Set.of("season_unavailable", "odpt_unavailable", "photo_storage_unavailable");
   public static final Set<String> CODES =
       Set.of(
           "forbidden",
@@ -40,6 +42,7 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
           "alight",
           "text",
           "photo",
+          "photo_storage_unavailable",
           "body_unreadable",
           "request_id",
           "report_note",
