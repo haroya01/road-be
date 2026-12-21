@@ -5,7 +5,6 @@ import com.haroya.road.moderation.api.TextPolicy;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.Locale;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -28,7 +27,7 @@ class DatabaseReportIntake implements ReportIntake {
         TextPolicy.MULTILINE_LF
             .normalize(note == null ? "" : note, Report.MAX_NOTE_GRAPHEMES)
             .orElseThrow(ModerationError.NOTE::badRequest);
-    String type = kind.name().toLowerCase(Locale.ROOT);
+    String type = Report.kindName(kind);
     if (reports.existsByReporterAndKindAndTarget(reporter, type, target)) return;
     var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
     reports.saveAndFlush(
