@@ -4,6 +4,7 @@ import com.haroya.road.common.ApiException;
 import org.springframework.http.HttpStatus;
 
 enum FlagError {
+  NOT_FOUND(HttpStatus.NOT_FOUND, "not_found"),
   ALIGHT(HttpStatus.FORBIDDEN, "alight"),
   TEXT(HttpStatus.BAD_REQUEST, "text"),
   PHOTO(HttpStatus.BAD_REQUEST, "photo"),
