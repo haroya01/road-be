@@ -67,6 +67,11 @@ class CommunityPost {
     }
   }
 
+  void requireService(Instant now) {
+    requireVisible(now);
+    if (!"service".equals(kind)) throw CommunityError.FORBIDDEN.exception();
+  }
+
   void requireThread(CommunityDraft draft) {
     if (parentId != null
         || !"murmur".equals(kind)
