@@ -6,6 +6,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
 import com.haroya.road.device.api.DeviceDirectory;
+import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.support.IntegrationTest;
@@ -228,6 +229,26 @@ class NoteReadApiTest {
                 .path("total")
                 .asInt())
         .isEqualTo(5);
+  }
+
+  @Test
+  void hiddenProfileMasksOnlyTheWritersNameOnPostsAndReplies(@Autowired ProfileReview profiles) {
+    long root = note(writer, null);
+    long reply = note(writer, root);
+    long other = note(reader, root);
+    transactions.executeWithoutResult(status -> profiles.setHidden(writer.mark(), true));
+
+    var post = page(get(null, ""), root).path("notes").get(0);
+    var replies = page(get(reader, "/" + root + "/replies"), reply, other).path("notes");
+    for (var item : List.of(post, replies.get(0))) {
+      assertThat(item.path("nickname").asString()).isEqualTo("匿名");
+      assertThat(item.path("author").asString()).isEqualTo(writer.mark());
+    }
+    assertThat(replies.get(1).path("nickname").asString()).isEqualTo("reader");
+
+    transactions.executeWithoutResult(status -> profiles.setHidden(writer.mark(), false));
+    assertThat(page(get(reader, ""), root).path("notes").get(0).path("nickname").asString())
+        .isEqualTo("writer");
   }
 
   @Test
