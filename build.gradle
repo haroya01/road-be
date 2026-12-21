@@ -50,13 +50,66 @@ tasks.named('compileTestJava') {
 	options.errorprone.enabled = false
 }
 
-tasks.named('test') {
+tasks.withType(Test).configureEach {
 	useJUnitPlatform()
 	systemProperty 'junit.jupiter.testmethod.order.default', 'org.junit.jupiter.api.MethodOrderer$Random'
 	systemProperty 'junit.jupiter.testclass.order.default', 'org.junit.jupiter.api.ClassOrderer$Random'
 	environment 'MARK_PEPPER', 'test-only'
 	maxHeapSize = '3g'
+}
+
+tasks.named('test') {
 	finalizedBy jacocoTestReport
+}
+
+def testBase = providers.gradleProperty('testBase').orElse(providers.environmentVariable('TEST_BASE')).orElse('')
+def withSelection = { action ->
+	def classes = sourceSets.main.output.classesDirs + sourceSets.test.output.classesDirs
+	def urls = classes.files.collect { it.toURI().toURL() } as URL[]
+	new URLClassLoader(urls, ClassLoader.platformClassLoader).withCloseable { loader ->
+		def selector = loader.loadClass('com.haroya.road.architecture.TestSelection')
+		def selection = selector.from(projectDir.toPath(), testBase.get())
+		logger.lifecycle(selection.reason())
+		action(selection)
+	}
+}
+
+tasks.register('quickTest', Test) {
+	group = 'verification'
+	description = 'Run checks and tests affected since -PtestBase, TEST_BASE or the merge base with origin/main.'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	dependsOn 'spotlessCheck', 'commentRatchet', 'testClasses'
+	jacoco.enabled = false
+	outputs.upToDateWhen { false }
+	doFirst {
+		withSelection { selection ->
+			selection.patterns().each { filter.includeTestsMatching(it) }
+		}
+	}
+}
+
+tasks.register('reportSelectionMisses') {
+	dependsOn 'testClasses'
+	def reports = tasks.named('test', Test).flatMap { it.reports.junitXml.outputLocation }
+	doLast {
+		def failed = new TreeSet<String>()
+		reports.get().asFileTree.matching { include 'TEST-*.xml' }.each { xml ->
+			new groovy.xml.XmlSlurper().parse(xml).testcase.each { result ->
+				if (result.failure.size() || result.error.size()) failed.add(result.@classname.text())
+			}
+		}
+		if (failed) {
+			withSelection { selection ->
+				def misses = failed.findAll { selection.missed(it) }
+				def summary = System.getenv('GITHUB_STEP_SUMMARY')
+				misses.each { name ->
+					logger.lifecycle("::warning::selection miss - ${name}")
+					if (summary) new File(summary).append("- selection miss - `${name}`\n", 'UTF-8')
+				}
+			}
+		}
+	}
 }
 
 jacoco {
