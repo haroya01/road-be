@@ -5,3 +5,7 @@
 @junit | moderation-report-invalid-target | 2 | 0 | 0 | 0 | 2
 @junit | moderation-report-invalid-reason | 1 | 0 | 0 | 0 | 1
 @junit | moderation-report-intake | 1 | 1 | 0 | 0 | 2
+@junit | moderation-report-guest | 0 | 0 | 0 | 0 | 0
+@junit | moderation-report-targets | 1 | 0 | 0 | 0 | 1
+@junit | moderation-report-count | 1 | 0 | 0 | 0 | 1
+@junit | moderation-report-intake-repeat | 1 | 0 | 0 | 0 | 1

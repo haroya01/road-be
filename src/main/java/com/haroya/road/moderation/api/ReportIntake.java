@@ -6,7 +6,9 @@ public interface ReportIntake {
   enum Kind {
     PROFILE,
     CARD,
-    FLAG
+    FLAG,
+    COMMUNITY,
+    NOTE
   }
 
   void accept(UUID reporter, Kind kind, String target, String reason, String note);
