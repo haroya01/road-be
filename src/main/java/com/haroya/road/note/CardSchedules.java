@@ -1,0 +1,72 @@
+package com.haroya.road.note;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+class CardSchedules {
+  private final CardRepository cards;
+  private final CardImageStore images;
+  private final TransactionTemplate transaction;
+  private final JsonMapper json;
+
+  CardSchedules(
+      CardRepository cards,
+      CardImageStore images,
+      TransactionTemplate transaction,
+      JsonMapper json) {
+    this.cards = cards;
+    this.images = images;
+    this.transaction = transaction;
+    this.json = json;
+  }
+
+  Card.Receipt schedule(UUID author, CardUpload upload, Clock received) {
+    var meta = upload.meta;
+    Instant now = received.instant();
+    byte[] requestHash = upload.requestHash(author);
+    byte[] fingerprint = upload.fingerprint(json);
+    if (!meta.kind().equals("station") && !meta.requested().isAfter(now)) {
+      return replay(author, requestHash, fingerprint, now);
+    }
+    try {
+      return transaction.execute(
+          status -> {
+            Instant publishAt;
+            try {
+              publishAt = meta.publishAt(received, ThreadLocalRandom.current());
+            } catch (IllegalArgumentException e) {
+              throw CardError.INVALID.exception();
+            }
+            Card card =
+                cards.saveAndFlush(new Card(author, upload, requestHash, fingerprint, publishAt));
+            images.put(card.id(), "front", 0, upload.image);
+            images.put(card.id(), "thumb", 0, upload.thumb);
+            for (int i = 0; i < upload.backPhotos.size(); i++)
+              images.put(card.id(), "back", i, upload.backPhotos.get(i));
+            return card.receipt(now);
+          });
+    } catch (DataIntegrityViolationException e) {
+      if (!(e.getCause() instanceof ConstraintViolationException violation)
+          || violation.getErrorCode() != 1062
+          || !"cards.cards_request".equals(violation.getConstraintName())) throw e;
+      return replay(author, requestHash, fingerprint, now);
+    }
+  }
+
+  private Card.Receipt replay(UUID author, byte[] requestHash, byte[] fingerprint, Instant now) {
+    var card =
+        cards
+            .findByAuthorAndRequestHash(author, requestHash)
+            .orElseThrow(CardError.INVALID::exception);
+    if (!card.matches(fingerprint)) throw CardError.CONFLICT.exception();
+    return card.receipt(now);
+  }
+}

@@ -10,6 +10,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.random.RandomGenerator;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -24,7 +25,9 @@ record CardMeta(
     List<String> stationIds,
     boolean showPhotos,
     @Nullable String message,
-    Instant publishAt) {
+    UUID requestId,
+    Instant requested,
+    @Nullable YearMonth writtenMonth) {
   private static final JsonMapper JSON =
       JsonMapper.builder()
           .enable(
@@ -33,6 +36,7 @@ record CardMeta(
           .build();
   private static final Set<String> FIELDS =
       Set.of(
+          "requestId",
           "kind",
           "setLabel",
           "stationIds",
@@ -43,10 +47,15 @@ record CardMeta(
           "message",
           "backPhotoCount",
           "writtenMonth");
+
+  static final class InvalidRequestId extends IllegalArgumentException {}
+
+  private static final Pattern REQUEST_ID =
+      Pattern.compile("(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
   private static final Pattern STATION =
       Pattern.compile("s[0-9]{6}|(?=[a-z0-9-]{1,32}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)+");
 
-  static CardMeta parse(byte[] bytes, int backCount, Clock clock, RandomGenerator random) {
+  static CardMeta parse(byte[] bytes, int backCount) {
     try {
       JsonNode meta = JSON.readTree(bytes);
       if (!meta.isObject()
@@ -75,7 +84,18 @@ record CardMeta(
                   .normalize(meta.get("message").stringValue(), 100)
                   .orElseThrow(IllegalArgumentException::new)
               : null;
-      return new CardMeta(kind, label, ids, photos, message, publishAt(kind, meta, clock, random));
+      JsonNode id = meta.path("requestId");
+      if (!id.isString() || !REQUEST_ID.matcher(id.stringValue()).matches())
+        throw new InvalidRequestId();
+      return new CardMeta(
+          kind,
+          label,
+          ids,
+          photos,
+          message,
+          UUID.fromString(id.stringValue()),
+          Instant.parse(meta.path("publishAt").stringValue()),
+          writtenMonth(kind, meta));
     } catch (JacksonException | DateTimeException e) {
       throw new IllegalArgumentException("invalid card metadata");
     }
@@ -105,23 +125,21 @@ record CardMeta(
     return List.copyOf(ids);
   }
 
-  private static Instant publishAt(
-      String kind, JsonNode meta, Clock clock, RandomGenerator random) {
-    Instant requested = Instant.parse(meta.path("publishAt").stringValue());
-    if (kind.equals("station")) {
-      YearMonth month = null;
-      if (meta.has("writtenMonth")) {
-        String value = meta.get("writtenMonth").stringValue();
-        month = YearMonth.parse(value);
-        if (value.length() != 7 || month.getYear() < 1)
-          throw new IllegalArgumentException("invalid writtenMonth");
-      }
-      return CardPublication.choosePublishAt(clock, month, random);
-    }
+  private static @Nullable YearMonth writtenMonth(String kind, JsonNode meta) {
+    if (!meta.has("writtenMonth")) return null;
+    String value = meta.get("writtenMonth").stringValue();
+    YearMonth month = YearMonth.parse(value);
+    if (!kind.equals("station") || value.length() != 7 || month.getYear() < 1)
+      throw new IllegalArgumentException("invalid writtenMonth");
+    return month;
+  }
+
+  Instant publishAt(Clock clock, RandomGenerator random) {
+    if (kind.equals("station")) return CardPublication.choosePublishAt(clock, writtenMonth, random);
     ZoneId tokyo = ZoneId.of("Asia/Tokyo");
     Instant midnight =
         LocalDate.now(clock.withZone(tokyo)).plusDays(1).atStartOfDay(tokyo).toInstant();
-    if (meta.has("writtenMonth") || !midnight.equals(requested)) {
+    if (!midnight.equals(requested)) {
       throw new IllegalArgumentException("invalid general card date");
     }
     return midnight;

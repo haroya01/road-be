@@ -1,0 +1,370 @@
+package com.haroya.road.note;
+
+import static com.haroya.road.note.CardMetaTest.CLOCK;
+import static com.haroya.road.note.CardMetaTest.STATION;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.http.MediaType.IMAGE_JPEG;
+
+import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.support.IntegrationTest;
+import com.haroya.road.support.QueryContracts;
+import com.haroya.road.support.TestClock;
+import jakarta.persistence.EntityManager;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+@IntegrationTest
+class CardScheduleTest {
+  @MockitoSpyBean CardImageStore store;
+  @Autowired EntityManager em;
+  @Autowired QueryContracts contracts;
+  @Autowired JdbcTemplate jdbc;
+  @Autowired JsonMapper json;
+  @Autowired TestClock clock;
+  private RestClient client;
+  private DeviceFixture devices;
+  private final List<String> authors = new ArrayList<>();
+  private String token;
+  private ObjectNode meta;
+
+  @BeforeEach
+  void setup(@LocalServerPort int port) throws Exception {
+    clock.set(CLOCK.instant());
+    devices = new DeviceFixture(jdbc);
+    client =
+        RestClient.builder()
+            .baseUrl("http://localhost:" + port)
+            .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {})
+            .build();
+    token = register();
+    meta =
+        json.readTree(STATION)
+            .asObject()
+            .put("requestId", UUID.randomUUID().toString().toUpperCase(Locale.ROOT));
+  }
+
+  private String register() throws Exception {
+    var issued =
+        client
+            .post()
+            .uri("/api/devices")
+            .body(Map.of("nickname", "card" + UUID.randomUUID().toString().substring(0, 7)))
+            .retrieve()
+            .body(JsonNode.class);
+    String bearer = issued.path("token").asString();
+    var hash = MessageDigest.getInstance("SHA-256").digest(bearer.getBytes(UTF_8));
+    devices.track(hash);
+    authors.add(devices.idFor(hash).toString());
+    return bearer;
+  }
+
+  @AfterEach
+  void cleanup() {
+    for (String author : authors)
+      jdbc.update("DELETE FROM cards WHERE author=UUID_TO_BIN(?)", author);
+    devices.close();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1, 12})
+  void storesOrderedImagesAndUtcReceipt(int count) throws Exception {
+    meta.put("message", "  駅  ");
+    if (count > 0) meta.put("showPhotos", true).put("backPhotoCount", count);
+    var receipt =
+        created(contracts.capture("note-schedule-" + count, () -> post(token, count)).value());
+    Instant publishAt = Instant.parse(receipt.get("publishAt").asString());
+    assertThat(publishAt)
+        .isBetween(
+            Instant.parse("2027-01-31T15:00:00Z"), Instant.parse("2027-02-28T14:59:59.999Z"));
+    long id = receipt.get("id").asLong();
+    var row =
+        jdbc.queryForMap(
+            "SELECT * FROM cards WHERE id=? AND author=UUID_TO_BIN(?) AND request_hash=UNHEX(SHA2(?,256))",
+            id,
+            authors.getFirst(),
+            authors.getFirst() + ":" + UUID.fromString(meta.get("requestId").asString()));
+    assertThat(row)
+        .containsEntry("back_photo_count", count)
+        .containsEntry("kind", "station")
+        .containsEntry("station_id", "s000001")
+        .containsEntry("set_label", "駅")
+        .containsEntry("message", "駅")
+        .containsEntry("publish_at", LocalDateTime.ofInstant(publishAt, ZoneOffset.UTC))
+        .containsEntry("show_photos", count > 0);
+    assertImage(id, "front", 0, 640);
+    assertImage(id, "thumb", 0, 320);
+    for (int i = 0; i < count; i++) assertImage(id, "back", i, 10 + i);
+    assertThat(images(id)).isEqualTo(count + 2);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1})
+  void lateStationPublishesConsentedCoverAndBackWithTextAtTheScheduledInstant(int count)
+      throws Exception {
+    meta.put("writtenMonth", "2026-12").put("showPhotos", true).put("message", "駅");
+    if (count > 0) meta.put("backPhotoCount", count);
+    var receipt = created(post(token, count));
+    var publishAt = Instant.parse(receipt.get("publishAt").asString());
+    assertThat(publishAt).isAfter(CLOCK.instant()).isBefore(Instant.parse("2027-01-31T15:00:00Z"));
+    clock.set(publishAt.minusMillis(1));
+    assertThat(created(post(token, count))).isEqualTo(receipt);
+    clock.set(publishAt);
+    published(contracts.capture("note-schedule-replay", () -> post(token, count)).value(), receipt);
+    clock.set(Instant.parse("2027-01-31T15:00:00Z"));
+    published(post(token, count), receipt);
+    assertThat(cards()).isOne();
+    assertThat(images(receipt.get("id").asLong())).isEqualTo(2 + count);
+  }
+
+  @Test
+  void generalCardPreservesPlacesAndAllowsLostResponseAfterMidnight() throws Exception {
+    meta.put("kind", "story")
+        .put("between", true)
+        .putArray("stationIds")
+        .add("s000002")
+        .add("s000001");
+    var receipt = created(post(token, 0));
+    assertThat(receipt.get("publishAt")).isEqualTo(meta.get("publishAt"));
+    assertThat(
+            jdbc.queryForMap(
+                "SELECT station_id,second_station_id,message FROM cards WHERE id=?",
+                receipt.get("id").asLong()))
+        .containsEntry("station_id", "s000002")
+        .containsEntry("second_station_id", "s000001")
+        .containsEntry("message", null);
+    clock.set(Instant.parse("2027-01-01T15:00:00Z"));
+    published(post(token, 0), receipt);
+    meta.put("requestId", UUID.randomUUID().toString());
+    rejected(post(token, 0), 400);
+    assertThat(cards()).isOne();
+  }
+
+  @Test
+  void stationlessMonthRequiresNextTokyoMidnight() throws Exception {
+    meta.put("kind", "month").putArray("stationIds");
+    meta.put("publishAt", "2027-01-01T14:59:59Z");
+    rejected(post(token, 0), 400);
+    assertThat(cards()).isZero();
+    meta.put("publishAt", "2027-01-01T15:00:00Z");
+    var receipt = created(post(token, 0));
+    assertThat(
+            jdbc.queryForMap(
+                "SELECT station_id,second_station_id FROM cards WHERE id=?",
+                receipt.get("id").asLong()))
+        .containsEntry("station_id", null)
+        .containsEntry("second_station_id", null);
+  }
+
+  @Test
+  void scopesRequestsToAuthorAndProtectsAgainstChangedContent() throws Exception {
+    var first = created(post(token, 0));
+    assertThat(created(post(register(), 0)).get("id")).isNotEqualTo(first.get("id"));
+    meta.put("message", "changed");
+    requestIdError(post(token, 0), 409);
+    meta.remove("message");
+    requestIdError(post(token, 0, jpeg(641)), 409);
+    assertThat(created(post(token, 0))).isEqualTo(first);
+    assertThat(cards()).isOne();
+  }
+
+  @Test
+  void concurrentRetransmissionCommitsOnlyOneCard() throws Exception {
+    meta.put("showPhotos", true).put("backPhotoCount", 1);
+    var start = new CyclicBarrier(2);
+    Callable<JsonNode> upload =
+        () -> {
+          start.await(10, TimeUnit.SECONDS);
+          return created(post(token, 1));
+        };
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var first = executor.submit(upload);
+      var second = executor.submit(upload);
+      var receipt = first.get(20, TimeUnit.SECONDS);
+      assertThat(second.get(20, TimeUnit.SECONDS)).isEqualTo(receipt);
+      assertThat(cards()).isOne();
+      assertThat(images(receipt.get("id").asLong())).isEqualTo(3);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2027-02", "2026-13", "2026-1", "2026-12-01"})
+  void rejectsInvalidMonth(String value) throws Exception {
+    meta.put("writtenMonth", value);
+    rejected(contracts.capture("note-schedule-invalid", () -> post(token, 0)).value(), 400);
+    assertThat(cards()).isZero();
+  }
+
+  @Test
+  void requiresAuthenticationAndFullRequestId() throws Exception {
+    rejected(contracts.capture("note-schedule-anonymous", () -> post("", 0)).value(), 401);
+    meta.remove("requestId");
+    requestIdError(post(token, 0), 400);
+    meta.put("requestId", "1-1-1-1-1");
+    requestIdError(post(token, 0), 400);
+    assertThat(cards()).isZero();
+  }
+
+  @Test
+  void rejectsThirteenthBackOversizeAndBadImages() throws Exception {
+    meta.put("showPhotos", true).put("backPhotoCount", 13);
+    rejected(post(token, 13), 413);
+    meta.put("backPhotoCount", 1);
+    rejected(post(token, 1, new byte[1_500_001]), 413);
+    rejected(post(token, 1, new byte[] {1}), 400);
+    rejected(post(token, 0), 400);
+    assertThat(cards()).isZero();
+    created(post(token, 1, Arrays.copyOf(jpeg(640), 1_500_000)));
+  }
+
+  @Test
+  void backFailureRollsBackFlushedFrontThumbnailAndSchedule() throws Exception {
+    var failedId = new AtomicLong();
+    meta.put("showPhotos", true).put("backPhotoCount", 1);
+    doAnswer(
+            call -> {
+              em.flush();
+              failedId.set(call.getArgument(0, Long.class));
+              throw new IllegalStateException("back storage failed");
+            })
+        .doCallRealMethod()
+        .when(store)
+        .put(anyLong(), eq("back"), eq(0), any());
+    assertThat(
+            contracts
+                .capture("note-schedule-rollback", () -> post(token, 1))
+                .value()
+                .getStatusCode()
+                .value())
+        .isEqualTo(500);
+    assertThat(failedId.get()).isPositive();
+    assertThat(cards()).isZero();
+    assertThat(images(failedId.get())).isZero();
+    var receipt = created(post(token, 1));
+    assertThat(images(receipt.get("id").asLong())).isEqualTo(3);
+  }
+
+  private int cards() {
+    return jdbc.queryForObject(
+        "SELECT COUNT(*) FROM cards WHERE author=UUID_TO_BIN(?)",
+        Integer.class,
+        authors.getFirst());
+  }
+
+  private int images(long id) {
+    return jdbc.queryForObject(
+        "SELECT COUNT(*) FROM card_images WHERE card_id=?", Integer.class, id);
+  }
+
+  private void assertImage(long id, String role, int position, int width) throws IOException {
+    byte[] data =
+        jdbc.queryForObject(
+            "SELECT jpeg FROM card_images WHERE card_id=? AND role=? AND position=?",
+            byte[].class,
+            id,
+            role,
+            position);
+    assertThat(ImageIO.read(new ByteArrayInputStream(data)).getWidth()).isEqualTo(width);
+    assertThat(data.length).isLessThan(1_500_000);
+  }
+
+  private static byte[] jpeg(int width) throws IOException {
+    var bytes = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(width, 16, BufferedImage.TYPE_INT_RGB), "jpeg", bytes);
+    return bytes.toByteArray();
+  }
+
+  private ResponseEntity<JsonNode> post(String bearer, int count) throws Exception {
+    return post(bearer, count, photo(640, count));
+  }
+
+  private static byte[] photo(int width, int count) throws IOException {
+    byte[] bytes = jpeg(width);
+    return count == 12 ? Arrays.copyOf(bytes, 1_500_000) : bytes;
+  }
+
+  private ResponseEntity<JsonNode> post(String bearer, int count, byte[] front) throws Exception {
+    var parts = new LinkedMultiValueMap<String, HttpEntity<byte[]>>();
+    var headers = new HttpHeaders();
+    headers.setContentType(APPLICATION_JSON);
+    parts.add("meta", new HttpEntity<>(json.writeValueAsBytes(meta), headers));
+    parts.add("image", image("image", "card.jpg", front));
+    for (int i = 0; i < count; i++)
+      parts.add("backPhotos", image("backPhotos", "back-" + i + ".jpg", photo(10 + i, count)));
+    var request = client.post().uri("/api/cards/schedules");
+    if (!bearer.isEmpty()) request.headers(h -> h.setBearerAuth(bearer));
+    return request.body(parts).retrieve().toEntity(JsonNode.class);
+  }
+
+  private static HttpEntity<byte[]> image(String part, String filename, byte[] bytes) {
+    var headers = new HttpHeaders();
+    headers.setContentType(IMAGE_JPEG);
+    headers.setContentDispositionFormData(part, filename);
+    return new HttpEntity<>(bytes, headers);
+  }
+
+  private static JsonNode created(ResponseEntity<JsonNode> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    var receipt = response.getBody();
+    assertThat(receipt.propertyNames()).containsExactlyInAnyOrder("id", "status", "publishAt");
+    assertThat(receipt.get("status").asString()).isEqualTo("scheduled");
+    return receipt;
+  }
+
+  private static void published(ResponseEntity<JsonNode> response, JsonNode original) {
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    assertThat(response.getBody())
+        .isEqualTo(original.deepCopy().asObject().put("status", "published"));
+  }
+
+  private static void requestIdError(ResponseEntity<JsonNode> response, int code) {
+    rejected(response, code);
+    assertThat(response.getBody().path("error").asString()).isEqualTo("request_id");
+  }
+
+  private static void rejected(ResponseEntity<JsonNode> response, int code) {
+    assertThat(response.getStatusCode().value()).isEqualTo(code);
+    assertThat(response.getBody().path("error").isString()).isTrue();
+  }
+}
