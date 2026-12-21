@@ -1,7 +1,7 @@
 @RoadModule(
     name = "note",
     allowedDependencies = {"device", "moderation", "storage"},
-    exposedPackages = {},
+    exposedPackages = "com.haroya.road.note.api",
     tables = {"cards", "card_images", "card_likes"})
 package com.haroya.road.note;
 
