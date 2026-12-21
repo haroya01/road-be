@@ -1,0 +1,98 @@
+package com.haroya.road.odpt;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+final class OdptTokens {
+  private static final Pattern FORMAT = Pattern.compile("[A-Za-z0-9]{16,128}");
+  private static final Duration RETRY_AFTER_DENIAL = Duration.ofHours(1);
+  private final String standard;
+  private final String challenge;
+  private final String file;
+  private FileTime modified;
+  private final Map<Operator, Feed> current = new HashMap<>();
+
+  OdptTokens(String token, String challengeToken, String file) {
+    standard = token.strip();
+    challenge = challengeToken.strip();
+    this.file = file;
+  }
+
+  static final class Feed {
+    private final Operator operator;
+    private final String token;
+    private final InstantSource clock;
+    private volatile Instant retryAt;
+
+    private Feed(Operator operator, String token, InstantSource clock) {
+      this.operator = operator;
+      this.token = token;
+      this.clock = clock;
+    }
+
+    Operator operator() {
+      return operator;
+    }
+
+    String token() {
+      return token;
+    }
+
+    boolean available() {
+      return !token.isBlank() && retryAt == null;
+    }
+
+    void deny() {
+      retryAt = clock.instant().plus(RETRY_AFTER_DENIAL);
+    }
+
+    private boolean retryDue() {
+      return retryAt != null && !clock.instant().isBefore(retryAt);
+    }
+  }
+
+  synchronized List<Feed> feeds(List<Operator> operators, InstantSource clock) {
+    String challengeToken = file.isBlank() ? challenge : read();
+    var feeds = new ArrayList<Feed>();
+    for (var operator : operators) {
+      String token = operator.challenge() ? challengeToken : standard;
+      var feed = current.get(operator);
+      if (feed == null || !feed.token().equals(token) || feed.retryDue()) {
+        feed = new Feed(operator, token, clock);
+        current.put(operator, feed);
+      }
+      feeds.add(feed);
+    }
+    return feeds;
+  }
+
+  private String read() {
+    try {
+      Path path = Path.of(file);
+      if (!Files.isRegularFile(path)) return "";
+      var stamp = Files.getLastModifiedTime(path);
+      if (!stamp.equals(modified)) {
+        current.keySet().removeIf(Operator::challenge);
+        modified = stamp;
+      }
+      try (var in = Files.newInputStream(path)) {
+        byte[] bytes = in.readNBytes(257);
+        String value = new String(bytes, StandardCharsets.UTF_8).strip();
+        return bytes.length <= 256 && FORMAT.matcher(value).matches() ? value : "";
+      }
+    } catch (IOException | IllegalArgumentException | SecurityException e) {
+      return "";
+    }
+  }
+}
