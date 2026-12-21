@@ -16,11 +16,15 @@ public final class EncodedEvent {
       var value = entry.getValue();
       switch (name) {
         case "@timestamp", "level", "event" -> {}
-        case "v" -> {
+        case "v", "status", "sql_count", "sql_max_at" -> {
           if (!value.isInt()) return false;
           fields.put(name, value.intValue());
         }
-        case "rejected" -> {
+        case "slow_http", "slow_sql", "aborted", "sql_unknown", "sql_batch" -> {
+          if (!value.isBoolean()) return false;
+          fields.put(name, value.booleanValue());
+        }
+        case "rejected", "duration_ms", "sql_ms", "sql_max_ms" -> {
           if (!value.isIntegralNumber() || !value.canConvertToLong()) return false;
           fields.put(name, value.longValue());
         }
