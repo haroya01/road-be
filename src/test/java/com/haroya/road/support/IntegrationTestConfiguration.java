@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.scheduling.support.NoOpTaskScheduler;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.mysql.MySQLContainer;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -51,6 +52,11 @@ class IntegrationTestConfiguration {
   @Primary
   Clock integrationClock(TestClock clock) {
     return clock.withZone(ZoneOffset.UTC);
+  }
+
+  @Bean
+  NoOpTaskScheduler taskScheduler() {
+    return new NoOpTaskScheduler();
   }
 
   @Bean
