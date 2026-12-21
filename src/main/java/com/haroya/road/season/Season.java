@@ -2,6 +2,7 @@ package com.haroya.road.season;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -12,6 +13,17 @@ record Season(String month, List<String> categories, List<Quest> quests) {
       Set.of("stations", "distance", "dayLines", "dayDistance", "prefectures");
 
   private record Objective(String kind, @Nullable String target) {}
+
+  static YearMonth parseMonth(String text, YearMonth current) {
+    if (text.length() != 7) throw SeasonError.MONTH.exception();
+    try {
+      var month = YearMonth.parse(text);
+      if (month.getYear() < 1 || month.isAfter(current)) throw SeasonError.MONTH.exception();
+      return month;
+    } catch (DateTimeParseException e) {
+      throw SeasonError.MONTH.exception();
+    }
+  }
 
   static boolean closed(YearMonth month, LocalDate today) {
     return !today.isBefore(month.plusMonths(1).atDay(4));
