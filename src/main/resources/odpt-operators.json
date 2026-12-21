@@ -1,0 +1,74 @@
+[
+  {"id": "Toei", "owner": "都営", "credit": "東京都交通局 (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/)", "challenge": false, "feeds": ["TRAINS", "NOTICES", "FARES"],
+   "lines": [
+     "9e3fb91cbf", "e36bb84da5", "8bc738b932", "3183b49117", "acee07a7d3", "e74241342b"
+   ]},
+  {"id": "YokohamaMunicipal", "owner": "横浜市営", "credit": "横浜市交通局", "challenge": false, "feeds": ["TRAINS", "NOTICES", "FARES"],
+   "lines": [
+     "ac71e14034", "745665d2a8", "caddcf66bb"
+   ]},
+  {"id": "TokyoMetro", "owner": "東京メトロ", "credit": "東京地下鉄", "challenge": false, "feeds": ["NOTICES", "FARES"],
+   "lines": [
+     "4f2cdb5832", "da200332e5", "0a0aa42ab9", "0b1da37a4e", "b66371b9e6", "58b297a4d7",
+     "5d31c63ded", "6e641c8030", "bdff6bc322", "cb240d5dfe"
+   ]},
+  {"id": "TWR", "owner": "東京臨海高速鉄道", "credit": "東京臨海高速鉄道", "challenge": false, "feeds": ["NOTICES", "FARES"],
+   "lines": [
+     "9da120eb63"
+   ]},
+  {"id": "MIR", "owner": "首都圏新都市鉄道", "credit": "首都圏新都市鉄道", "challenge": false, "feeds": ["NOTICES", "FARES"],
+   "lines": [
+     "86a0bbbd5b"
+   ]},
+  {"id": "TamaMonorail", "owner": "多摩都市モノレール", "credit": "多摩都市モノレール", "challenge": false, "feeds": ["NOTICES", "FARES"],
+   "lines": [
+     "57efe25eca"
+   ]},
+  {"id": "Yurikamome", "owner": "ゆりかもめ", "credit": "ゆりかもめ", "challenge": false, "feeds": ["FARES"],
+   "lines": [
+     "b325e9e631"
+   ]},
+  {"id": "Keio", "owner": "京王電鉄", "credit": "京王電鉄", "challenge": true, "feeds": ["TRAINS", "NOTICES", "FARES"],
+   "lines": [
+     "2b20b4008e", "a3f9b86490", "9a820b3fe5", "45fe997144", "e41ce6fc27", "3843421f07"
+   ]},
+  {"id": "JR-East", "owner": "JR東日本", "credit": "東日本旅客鉄道", "challenge": true, "feeds": ["TRAINS"],
+   "lines": [
+     "ff9028fd6a", "e829566e9d", "1f605dac9a", "217991ac63", "2c88ad8421", "0e5bed525b",
+     "b2282b3714", "4ff050f2a6", "d31aba736d", "4e6510c764", "149a425efe", "cb408d82a8",
+     "f4f6a8cda2", "d404a81c7c", "cf5d2e9797", "6ee70003d3", "eb1ba7d0c0", "a21649168b",
+     "08f4a5cb2c", "d0fbdcface", "e0c72e384a", "5af163006a", "b8fbae068d", "75e5614235",
+     "6324173d6d", "152ac12862", "988475d828", "e17127b051", "41418d17bd", "7036e87421",
+     "9ca1b60caf", "d7df7c3ed4", "d31c35ddc0", "7113b4d980", "df34ede9a5", "7e41a85cab",
+     "3ee40ee918", "6c75bd5086", "dd14ddbf3a", "737488bac6", "d4e3a7bf41", "5917eeb129",
+     "6034ec25e1", "ba5c70f9d1", "212567cc60", "f22aa0a398", "97bc325635", "19c0ed9160",
+     "914d504ff4", "e987f2e9c1", "bb45645aa7", "16a26bff16", "bbf1a132fd", "3771502fc5",
+     "c2ae61fd44", "1f45fa2d59", "930a1369b4", "42c5484216", "5dbf0f883b", "7abe2c2d84",
+     "df2548ac67", "9f33db8173", "5fda7a31a1", "d6b4821ad9", "72d0b41dc2", "726f0f4ebb",
+     "9464690a13", "c202b13d51", "a82a9e1f92", "a401a26458", "6e7f74a59b", "b858b12ca4",
+     "a6b47ecaae", "02e44a031f", "6af65088d4", "b3a6901a4c"
+   ]},
+  {"id": "Tobu", "owner": "東武鉄道", "credit": "東武鉄道", "challenge": true, "feeds": ["TRAINS", "NOTICES", "FARES"],
+   "lines": [
+     "6fef0d0c82", "6cdde30787", "536d67e8e3", "43e2b4d2c9", "a177cf2f2b", "608840a170",
+     "f3c552f830", "27cd783492", "d3257b2c74", "8730472aa9", "fa80096659", "f1da2f71ce"
+   ]},
+  {"id": "Keikyu", "owner": "京急", "credit": "京浜急行電鉄", "challenge": true, "feeds": ["NOTICES", "FARES"],
+   "lines": [
+     "625b0e3bba", "f88ca83c5b", "cc84b42567", "8840fc9341", "a1cf98814d"
+   ]},
+  {"id": "Seibu", "owner": "西武鉄道", "credit": "西武鉄道", "challenge": true, "feeds": ["NOTICES", "FARES"],
+   "lines": [
+     "446529f8fc", "803a5f6203", "f53c59aab4", "1545c429a1", "b702dcf1a1", "ac3f4de0fa",
+     "d3da99a7e6", "1eb3b51994", "c5f19e0889", "25b1faa626", "ad1b6b3383", "0df3e6c480"
+   ]},
+  {"id": "Sotetsu", "owner": "相鉄", "credit": "相模鉄道", "challenge": true, "feeds": ["FARES"],
+   "lines": [
+     "4b48223943", "effe5c7ccf", "b41003e2eb"
+   ]},
+  {"id": "Tokyu", "owner": "東急", "credit": "東急電鉄", "challenge": true, "feeds": ["NOTICES", "FARES"],
+   "lines": [
+     "251ab4a274", "8cddad7a7a", "ab9ad445f3", "75bafc7bb7", "4ad2f3a413", "479568fc86",
+     "f90e43b3ba", "bc92b59e9c", "5854a82c4a"
+   ]}
+]
