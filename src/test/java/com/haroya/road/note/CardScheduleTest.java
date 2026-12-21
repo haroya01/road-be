@@ -4,6 +4,7 @@ import static com.haroya.road.note.CardMetaTest.CLOCK;
 import static com.haroya.road.note.CardMetaTest.STATION;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -21,11 +22,13 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -49,6 +52,8 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
@@ -283,6 +288,151 @@ class CardScheduleTest {
     assertThat(images(failedId.get())).isZero();
     var receipt = created(post(token, 1));
     assertThat(images(receipt.get("id").asLong())).isEqualTo(3);
+  }
+
+  @Test
+  void mineReturnsOnlyDeviceReceiptsAtTheExactPublicationBoundary() throws Exception {
+    meta.put("showPhotos", true).put("backPhotoCount", 1);
+    var station = created(post(token, 1));
+    var publishAt = Instant.parse(station.get("publishAt").asString());
+    meta.put("requestId", UUID.randomUUID().toString()).put("kind", "story");
+    var story = created(post(token, 1));
+    created(post(register(), 1));
+
+    clock.set(publishAt.minusMillis(1));
+    story.asObject().put("status", "published");
+    assertThat(receipts(contracts.capture("note-mine-list", () -> mine(token)).value()))
+        .containsExactly(story, station);
+    clock.set(publishAt);
+    station.asObject().put("status", "published");
+    assertThat(receipts(mine(token))).containsExactly(story, station);
+    clock.set(publishAt.plusMillis(1));
+    assertThat(receipts(mine(token))).containsExactly(story, station);
+  }
+
+  @Test
+  void replacementDeviceCannotMatchOrWithdrawTheOriginalEvenWithTheSameRequestId()
+      throws Exception {
+    var original = created(post(token, 0));
+    String replacement = register();
+    assertThat(receipts(contracts.capture("note-mine-empty", () -> mine(replacement)).value()))
+        .isEmpty();
+    var copy = created(post(replacement, 0));
+    assertThat(copy.get("id")).isNotEqualTo(original.get("id"));
+    assertThat(receipts(mine(replacement))).containsExactly(copy);
+    long id = original.get("id").asLong();
+    notFound(contracts.capture("note-withdraw-other", () -> withdraw(replacement, id)).value());
+    assertThat(receipts(mine(token))).containsExactly(original);
+    assertThat(images(id)).isEqualTo(2);
+  }
+
+  @Test
+  void withdrawsPublishedCardWithAllImagesAndLikesOnlyOnce() throws Exception {
+    meta.put("showPhotos", true).put("backPhotoCount", 2);
+    var receipt = created(post(token, 2));
+    long id = receipt.get("id").asLong();
+    clock.set(Instant.parse(receipt.get("publishAt").asString()));
+    register();
+    jdbc.update(
+        "INSERT INTO card_likes (card_id, device_id) VALUES (?, UUID_TO_BIN(?))",
+        id,
+        authors.getLast());
+    assertThat(images(id)).isEqualTo(4);
+    var response = contracts.capture("note-withdraw-present", () -> withdraw(token, id)).value();
+    assertThat(response.getStatusCode().value()).isEqualTo(204);
+    assertThat(response.getBody()).isNull();
+    notFound(contracts.capture("note-withdraw-absent", () -> withdraw(token, id)).value());
+    assertThat(receipts(mine(token))).isEmpty();
+    assertThat(images(id)).isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM card_likes WHERE card_id=?", Integer.class, id))
+        .isZero();
+  }
+
+  @Test
+  void cancellationHoldsTheCardLockAcrossThePublicationBoundary(
+      @Autowired CardSchedules schedules, @Autowired TransactionTemplate transaction)
+      throws Exception {
+    var receipt = created(post(token, 0));
+    long id = receipt.get("id").asLong();
+    var publishAt = Instant.parse(receipt.get("publishAt").asString());
+    var competing = new TransactionTemplate(transaction.getTransactionManager());
+    competing.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    clock.set(publishAt.minusMillis(1));
+    transaction.executeWithoutResult(
+        status -> {
+          schedules.withdraw(UUID.fromString(authors.getFirst()), id);
+          clock.set(publishAt);
+          assertThatThrownBy(
+                  () ->
+                      competing.executeWithoutResult(
+                          other ->
+                              jdbc.queryForList(
+                                  "SELECT id FROM cards WHERE id=? AND publish_at<=? FOR UPDATE NOWAIT",
+                                  id,
+                                  LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))))
+              .rootCause()
+              .isInstanceOfSatisfying(
+                  SQLException.class, e -> assertThat(e.getErrorCode()).isEqualTo(3572));
+        });
+    assertThat(receipts(mine(token))).isEmpty();
+    assertThat(images(id)).isZero();
+  }
+
+  @Test
+  void concurrentCancellationsJustBeforePublicationLeaveNothingToPublish() throws Exception {
+    var receipt = created(post(token, 0));
+    long id = receipt.get("id").asLong();
+    var publishAt = Instant.parse(receipt.get("publishAt").asString());
+    clock.set(publishAt.minusMillis(1));
+    var start = new CyclicBarrier(2);
+    Callable<Integer> cancel =
+        () -> {
+          start.await(10, TimeUnit.SECONDS);
+          return withdraw(token, id).getStatusCode().value();
+        };
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var first = executor.submit(cancel);
+      var second = executor.submit(cancel);
+      assertThat(List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)))
+          .containsExactlyInAnyOrder(204, 404);
+    }
+    clock.set(publishAt);
+    assertThat(receipts(mine(token))).isEmpty();
+    assertThat(cards()).isZero();
+    assertThat(images(id)).isZero();
+  }
+
+  @Test
+  void mineAndWithdrawalRequireAuthentication() throws Exception {
+    var receipt = created(post(token, 0));
+    long id = receipt.get("id").asLong();
+    rejected(contracts.capture("note-mine-anonymous", () -> mine("")).value(), 401);
+    rejected(contracts.capture("note-withdraw-anonymous", () -> withdraw("", id)).value(), 401);
+    assertThat(cards()).isOne();
+  }
+
+  private ResponseEntity<JsonNode> mine(String bearer) {
+    var request = client.get().uri("/api/cards/mine");
+    if (!bearer.isEmpty()) request.headers(h -> h.setBearerAuth(bearer));
+    return request.retrieve().toEntity(JsonNode.class);
+  }
+
+  private ResponseEntity<JsonNode> withdraw(String bearer, long id) {
+    var request = client.delete().uri("/api/cards/{id}", id);
+    if (!bearer.isEmpty()) request.headers(h -> h.setBearerAuth(bearer));
+    return request.retrieve().toEntity(JsonNode.class);
+  }
+
+  private static Collection<JsonNode> receipts(ResponseEntity<JsonNode> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    return response.getBody().asArray().values();
+  }
+
+  private static void notFound(ResponseEntity<JsonNode> response) {
+    rejected(response, 404);
+    assertThat(response.getBody().path("error").asString()).isEqualTo("not_found");
   }
 
   private int cards() {

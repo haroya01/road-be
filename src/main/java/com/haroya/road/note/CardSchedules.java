@@ -2,11 +2,13 @@ package com.haroya.road.note;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -26,6 +28,17 @@ class CardSchedules {
     this.images = images;
     this.transaction = transaction;
     this.json = json;
+  }
+
+  @Transactional(readOnly = true)
+  List<Card.Receipt> mine(UUID author, Instant now) {
+    return cards.findByAuthorOrderByIdDesc(author).stream().map(card -> card.receipt(now)).toList();
+  }
+
+  @Transactional
+  void withdraw(UUID author, long id) {
+    var card = cards.findByIdAndAuthor(id, author).orElseThrow(CardError.NOT_FOUND::exception);
+    cards.delete(card);
   }
 
   Card.Receipt schedule(UUID author, CardUpload upload, Clock received) {

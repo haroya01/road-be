@@ -45,6 +45,7 @@ import tools.jackson.databind.node.ObjectNode;
 @IntegrationTest
 class CommunityApiTest {
   private static final Instant NOW = Instant.parse("2026-12-22T01:02:03.123456Z");
+  private static final Instant ISSUED = Instant.parse("2026-12-22T01:02:03.123Z");
   private static final Instant END = NOW.plusSeconds(86400);
   private static final String LINE = "72d0b41dc2";
   private static final String FAMILY = "👨‍👩‍👧‍👦";
@@ -366,22 +367,17 @@ class CommunityApiTest {
   @Test
   void hidesBlockedAuthors() throws Exception {
     long root = created(post(author.token(), null, draft())).path("id").asLong();
-    assertThat(
-            client
-                .put()
-                .uri("/api/people/{mark}/block", author.mark())
-                .headers(h -> h.setBearerAuth(reader.token()))
-                .retrieve()
-                .toBodilessEntity()
-                .getStatusCode()
-                .value())
-        .isEqualTo(204);
+    blockAuthor();
     rejected(
         contracts
             .capture("community-post-blocked", () -> post(reader.token(), root, draft()))
             .value(),
         404,
         "not_found");
+  }
+
+  private void blockAuthor() {
+    noContent(send(reader, client.put().uri("/api/people/{mark}/block", author.mark())));
   }
 
   @Test
@@ -429,6 +425,18 @@ class CommunityApiTest {
     }
   }
 
+  private String official(String line, Instant issued) {
+    return "official/agreement?line=" + line + "&issuedAt=" + issued;
+  }
+
+  private long reportId() {
+    return created(post(author.token(), null, service())).path("id").asLong();
+  }
+
+  private ResponseEntity<JsonNode> put(Member member, String path) {
+    return send(member, client.put().uri("/api/community/" + path));
+  }
+
   private long publish(Member writer, Long parent) {
     return created(post(writer.token(), parent, draft())).path("id").asLong();
   }
@@ -450,6 +458,177 @@ class CommunityApiTest {
   private ResponseEntity<JsonNode> send(Member member, RestClient.RequestHeadersSpec<?> request) {
     if (member != null) request.headers(h -> h.setBearerAuth(member.token()));
     return request.retrieve().toEntity(JsonNode.class);
+  }
+
+  private ResponseEntity<JsonNode> agree(Member member, String path, boolean on) {
+    return put(member, path + (path.contains("?") ? "&" : "?") + "on=" + on);
+  }
+
+  private ResponseEntity<JsonNode> measured(String scenario, String path, boolean on)
+      throws Exception {
+    return contracts
+        .capture("community-agreement-" + scenario, () -> agree(reader, path, on))
+        .value();
+  }
+
+  private void tally(ResponseEntity<JsonNode> response, int count, boolean agreed) {
+    assertThat(response.getStatusCode().value()).as("%s", response.getBody()).isEqualTo(200);
+    assertThat(response.getBody())
+        .isEqualTo(json.createObjectNode().put("agreements", count).put("agreed", agreed));
+  }
+
+  @Test
+  void setsServiceAgreementPerDeviceAndCascadesDeletion() throws Exception {
+    long id = reportId();
+    String path = id + "/agreement";
+    tally(measured("post-off", path, false), 0, false);
+    tally(measured("post-on", path, true), 1, true);
+    tally(measured("post-on", path, true), 1, true);
+    tally(agree(author, path, true), 2, true);
+    tally(measured("post-off", path, false), 1, false);
+    tally(measured("post-off", path, false), 1, false);
+    noContent(delete(author, id));
+    rejected(agree(author, path, true), 404, "not_found");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM community_agreements WHERE post_id = ?", Long.class, id))
+        .isZero();
+  }
+
+  @Test
+  void rejectsZeroMissingAndMurmurIds() {
+    long murmur = created(post(author.token(), null, draft())).path("id").asLong();
+    rejected(agree(reader, murmur + "/agreement", true), 403, "forbidden");
+    rejected(
+        agree(reader, "0/agreement?line=" + LINE + "&issuedAt=" + ISSUED, true), 404, "not_found");
+    rejected(agree(reader, Long.MAX_VALUE + "/agreement", true), 404, "not_found");
+  }
+
+  @Test
+  void refusesChangesAtExpiry() throws Exception {
+    String path = reportId() + "/agreement";
+    clock.set(END.minusNanos(1000));
+    tally(agree(reader, path, true), 1, true);
+    clock.set(END);
+    rejected(measured("expired", path, false), 404, "not_found");
+    rejected(agree(author, path, true), 404, "not_found");
+  }
+
+  @Test
+  void rejectsBlockedServiceAuthor() throws Exception {
+    String path = reportId() + "/agreement";
+    blockAuthor();
+    rejected(measured("blocked", path, true), 404, "not_found");
+    tally(agree(author, path, false), 0, false);
+  }
+
+  @Test
+  void rejectsAgreementsOnAnotherServiceByAnAnonymouslyBlockedAuthor() throws Exception {
+    long first = reportId();
+    clock.set(NOW.plusSeconds(5));
+    String path = reportId() + "/agreement";
+    noContent(block(reader, first));
+    rejected(measured("anonymous-block", path, true), 404, "not_found");
+    rejected(measured("anonymous-block", path, false), 404, "not_found");
+    tally(agree(author, path, false), 0, false);
+  }
+
+  @Test
+  void rejectsReportedServices() throws Exception {
+    long id = reportId();
+    String path = id + "/agreement";
+    noContent(report(reader, id, "spam"));
+    rejected(measured("reported", path, true), 404, "not_found");
+    tally(agree(author, path, true), 1, true);
+  }
+
+  @Test
+  void keepsEachLineAndAnnouncementSeparate() throws Exception {
+    String path = official(LINE, ISSUED);
+    String previous = official(LINE, ISSUED.minusMillis(1));
+    String otherLine = official("9e3fb91cbf", ISSUED);
+    tally(measured("official-on", path, true), 1, true);
+    tally(measured("official-on", path, true), 1, true);
+    tally(agree(author, path, true), 2, true);
+    tally(agree(reader, previous, false), 0, false);
+    tally(agree(reader, otherLine, true), 1, true);
+    tally(agree(reader, previous, true), 1, true);
+    tally(measured("official-off", path, false), 1, false);
+    tally(measured("official-off", path, false), 1, false);
+    tally(agree(author, previous, true), 2, true);
+    tally(agree(author, otherLine, true), 2, true);
+  }
+
+  @Test
+  void checksOfficialLineAndTimeWindow() throws Exception {
+    clock.set(ISSUED);
+    for (String invalid :
+        List.of(
+            official("ffffffffff", ISSUED),
+            official(LINE, ISSUED.plusMillis(1)),
+            official(LINE, ISSUED.minusSeconds(86400)),
+            official(LINE, ISSUED.minusNanos(1)))) {
+      rejected(measured("invalid", invalid, true), 404, "not_found");
+    }
+    tally(agree(reader, official(LINE, ISSUED), true), 1, true);
+    tally(agree(reader, official(LINE, ISSUED.minusSeconds(86400).plusMillis(1)), true), 1, true);
+  }
+
+  @Test
+  void requiresDeviceAndAgreementParameters() throws Exception {
+    for (var path : List.of(reportId() + "/agreement", official(LINE, ISSUED))) {
+      rejected(
+          contracts.capture("community-agreement-anonymous", () -> agree(null, path, true)).value(),
+          401,
+          "unauthorized");
+      rejected(put(reader, path), 400, "missing_parameter");
+      rejected(
+          put(reader, path + (path.contains("?") ? "&" : "?") + "on=maybe"), 400, "type_mismatch");
+    }
+    rejected(put(reader, "official/agreement?on=true&line=" + LINE), 400, "missing_parameter");
+    rejected(
+        put(reader, "official/agreement?on=true&issuedAt=" + ISSUED), 400, "missing_parameter");
+    rejected(
+        put(reader, "official/agreement?on=true&line=" + LINE + "&issuedAt=bad"),
+        400,
+        "type_mismatch");
+  }
+
+  @Test
+  void limitsOfficialRequestsPerDeviceAndMinute() {
+    String path = official(LINE, ISSUED);
+    for (int i = 0; i < 30; i++) tally(agree(reader, path, true), 1, true);
+    rejected(agree(reader, path, true), 429, "cooldown");
+    tally(agree(author, path, true), 2, true);
+    clock.set(NOW.plusSeconds(60));
+    tally(agree(reader, path, false), 1, false);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void concurrentAgreementsAreIdempotent(boolean notice) throws Exception {
+    String path = notice ? official(LINE, ISSUED) : reportId() + "/agreement";
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      for (var pair : List.of(List.of(true, true), List.of(false, false), List.of(false, true))) {
+        var barrier = new CyclicBarrier(2);
+        var attempts =
+            pair.stream()
+                .map(
+                    on ->
+                        pool.submit(
+                            () -> {
+                              barrier.await(10, TimeUnit.SECONDS);
+                              return agree(reader, path, on);
+                            }))
+                .toList();
+        for (int i = 0; i < pair.size(); i++) {
+          boolean on = pair.get(i);
+          tally(attempts.get(i).get(15, TimeUnit.SECONDS), on ? 1 : 0, on);
+        }
+      }
+    }
+    tally(agree(reader, path, false), 0, false);
+    tally(agree(author, path, true), 1, true);
   }
 
   private static void noContent(ResponseEntity<JsonNode> response) {
@@ -538,7 +717,7 @@ class CommunityApiTest {
   void globalAndAnonymousBlocksRemainIndependent() {
     long root = publish(author, null);
     String path = "/api/people/{mark}/block";
-    noContent(send(reader, client.put().uri(path, author.mark())));
+    blockAuthor();
     rejected(report(reader, root, "spam"), 404, "not_found");
     noContent(block(reader, root));
     noContent(send(reader, client.delete().uri(path, author.mark())));

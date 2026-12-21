@@ -6,8 +6,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -20,6 +24,17 @@ class CardScheduleController {
   CardScheduleController(CardSchedules schedules, Clock clock) {
     this.schedules = schedules;
     this.clock = clock;
+  }
+
+  @GetMapping("/api/cards/mine")
+  List<Card.Receipt> mine(CurrentDevice device) {
+    return schedules.mine(device.id(), clock.instant());
+  }
+
+  @DeleteMapping("/api/cards/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void withdraw(CurrentDevice device, @PathVariable long id) {
+    schedules.withdraw(device.id(), id);
   }
 
   @PostMapping(path = "/api/cards/schedules", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
