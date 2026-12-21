@@ -3,6 +3,7 @@ package com.haroya.road.device;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.haroya.road.common.ApiException;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
@@ -46,6 +47,7 @@ class DeviceApiTest {
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   @Autowired TestClock clock;
+  @Autowired Devices authentication;
   @Autowired JdbcTemplate jdbc;
   private DeviceFixture devices;
   private RestClient client;
@@ -83,9 +85,11 @@ class DeviceApiTest {
       var marker = post(other, Map.of("nickname", "marker")).getBody();
       var owned = registerToken("owned");
       devices.close();
-      assertThat(me("Bearer " + owned).getStatusCode().value()).isEqualTo(401);
-      assertThat(me("Bearer " + marker.path("token").asString()).getStatusCode().value())
-          .isEqualTo(200);
+      assertThatThrownBy(() -> authentication.require("Bearer " + owned))
+          .isInstanceOf(ApiException.class)
+          .hasMessage("unauthorized");
+      assertThat(authentication.require("Bearer " + marker.path("token").asString()).nickname())
+          .isEqualTo("marker");
     }
   }
 
@@ -148,23 +152,16 @@ class DeviceApiTest {
         """
             .formatted(mark));
 
-    var me = contracts.capture("device-me", () -> me("Bearer " + token));
-    assertResponse(
-        me.value(),
-        200,
-        """
-        {"nickname":"Ｔaro","mark":"%s","recordPublic":false,"recordUpdatedAt":null}
-        """
-            .formatted(mark));
-
+    var authenticationQuery = rename.queries().getFirst();
     try (var connection = jdbc.getDataSource().getConnection()) {
       var indexes = new MySqlIndexMetadataProvider().getIndexMetadata(connection);
       assertThat(indexes.hasUniqueIndexOn("devices", "token_hash")).isTrue();
       assertThat(indexes.hasUniqueIndexOn("devices", "mark")).isTrue();
       assertThat(indexes.hasUniqueIndexOn("devices", "nickname_key")).isTrue();
-      assertThat(new MissingIndexDetector().evaluate(me.queries(), indexes)).isEmpty();
+      assertThat(new MissingIndexDetector().evaluate(List.of(authenticationQuery), indexes))
+          .isEmpty();
     }
-    var plan = jdbc.queryForMap("EXPLAIN " + me.queries().getFirst().sql(), hash);
+    var plan = jdbc.queryForMap("EXPLAIN " + authenticationQuery.sql(), hash);
     assertThat(plan).containsEntry("key", "devices_token_hash").containsEntry("type", "const");
     assertThat(((Number) plan.get("rows")).intValue()).isOne();
   }
@@ -175,7 +172,6 @@ class DeviceApiTest {
       strings = {"Basic token", "Bearer invalid", "Bearer 00000000-0000-4000-8000-000000000001"})
   void rejectsMissingMalformedAndUnknownCredentials(String header) {
     String token = registerToken("registered");
-    assertResponse(me(header), 401, "{\"error\":\"unauthorized\"}");
     assertResponse(rename(header, "other"), 401, "{\"error\":\"unauthorized\"}");
     assertThat(
             jdbc.queryForObject(
@@ -223,7 +219,7 @@ class DeviceApiTest {
   }
 
   @Test
-  void renameAndProfileKeepTheMarkIssuedUnderAnEarlierPepper() {
+  void renameAndAuthenticationKeepTheMarkIssuedUnderAnEarlierPepper() {
     String token = registerToken("before");
     String bearer = "Bearer " + token;
     UUID id = devices.idFor(DeviceHashes.tokenHash(UUID.fromString(token)));
@@ -231,7 +227,7 @@ class DeviceApiTest {
     jdbc.update(
         "UPDATE devices SET mark = ? WHERE id = UUID_TO_BIN(?)", previousMark, id.toString());
     assertThat(rename(bearer, "after").getBody().path("mark").asString()).isEqualTo(previousMark);
-    assertThat(me(bearer).getBody().path("mark").asString()).isEqualTo(previousMark);
+    assertThat(authentication.require(bearer).mark()).isEqualTo(previousMark);
   }
 
   @Test
@@ -258,7 +254,7 @@ class DeviceApiTest {
     clock.set(START.plusSeconds(3600).minusNanos(1000));
     assertResponse(
         rename(bearer, "third"), 429, "{\"error\":\"rename_cooldown\",\"seconds\":3600}");
-    assertThat(me(bearer).getBody().path("nickname").asString()).isEqualTo("second");
+    assertThat(authentication.require(bearer).nickname()).isEqualTo("second");
     clock.set(START.plusSeconds(3600));
     assertThat(rename(bearer, "third").getStatusCode().value()).isEqualTo(200);
   }
@@ -288,8 +284,8 @@ class DeviceApiTest {
         .singleElement()
         .satisfies(
             r ->
-                assertThat(r.getBody().path("nickname"))
-                    .isEqualTo(me(bearer).getBody().path("nickname")));
+                assertThat(r.getBody().path("nickname").asString())
+                    .isEqualTo(authentication.require(bearer).nickname()));
     assertThat(responses)
         .filteredOn(r -> r.getStatusCode().value() != 200)
         .hasSize(3)
@@ -343,12 +339,6 @@ class DeviceApiTest {
     var request = client.patch().uri("/api/devices/me").contentType(MediaType.APPLICATION_JSON);
     if (header != null) request.header(HttpHeaders.AUTHORIZATION, header);
     return send(request.body(Map.of("nickname", nickname)));
-  }
-
-  private ResponseEntity<JsonNode> me(String header) {
-    var request = client.get().uri("/api/me");
-    if (header != null) request.header(HttpHeaders.AUTHORIZATION, header);
-    return send(request);
   }
 
   private ResponseEntity<JsonNode> send(RestClient.RequestHeadersSpec<?> request) {
