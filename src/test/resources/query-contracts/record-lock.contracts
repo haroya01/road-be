@@ -1,0 +1,3 @@
+@junit | record-lock-present | 1 | 0 | 0 | 0 | 1
+@junit | record-lock-absent | 1 | 0 | 0 | 0 | 1
+@junit | record-lock-no-transaction | 0 | 0 | 0 | 0 | 0
