@@ -3,7 +3,6 @@ package com.haroya.road.community;
 import com.haroya.road.community.CommunityQuery.Filter;
 import com.haroya.road.community.CommunityQuery.Visibility;
 import com.haroya.road.device.api.Viewer;
-import com.haroya.road.moderation.api.BlockList;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.moderation.api.ReportQuery;
 import java.time.Clock;
@@ -19,13 +18,13 @@ import org.springframework.transaction.annotation.Transactional;
 class CommunityFeed {
   private static final int SIZE = 30;
   private final CommunityQuery query;
-  private final BlockList blocks;
+  private final HiddenAuthors hidden;
   private final ReportQuery reports;
   private final Clock clock;
 
-  CommunityFeed(CommunityQuery query, BlockList blocks, ReportQuery reports, Clock clock) {
+  CommunityFeed(CommunityQuery query, HiddenAuthors hidden, ReportQuery reports, Clock clock) {
     this.query = query;
-    this.blocks = blocks;
+    this.hidden = hidden;
     this.reports = reports;
     this.clock = clock;
   }
@@ -39,7 +38,7 @@ class CommunityFeed {
         new Visibility(
             now,
             viewer.id(),
-            blocks.hiddenBy(viewer),
+            hidden.from(viewer),
             reports.reportedBy(viewer, Kind.COMMUNITY).stream().map(Long::valueOf).toList());
     UUID original = parent == null ? null : query.originalPoster(visibility, parent);
     var rows = query.posts(visibility, parent, filter, SIZE + 1);

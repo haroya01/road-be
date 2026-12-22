@@ -5,6 +5,7 @@ import com.haroya.road.moderation.api.EvidenceArchive.Original;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -33,6 +34,32 @@ public class PostErasure {
             .setLockMode(LockModeType.PESSIMISTIC_WRITE)
             .getResultList();
     archive.preserve(Kind.COMMUNITY, originals);
+  }
+
+  public int expire(Instant before) {
+    var roots =
+        em.createQuery(
+                "select n.id from CommunityPost n where n.parentId is null and n.expiresAt<=:before order by n.expiresAt,n.id",
+                Long.class)
+            .setParameter("before", before)
+            .setMaxResults(200)
+            .getResultList();
+    if (roots.isEmpty()) return 0;
+    var originals =
+        em.createQuery(
+                "select n.id,n.body,cast(null as String) from CommunityPost n where n.id in :roots or n.parentId in :roots order by n.id",
+                Original.class)
+            .setParameter("roots", roots)
+            .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+            .getResultList();
+    archive.preserve(Kind.COMMUNITY, originals);
+    em.createQuery("delete from CommunityPost where parentId in :roots")
+        .setParameter("roots", roots)
+        .executeUpdate();
+    em.createQuery("delete from CommunityPost where id in :roots")
+        .setParameter("roots", roots)
+        .executeUpdate();
+    return roots.size();
   }
 
   public void erase(UUID id) {

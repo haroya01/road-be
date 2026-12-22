@@ -4,7 +4,6 @@ import com.haroya.road.community.AgreementRepository.Tally;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
-import com.haroya.road.moderation.api.BlockList;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.ReportQuery;
 import java.time.Clock;
@@ -20,7 +19,7 @@ import tools.jackson.databind.JsonNode;
 @Service
 class Community {
   private final CommunityPostRepository posts;
-  private final BlockList blocks;
+  private final HiddenAuthors hidden;
   private final ReportQuery reports;
   private final Clock clock;
   private final AgreementRepository agreements;
@@ -30,14 +29,14 @@ class Community {
   Community(
       DeviceLifecycle lifecycle,
       CommunityPostRepository posts,
-      BlockList blocks,
+      HiddenAuthors hidden,
       ReportQuery reports,
       Clock clock,
       AgreementRepository agreements,
       OfficialNotices notices) {
     this.lifecycle = lifecycle;
     this.posts = posts;
-    this.blocks = blocks;
+    this.hidden = hidden;
     this.reports = reports;
     this.clock = clock;
     this.agreements = agreements;
@@ -91,7 +90,7 @@ class Community {
   private CommunityPost lockVisible(Viewer viewer, long id) {
     var author =
         posts.unblockedAuthor(id, viewer.id()).orElseThrow(CommunityError.NOT_FOUND::exception);
-    if (blocks.hiddenBy(viewer).contains(author)
+    if (hidden.from(viewer).contains(author)
         || reports.reportedBy(viewer, ReportIntake.Kind.COMMUNITY).contains(Long.toString(id))) {
       throw CommunityError.NOT_FOUND.exception();
     }
