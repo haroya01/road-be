@@ -1,0 +1,1 @@
+select sf1_0.operator_id,sf1_0.challenge,sf1_0.kind,sf1_0.station_pair,sf1_0.discard_at,sf1_0.fresh_until,sf1_0.payload from odpt_feeds sf1_0 where (sf1_0.operator_id,sf1_0.challenge,sf1_0.kind,sf1_0.station_pair) in ((?,?,?,?))

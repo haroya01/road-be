@@ -15,6 +15,7 @@ record Operator(
     Set<FeedType> feeds,
     Set<String> lines) {
   enum FeedType {
+    RAILWAYS,
     TRAINS,
     NOTICES,
     FARES

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.haroya.road.common.ApiException;
+import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.TestClock;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -27,12 +28,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+@IntegrationTest
 @ExtendWith(OutputCaptureExtension.class)
 class OdptRelayTest {
   static final Instant NOW = Instant.parse("2026-12-21T17:59:59Z");
@@ -43,7 +47,9 @@ class OdptRelayTest {
       "odpt:destinationStation":["odpt.Station:Toei.Shinjuku.B"],"odpt:trainType":"odpt.TrainType:Toei.Local",
       "odpt:delay":0,"dc:date":"2026-12-22T02:59:59+0900"}]
     """;
-  final TestClock time = new TestClock();
+  @Autowired TestClock time;
+  @Autowired FeedStore store;
+  @Autowired JdbcTemplate jdbc;
   final JsonMapper mapper = JsonMapper.builder().build();
   final String key = randomKey();
   FakeOdpt server;
@@ -68,6 +74,7 @@ class OdptRelayTest {
             server.base() + "/public",
             server.base() + "/challenge",
             Duration.ofMillis(timeout)),
+        store,
         tokens,
         Operator.select(mapper, operators, ""));
   }
@@ -75,6 +82,8 @@ class OdptRelayTest {
   @AfterEach
   void stop() {
     server.close();
+    jdbc.update(
+        "delete from odpt_feeds where operator_id in ('Toei','Keio','Tobu','JR-East','TokyoMetro','YokohamaMunicipal')");
   }
 
   @Test
@@ -172,7 +181,7 @@ class OdptRelayTest {
   }
 
   @Test
-  void directionalFareUsesStationUrisAndLastsOneDay() {
+  void directionalFareUsesStationUrisAndLastsThirtyDays() {
     server.body =
         """
       [{"odpt:fromStation":"odpt.Station:Toei.Shinjuku.A","odpt:toStation":"odpt.Station:Toei.Shinjuku.B",
@@ -192,10 +201,10 @@ class OdptRelayTest {
                             && u.contains("odpt:toStation=odpt.Station:Toei.Shinjuku.B")))
         .isTrue();
     assertThat(relay.fares("s003667", "s003565").items()).isEmpty();
-    time.set(NOW.plusSeconds(86399));
+    time.set(NOW.plus(Duration.ofDays(30)).minusMillis(1));
     relay.fares("s003565", "s003667");
     assertThat(server.count("RailwayFare")).isEqualTo(2);
-    time.set(NOW.plusSeconds(86400));
+    time.set(NOW.plus(Duration.ofDays(30)));
     relay.fares("s003565", "s003667");
     assertThat(server.count("RailwayFare")).isEqualTo(3);
   }
@@ -220,7 +229,7 @@ class OdptRelayTest {
       unavailable(relay::trains);
       assertThat(server.requests.size()).isOne();
       time.set(NOW.plusSeconds(3600));
-    }
+    } else time.set(NOW.plusSeconds(30));
     assertThat(mapper.writeValueAsString(relay.trains()).contains(key)).isFalse();
     assertThat(output.getAll().contains(key)).isFalse();
   }
@@ -228,6 +237,7 @@ class OdptRelayTest {
   @Test
   void invalidOrReflectedBodyIsNotExposed(CapturedOutput output) {
     for (String bad : new String[] {key, "{}", "[null]", TRAIN.replace("123T", key)}) {
+      time.set(time.instant().plusSeconds(30));
       server.body = bad;
       unavailable(relay::trains);
     }
@@ -338,6 +348,7 @@ class OdptRelayTest {
                 server.base() + "/public",
                 server.base() + "/challenge",
                 Duration.ofSeconds(3)),
+            store,
             new OdptTokens("", key, ""),
             Operator.select(mapper, "", "JR-East,Tobu"));
     enabled.trains();
@@ -351,8 +362,10 @@ class OdptRelayTest {
   void rejectsExpiredValidityAndInvalidTimestamp() {
     server.body = TRAIN.replace("\"odpt:delay\":0", "\"dc:valid\":\"2026-12-21T17:59:59Z\"");
     unavailable(relay::trains);
+    time.set(NOW.plusSeconds(30));
     server.body = TRAIN.replace("2026-12-22T02:59:59+0900", "invalid");
     unavailable(relay::trains);
+    time.set(NOW.plusSeconds(60));
     server.body = TRAIN.replace("02:59:59", "03:00:00");
     assertThat(relay.trains().items().getFirst().serviceDay()).isEqualTo("2026-12-22");
   }
@@ -380,6 +393,7 @@ class OdptRelayTest {
     assertThat(server.callsFor("Keio")).isEqualTo(2);
     server.status = 200;
     time.set(NOW.plusMillis(3599999));
+    server.body = TRAIN.replace("02:59:59", "03:59:58");
     assertThat(both.trains().source()).doesNotContain("京王電鉄");
     assertThat(both.notices().source()).doesNotContain("京王電鉄");
     unavailable(() -> both.fares("s003764", "s003791"));
@@ -438,6 +452,7 @@ class OdptRelayTest {
     unavailable(() -> both.fares("s003764", "s003791"));
     server.status = 200;
     server.release.countDown();
+    time.set(NOW.plusSeconds(30));
     assertThat(both.trains().items())
         .extracting(TrainBoard.Train::operator)
         .containsExactly("Toei", "Keio");
@@ -454,9 +469,9 @@ class OdptRelayTest {
     if (status == 403) {
       unavailable(both::trains);
       time.set(NOW.plusSeconds(3600));
-    }
+    } else time.set(NOW.plusSeconds(30));
     assertThat(server.count("Railway")).isEqualTo(2);
-    server.body = TRAIN;
+    server.body = TRAIN.replace("2026-12-22T02:59:59+0900", time.instant().toString());
     assertThat(both.trains().items()).hasSize(2);
   }
 
@@ -472,6 +487,7 @@ class OdptRelayTest {
     server.affected = u -> u.contains("odpt.Operator:TokyoMetro");
     server.status = 500;
     unavailable(() -> both.fares("s003700", "s003689"));
+    time.set(NOW.plusSeconds(30));
     server.status = 403;
     var result = both.fares("s003700", "s003689");
     assertThat(result.items()).extracting(OdptRelay.Fare::operator).containsExactly("Toei");
@@ -501,6 +517,7 @@ class OdptRelayTest {
   void oversizedOrTruncatedInputIsUnavailable() {
     server.body = "[" + "{},".repeat(5000) + "{}]";
     unavailable(relay::trains);
+    time.set(NOW.plusSeconds(30));
     server.body = "[]{}";
     unavailable(relay::trains);
   }
@@ -547,6 +564,10 @@ class OdptRelayTest {
     assertThat(server.count("Railway")).isOne();
     server.status = 200;
     server.body = TRAIN;
+    time.set(NOW.plusMillis(29999));
+    unavailable(relay::trains);
+    assertThat(server.count("Railway")).isOne();
+    time.set(NOW.plusSeconds(30));
     assertThat(relay.trains().items()).hasSize(1);
   }
 

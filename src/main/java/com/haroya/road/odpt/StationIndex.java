@@ -9,7 +9,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.core.io.ClassPathResource;
 import tools.jackson.databind.JsonNode;
 
@@ -46,9 +48,22 @@ final class StationIndex {
         .replace('ヶ', 'ケ');
   }
 
-  record Line(String id, Map<String, String> stops) {}
+  record Line(String id, Map<String, String> stops) {
+    Line {
+      Objects.requireNonNull(id);
+      stops = Map.copyOf(stops);
+    }
+  }
 
   record Links(Map<String, List<Line>> railways, Map<String, String> ids) {
+    Links {
+      railways =
+          railways.entrySet().stream()
+              .collect(
+                  Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue())));
+      ids = Map.copyOf(ids);
+    }
+
     List<Line> lines(String railway) {
       return railways.getOrDefault(railway, List.of());
     }
