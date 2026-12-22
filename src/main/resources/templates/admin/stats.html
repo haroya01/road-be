@@ -10,32 +10,62 @@
 <nav th:replace="~{admin/menu :: menu('stats')}"></nav>
 <main>
   <h1>현황</h1>
+  <p class="state" th:if="${problems.empty}">지금 확인된 문제가 없습니다.</p>
+  <ul class="state trouble" th:unless="${problems.empty}">
+    <li th:each="problem : ${problems}" th:text="${problem}"></li>
+  </ul>
   <div class="split even">
   <section>
-  <table class="counts">
-    <thead><tr><th></th><th>전체</th><th>오늘</th><th>7일</th></tr></thead>
-    <tbody>
-      <tr th:each="row : ${rows}">
-        <th th:text="${row.label}"></th>
-        <td th:text="${#numbers.formatInteger(row.counts.total,1,'COMMA')}"></td>
-        <td th:text="${#numbers.formatInteger(row.counts.today,1,'COMMA')}"></td>
-        <td th:text="${#numbers.formatInteger(row.counts.week,1,'COMMA')}"></td>
-      </tr>
-    </tbody>
-  </table>
-  <p>탈퇴한 사람과 지운 글은 빠집니다. 공유한 카드는 예약까지 공개일로 셉니다. 알림 켠 폰의 오늘과 7일은 그동안 앱을 연 폰입니다.</p>
+    <h2>들어온 것</h2>
+    <table class="counts">
+      <thead><tr><th></th><th>오늘</th><th>7일</th><th>전체</th></tr></thead>
+      <tbody>
+        <tr th:each="row : ${rows}">
+          <th><a th:if="${row.link}" th:href="${row.link}" th:text="${row.label}"></a><span th:unless="${row.link}" th:text="${row.label}"></span></th>
+          <td th:text="${#numbers.formatInteger(row.counts.today,1,'COMMA')}"></td>
+          <td th:text="${#numbers.formatInteger(row.counts.week,1,'COMMA')}"></td>
+          <td th:text="${#numbers.formatInteger(row.counts.total,1,'COMMA')}"></td>
+        </tr>
+      </tbody>
+    </table>
+    <p><small>탈퇴한 사람과 지운 글은 빠집니다. 공유한 카드는 예약까지 공개일로 셉니다. 알림 켠 폰의 오늘과 7일은 그동안 앱을 연 폰입니다.</small></p>
+    <h2>날짜별 가입</h2>
+    <table class="days">
+      <tbody>
+        <tr th:each="day : ${days}">
+          <th th:text="${#temporals.format(day.date,'M.d')}"></th>
+          <td><progress th:value="${day.count}" th:max="${most}"></progress></td>
+          <td th:text="${day.count}"></td>
+        </tr>
+      </tbody>
+    </table>
   </section>
   <section>
-  <h2>날짜별 가입</h2>
-  <table class="days">
-    <tbody>
-      <tr th:each="day : ${days}">
-        <th th:text="${#temporals.format(day.date,'M.d')}"></th>
-        <td><progress th:value="${day.count}" th:max="${most}"></progress></td>
-        <td th:text="${day.count}"></td>
-      </tr>
-    </tbody>
-  </table>
+    <h2>서버</h2>
+    <table class="counts">
+      <tbody>
+        <tr><th>메모리</th><td th:text="${labels.usage(server.memory)}"></td></tr>
+        <tr><th>디스크</th><td th:text="${labels.usage(server.disk)}"></td></tr>
+        <tr><th>마지막 백업</th><td th:text="${labels.ago(server.backup)}" th:title="${labels.time(server.backup)}"></td></tr>
+        <tr><th>켜진 지</th><td th:text="${labels.length(server.uptime)}"></td></tr>
+        <tr><th>24시간 요청</th><td th:text="${#numbers.formatInteger(server.day.requests,1,'COMMA')}"></td></tr>
+        <tr><th>24시간 서버 오류</th><td th:text="${#numbers.formatInteger(server.day.faults,1,'COMMA')}"></td></tr>
+      </tbody>
+    </table>
+    <p><small>요청과 오류는 서버를 다시 켜면 0부터 셉니다.</small></p>
+    <h2>공공데이터</h2>
+    <p th:if="${feeds.empty}">서버를 켠 뒤 아직 받은 것이 없습니다. 앱이 열릴 때 받아 옵니다.</p>
+    <table class="list" th:unless="${feeds.empty}">
+      <thead><tr><th>회사</th><th>자료</th><th>마지막으로 받음</th><th>마지막 실패</th></tr></thead>
+      <tbody>
+        <tr th:each="feed : ${feeds}" th:classappend="${feed.failing} ? 'failing'">
+          <td lang="ja" th:text="${feed.owner}"></td>
+          <td th:text="${labels.kind(feed.kind)}"></td>
+          <td th:text="${feed.succeededAt == null ? '' : labels.ago(feed.succeededAt)}"></td>
+          <td th:text="${feed.failedAt == null ? '' : labels.ago(feed.failedAt)}"></td>
+        </tr>
+      </tbody>
+    </table>
   </section>
   </div>
 </main>

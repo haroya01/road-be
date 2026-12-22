@@ -117,6 +117,7 @@ class AdminSecurity {
                 || path.equals("/admin/notices")
                 || path.matches(NOTICE_PATH)
                 || path.equals("/admin/stats")
+                || path.equals("/admin/timetables")
                 || path.equals("/admin/people")
                 || path.matches(PERSON_PATH));
     boolean submit =

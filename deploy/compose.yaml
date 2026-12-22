@@ -80,6 +80,7 @@ services:
       - ${STATE}/keys:/run/keys:ro
       - ${STATE}/approvals:/run/road-admin
       - ${STATE}/stations:/var/lib/road-stations
+      - ${STATE}/status:/var/lib/road-status:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -H \"Host: $$ROAD_API_HOST\" http://127.0.0.1:8080/actuator/health >/dev/null"]
       interval: 10s

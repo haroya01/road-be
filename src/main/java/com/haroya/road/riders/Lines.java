@@ -1,33 +1,49 @@
 package com.haroya.road.riders;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
 @Component
 class Lines {
-  private final Map<String, Set<String>> served;
+  private final Map<String, Set<String>> served = new HashMap<>();
+  private final Map<String, String> stations = new HashMap<>();
+  private final Map<String, Name> names = new HashMap<>();
+
+  private record Name(String owner, String line) {}
 
   Lines() throws IOException {
-    try (var reader =
-        new BufferedReader(
-            new InputStreamReader(
-                new ClassPathResource("flag-stations.tsv").getInputStream(),
-                StandardCharsets.UTF_8))) {
-      served =
-          reader
-              .lines()
-              .filter(line -> !line.startsWith("#"))
-              .map(line -> line.split("\t", -1))
-              .collect(
-                  Collectors.toUnmodifiableMap(row -> row[0], row -> Set.of(row[4].split(","))));
+    for (var row : rows("flag-stations.tsv")) {
+      served.put(row[0], Set.of(row[4].split(",")));
+      stations.put(row[0], row[1]);
     }
+    for (var row : rows("line-names.tsv")) names.put(row[0], new Name(row[1], row[2]));
+  }
+
+  private static List<String[]> rows(String file) throws IOException {
+    return new ClassPathResource(file)
+        .getContentAsString(StandardCharsets.UTF_8)
+        .lines()
+        .filter(line -> !line.startsWith("#"))
+        .map(line -> line.split("\t", -1))
+        .toList();
+  }
+
+  String station(String id) {
+    return stations.getOrDefault(id, id);
+  }
+
+  String name(String line) {
+    return names.containsKey(line) ? names.get(line).line : line;
+  }
+
+  String owner(String line) {
+    return names.containsKey(line) ? names.get(line).owner : "";
   }
 
   boolean joins(String line, String a, String b) {

@@ -25,6 +25,18 @@
       </tr>
     </tbody>
   </table>
+  <h2>최근 가입</h2>
+  <p th:if="${recent.empty}">없습니다.</p>
+  <table class="list" th:unless="${recent.empty}">
+    <thead><tr><th>닉네임</th><th>상태</th><th>가입</th></tr></thead>
+    <tbody>
+      <tr th:each="person : ${recent}">
+        <td><a th:href="|/admin/people/${person.id}|" th:text="${person.nickname}"></a></td>
+        <td th:text="${person.suspended} ? '정지' : '이용 중'"></td>
+        <td th:text="${labels.time(person.joinedAt)}"></td>
+      </tr>
+    </tbody>
+  </table>
   <h2>정지한 사람</h2>
   <p th:if="${suspended.empty}">없습니다.</p>
   <table class="list" th:unless="${suspended.empty}">

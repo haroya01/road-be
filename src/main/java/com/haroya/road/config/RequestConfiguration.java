@@ -2,6 +2,7 @@ package com.haroya.road.config;
 
 import com.haroya.road.common.logging.LogOutput;
 import com.haroya.road.common.web.RequestFilter;
+import com.haroya.road.common.web.RequestHealth;
 import com.haroya.road.common.web.RequestRoutes;
 import com.haroya.road.common.web.RequestSql;
 import jakarta.persistence.EntityManagerFactory;
@@ -22,6 +23,11 @@ import org.springframework.web.servlet.handler.MappedInterceptor;
 
 @Configuration(proxyBeanMethods = false)
 class RequestConfiguration {
+  @Bean
+  RequestHealth requestHealth(FilterRegistrationBean<RequestFilter> registration) {
+    return registration.getFilter().health();
+  }
+
   @Bean
   FilterRegistrationBean<RequestFilter> requestLogging(Clock clock) {
     var registration = new FilterRegistrationBean<>(new RequestFilter(System::nanoTime, clock));

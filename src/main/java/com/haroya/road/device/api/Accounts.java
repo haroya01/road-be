@@ -37,6 +37,8 @@ public interface Accounts {
 
   List<Account> suspended();
 
+  List<Account> recent();
+
   boolean suspend(UUID id, Reason reason);
 
   boolean lift(UUID id);

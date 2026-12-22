@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>시각표</title>
+  <link rel="stylesheet" href="/admin/assets/auth.css">
+</head>
+<body class="desk">
+<nav th:replace="~{admin/menu :: menu('timetables')}"></nav>
+<main>
+  <header>
+    <h1>시각표</h1>
+    <p th:text="|이용자 조각은 ${needed}일 치가 모이면 앱에 시각표로 나옵니다. 직접 탄 기록은 바로 나옵니다.|"></p>
+  </header>
+  <p th:if="${lines.empty}">아직 모인 기록이 없습니다.</p>
+  <div class="split wide" th:unless="${lines.empty}">
+  <section>
+    <table class="list">
+      <thead><tr><th>노선</th><th class="number">조각</th><th class="number">직접</th><th>최근</th></tr></thead>
+      <tbody>
+        <tr th:each="item : ${lines}" th:classappend="${line != null and line.id == item.id} ? 'chosen'">
+          <td lang="ja"><a th:href="@{/admin/timetables(line=${item.id})}" th:text="${item.name}"></a><small th:text="${item.owner}"></small></td>
+          <td class="number" th:text="${item.pieces}"></td>
+          <td class="number"><span th:text="${item.rides}"></span><small th:if="${item.undecided > 0}" th:text="|구분 모름 ${item.undecided}|"></small></td>
+          <td th:text="${#temporals.format(item.last,'M.d')}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+  <section>
+    <p th:if="${line == null}">노선을 고르면 기록이 있는 역이 나옵니다.</p>
+    <th:block th:if="${line != null}">
+    <h2 lang="ja" th:text="${line.name}"></h2>
+    <p th:if="${stops.empty}">시각이 있는 역이 없습니다.</p>
+    <nav class="stops" aria-label="역" th:unless="${stops.empty}">
+      <a lang="ja" th:each="item : ${stops}" th:href="@{/admin/timetables(line=${line.id},station=${item.id})}"
+         th:classappend="${stop != null and stop.id == item.id} ? 'active'"
+         th:text="${item.name}" th:title="|조각 ${item.pieces} · 직접 ${item.surveyed}|"></a>
+    </nav>
+    <article th:if="${stop != null}" th:each="direction : ${directions}">
+      <h3><span lang="ja" th:text="|${stop.name} → ${direction.toward}|"></span> <span th:text="${labels.day(direction.day)}"></span></h3>
+      <p class="bands"><span th:each="band : ${direction.bands}" th:text="${labels.band(band,direction.days,needed)}"></span></p>
+      <table class="board" th:unless="${direction.surveyed.empty}">
+        <caption>직접 탄 기록</caption>
+        <tr th:each="row : ${labels.hours(direction.surveyed)}">
+          <th th:text="${row.hour}"></th>
+          <td><span th:each="d : ${row.departures}" th:title="|${d.days}일|"><b th:text="${#numbers.formatInteger(d.minute % 60,2)}"></b><small lang="ja" th:text="${d.grade}"></small></span></td>
+        </tr>
+      </table>
+      <table class="board" th:unless="${direction.collected.empty}">
+        <caption>이용자가 모은 시각</caption>
+        <tr th:each="row : ${labels.hours(direction.collected)}">
+          <th th:text="${row.hour}"></th>
+          <td><span th:each="d : ${row.departures}" th:title="|${d.days}일|"><b th:text="${#numbers.formatInteger(d.minute % 60,2)}"></b><small lang="ja" th:text="${d.grade}"></small></span></td>
+        </tr>
+      </table>
+    </article>
+    </th:block>
+  </section>
+  </div>
+</main>
+</body>
+</html>
