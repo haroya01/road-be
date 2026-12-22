@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.moderation.fixture.ReportFixture;
+import com.haroya.road.note.api.CardReview;
+import com.haroya.road.note.fixture.CardFixture;
 import com.haroya.road.storage.api.PhotoObjects;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.TestS3;
@@ -30,8 +32,10 @@ class AdminCasesTest extends AdminWebTest {
   static final String ROOT = "/admin/cases";
   @Autowired ReportIntake reports;
   @Autowired TransactionTemplate tx;
+  @Autowired CardReview cards;
   @Autowired TestS3 s3;
   @Autowired PhotoObjects objects;
+  CardFixture cardFixture;
   final UUID owner = UUID.randomUUID();
   final String mark = owner.toString().replace("-", "").substring(0, 16);
   final List<UUID> viewers = new ArrayList<>();
@@ -50,6 +54,7 @@ class AdminCasesTest extends AdminWebTest {
 
   @BeforeEach
   void setup() throws Exception {
+    cardFixture = new CardFixture(jdbc, owner);
     clock.set(start);
     var inside = new Browser(true);
     inside.approve(
@@ -83,6 +88,7 @@ class AdminCasesTest extends AdminWebTest {
 
   @AfterEach
   void cleanup() {
+    cardFixture.cleanup();
     for (UUID id : viewers) {
       ReportFixture.cleanup(jdbc, id);
       jdbc.update("delete from flag_receipts where viewer=uuid_to_bin(?)", id.toString());
@@ -194,12 +200,108 @@ class AdminCasesTest extends AdminWebTest {
         .doesNotContain(ids.getFirst(), "다음 20건");
     String note = report(Kind.NOTE, "1", 0);
     assertThat(get(ROOT + "?kind=NOTE")).contains(note).doesNotContain(ids.getFirst());
-    for (String path : List.of(note, ids.getFirst())) {
-      assertThat(get(path)).contains("조회 전용").doesNotContain("/decision");
-      send(path, "operation=" + UUID.randomUUID() + "&version=1&action=HIDE&reason=SPAM", 409);
-    }
+    assertThat(get(note)).contains("조회 전용").doesNotContain("/decision");
+    send(note, "operation=" + UUID.randomUUID() + "&version=1&action=HIDE&reason=SPAM", 409);
     assertThat(s3.reads()).isEqualTo(reads);
     browser.exchange(ROOT + "?cursor=bad", null, 400);
+  }
+
+  boolean cardHidden(long id) {
+    return tx.execute(s -> cards.inspect(id).orElseThrow().moderationHidden());
+  }
+
+  @Test
+  void cardEvidenceHideAndRestore() throws Exception {
+    long id = cardFixture.publish(start, "<message>");
+    String path = report(Kind.CARD, Long.toString(id), 0);
+    int reads = s3.reads();
+    assertThat(get(path))
+        .contains("카드 · 공개", "숨김 확정", "기각 확정")
+        .doesNotContain("label&gt;", "message&gt;", "/photo");
+    browser.measure("cases-card-detail");
+    assertThat(get(path + "?open=true"))
+        .contains("&lt;label&gt;", "&lt;message&gt;")
+        .doesNotContain("<message>", "사진 보기", "/photo", "<img", "back-0.jpg", mark);
+    browser.exchange(path + "/photo", "caseNumber=" + number(path) + "&version=1", 404);
+    assertThat(s3.reads()).isEqualTo(reads);
+    assertThat(count(path, "VIEW_PHOTO")).isZero();
+
+    String hide = form(path, "HIDE", "SPAM");
+    browser.measure("cases-card-visibility");
+    send(path, hide, 303);
+    browser.measure("cases-card-replay");
+    send(path, hide, 303);
+    send(path, hide.replace("SPAM", "ABUSE"), 409);
+    assertThat(count(path, "HIDE")).isOne();
+    assertThat(cardHidden(id)).isTrue();
+    assertThat(get(path + "?open=true"))
+        .contains("카드 · 숨김", "수동 숨김", "&lt;message&gt;", "패스키 확인 후 복원")
+        .doesNotContain("기각 확정", "/photo");
+
+    String restore = form(path, "RESTORE", "SAFE");
+    send(path, restore, 403);
+    reauth(path, "INSUFFICIENT");
+    send(path, restore, 403);
+    assertThat(cardHidden(id)).isTrue();
+    assertThat(count(path, "RESTORE")).isZero();
+    reauth(path, "SAFE");
+    browser.measure("cases-card-visibility");
+    send(path, restore, 303);
+    send(path, restore, 303);
+    assertThat(count(path, "RESTORE")).isOne();
+    assertThat(cardHidden(id)).isFalse();
+    assertThat(get(path)).contains("카드 · 공개", "복원 ·").doesNotContain("/decision");
+  }
+
+  @Test
+  void dismissCardWithoutMessage() throws Exception {
+    long id = cardFixture.publish(start, null);
+    String path = report(Kind.CARD, Long.toString(id), 0);
+    assertThat(get(path + "?open=true")).contains("&lt;label&gt;</p>");
+    String dismiss = form(path, "DISMISS", "SAFE");
+    browser.measure("cases-card-dismiss");
+    send(path, dismiss, 303);
+    send(path, dismiss, 303);
+    assertThat(count(path, "DISMISS")).isOne();
+    assertThat(cardHidden(id)).isFalse();
+    assertThat(get(path)).contains("기각 ·", "카드 · 공개").doesNotContain("/decision");
+  }
+
+  @Test
+  void cardVersionConflictAndConcurrentDecisions() throws Exception {
+    long id = cardFixture.publish(start, null);
+    concurrentDismiss(Kind.CARD, Long.toString(id));
+    assertThat(cardHidden(id)).isFalse();
+  }
+
+  @Test
+  void withdrawnCardCanOnlyBeClosed() throws Exception {
+    long id = cardFixture.publish(start, "<message>");
+    String path = report(Kind.CARD, Long.toString(id), 0);
+    String hide = form(path, "HIDE", "SPAM");
+    cardFixture.cleanup();
+    send(path, hide, 409);
+    assertThat(get(path + "?open=true"))
+        .contains("대상 없음", "종결 확정")
+        .doesNotContain("message&gt;", "숨김 확정", "기각 확정");
+    send(path, form(path, "CLOSE", "GONE"), 303);
+  }
+
+  @Test
+  void cardAndAuditFailuresRollBackAllWrites() throws Exception {
+    long id = cardFixture.publish(start, null);
+    String path = report(Kind.CARD, Long.toString(id), 0);
+    String hide = form(path, "HIDE", "SPAM");
+    try (var ignored = cardFixture.rejectHide()) {
+      send(path, hide, 500);
+    }
+    assertRolledBack(path);
+    assertThat(cardHidden(id)).isFalse();
+    failAudit(path, hide);
+    assertRolledBack(path);
+    assertThat(cardHidden(id)).isFalse();
+    send(path, hide, 303);
+    assertThat(cardHidden(id)).isTrue();
   }
 
   @Test
@@ -314,9 +416,14 @@ class AdminCasesTest extends AdminWebTest {
 
   @Test
   void twoTabsAndNewReport() throws Exception {
-    String path = report(Kind.PROFILE, mark, 0);
+    concurrentDismiss(Kind.PROFILE, mark);
+    assertThat(hidden()).isFalse();
+  }
+
+  void concurrentDismiss(Kind kind, String target) throws Exception {
+    String path = report(kind, target, 0);
     var old = form(path, "DISMISS", "SAFE");
-    report(Kind.PROFILE, mark, 1);
+    report(kind, target, 1);
     send(path, old, 409);
     Browser second = login();
     var tabs = List.of(browser, second);
@@ -342,7 +449,6 @@ class AdminCasesTest extends AdminWebTest {
           .containsExactlyInAnyOrder(303, 409);
     }
     assertThat(count(path, "DISMISS")).isOne();
-    assertThat(hidden()).isFalse();
     assertThat(get(ROOT)).doesNotContain(path);
   }
 
@@ -350,6 +456,13 @@ class AdminCasesTest extends AdminWebTest {
   void auditFailureRollsBackAllWrites() throws Exception {
     String path = report(Kind.PROFILE, mark, 0);
     var hide = form(path, "HIDE", "SPAM");
+    failAudit(path, hide);
+    assertRolledBack(path);
+    assertThat(hidden()).isFalse();
+    send(path, hide, 303);
+  }
+
+  void failAudit(String path, String hide) throws Exception {
     jdbc.execute(
         "alter table admin_audit add constraint fail_case check (action != 'HIDE' or target_ref != '"
             + number(path)
@@ -359,16 +472,19 @@ class AdminCasesTest extends AdminWebTest {
     } finally {
       jdbc.execute("alter table admin_audit drop check fail_case");
     }
+  }
+
+  void assertRolledBack(String path) throws Exception {
     assertThat(count(path, "HIDE")).isZero();
-    assertThat(hidden()).isFalse();
-    assertThat(field(get(path), "version")).isEqualTo("1");
+    var detail = get(path);
+    assertThat(detail).contains("미처리 1건", "숨김 확정");
+    assertThat(field(detail, "version")).isEqualTo("1");
     assertThat(
             jdbc.queryForObject(
                 "select count(*) from moderation_decisions where case_number=uuid_to_bin(?)",
                 Integer.class,
                 number(path)))
         .isZero();
-    send(path, hide, 303);
   }
 
   @Test
