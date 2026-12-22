@@ -75,4 +75,10 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -B -m unittest discover -s deploy
+      - name: Install browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright-core@1.59.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright-core" install --with-deps chromium
       - run: bash .github/smoke.sh
+        env:
+          BROWSER_DIR: ${{ runner.temp }}/browser
