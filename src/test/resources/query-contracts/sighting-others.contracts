@@ -1,0 +1,7 @@
+@junit | sighting-others-anonymous | 0 | 0 | 0 | 0 | 0
+@junit | sighting-others-unknown | 1 | 0 | 0 | 0 | 1
+@junit | sighting-others-missing | 2 | 0 | 0 | 0 | 2
+@junit | sighting-others-private | 3 | 0 | 0 | 0 | 3
+@junit | sighting-others-blocked | 4 | 0 | 0 | 0 | 4
+@junit | sighting-others-public | 5 | 0 | 0 | 0 | 5
+@junit | sighting-others-owner | 3 | 0 | 0 | 0 | 3

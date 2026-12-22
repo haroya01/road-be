@@ -80,6 +80,17 @@ class SightingRepository implements SightingCounts {
         .toList();
   }
 
+  List<Sighting.PublicItem> publicItems(UUID device) {
+    return em.createQuery(
+            """
+      select s.id,s.typeId from Sighting s where s.deviceId=:device
+      order by s.submittedAt desc,s.id desc
+      """,
+            Sighting.PublicItem.class)
+        .setParameter("device", device)
+        .getResultList();
+  }
+
   @Override
   @Transactional(readOnly = true)
   public long approvedBy(UUID device) {

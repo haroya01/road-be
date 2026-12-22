@@ -28,13 +28,13 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 class SightingController {
   private final SightingRepository sightings;
-  private final SightingPhotoQuery photos;
+  private final SightingQuery query;
   private final Clock clock;
   private final Set<String> types;
 
-  SightingController(SightingRepository sightings, SightingPhotoQuery photos, Clock clock)
+  SightingController(SightingRepository sightings, SightingQuery query, Clock clock)
       throws IOException {
-    this.photos = photos;
+    this.query = query;
     this.sightings = sightings;
     this.clock = clock;
     types =
@@ -50,6 +50,11 @@ class SightingController {
     return sightings.mine(device.id());
   }
 
+  @GetMapping("/api/people/{mark}/sightings")
+  List<Sighting.PublicItem> list(CurrentDevice device, @PathVariable String mark) {
+    return query.list(device, mark);
+  }
+
   @GetMapping("/api/sightings/{id}/photo")
   ResponseEntity<byte[]> photo(
       CurrentDevice device, @PathVariable long id, @RequestParam String size) {
@@ -62,7 +67,7 @@ class SightingController {
     return ResponseEntity.ok()
         .contentType(MediaType.IMAGE_JPEG)
         .cacheControl(CacheControl.noStore())
-        .body(photos.read(device.id(), id, requested));
+        .body(query.photo(device.id(), id, requested));
   }
 
   @PostMapping(value = "/api/sightings", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
