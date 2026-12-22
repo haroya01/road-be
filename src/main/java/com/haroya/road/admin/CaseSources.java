@@ -1,0 +1,118 @@
+package com.haroya.road.admin;
+
+import com.haroya.road.community.api.PostReview;
+import com.haroya.road.device.api.ProfileReview;
+import com.haroya.road.flag.api.FlagReview;
+import com.haroya.road.moderation.api.CaseQuery.Summary;
+import com.haroya.road.moderation.api.ReportIntake.Kind;
+import java.time.Clock;
+import java.util.Optional;
+import org.springframework.stereotype.Component;
+
+@Component
+class CaseSources {
+  enum Availability {
+    AVAILABLE,
+    GONE,
+    UNSUPPORTED
+  }
+
+  record Source(
+      String scope, String content, boolean photo, boolean hidden, Availability availability) {
+    boolean gone() {
+      return availability == Availability.GONE;
+    }
+
+    boolean supported() {
+      return availability != Availability.UNSUPPORTED;
+    }
+
+    AdminSession.Review review(Summary item) {
+      return new AdminSession.Review(
+          item.number(), item.version(), item.kind() == Kind.PROFILE ? content : null);
+    }
+  }
+
+  private final ProfileReview profiles;
+  private final PostReview posts;
+  private final FlagReview flags;
+  private final Clock clock;
+
+  CaseSources(ProfileReview profiles, PostReview posts, FlagReview flags, Clock clock) {
+    this.profiles = profiles;
+    this.posts = posts;
+    this.flags = flags;
+    this.clock = clock;
+  }
+
+  Source read(Kind kind, String target, boolean lock) {
+    Optional<Source> source =
+        switch (kind) {
+          case PROFILE ->
+              (lock ? profiles.lock(target) : profiles.inspect(target))
+                  .map(
+                      p ->
+                          new Source(
+                              "공개 프로필과 작성자 이름",
+                              p.nickname(),
+                              false,
+                              p.moderationHidden(),
+                              Availability.AVAILABLE));
+          case COMMUNITY ->
+              (lock ? posts.lock(id(target)) : posts.inspect(id(target)))
+                  .map(
+                      p -> {
+                        if (!clock.instant().isBefore(p.expiresAt()))
+                          return new Source("공개 종료", null, false, p.hidden(), Availability.GONE);
+                        return new Source(
+                            p.reply() ? "노선 답글 · 부모 글의 공개 조건 적용" : "노선 글과 답글",
+                            p.body(),
+                            false,
+                            p.hidden(),
+                            Availability.AVAILABLE);
+                      });
+          case FLAG ->
+              lock
+                  ? flags.lock(id(target)).map(h -> flag(null, false, h))
+                  : flags
+                      .inspect(id(target))
+                      .map(
+                          f ->
+                              flag(
+                                  f.body() == null ? f.title() : f.title() + "\n" + f.body(),
+                                  f.hasPhoto(),
+                                  f.hidden()));
+          case NOTE, CARD ->
+              Optional.of(
+                  new Source("조회 전용 · 조치 미지원", null, false, false, Availability.UNSUPPORTED));
+        };
+    return source.orElseGet(() -> new Source("대상 없음", null, false, false, Availability.GONE));
+  }
+
+  private Source flag(String content, boolean photo, boolean hidden) {
+    return new Source("사람 깃발과 사진 · 개인 숨김 유지", content, photo, hidden, Availability.AVAILABLE);
+  }
+
+  void setHidden(Kind kind, String target, boolean hidden) {
+    switch (kind) {
+      case PROFILE -> profiles.setHidden(target, hidden);
+      case COMMUNITY -> posts.setHidden(id(target), hidden);
+      case FLAG -> flags.setHidden(id(target), hidden);
+      case NOTE, CARD -> throw new AdminCases.Conflict();
+    }
+  }
+
+  byte[] photo(String target) {
+    return flags.photo(id(target)).orElseThrow(AdminCases.Missing::new);
+  }
+
+  private long id(String target) {
+    try {
+      long id = Long.parseLong(target);
+      if (id > 0 && Long.toString(id).equals(target)) return id;
+    } catch (NumberFormatException e) {
+      throw new AdminCases.Missing();
+    }
+    throw new AdminCases.Missing();
+  }
+}

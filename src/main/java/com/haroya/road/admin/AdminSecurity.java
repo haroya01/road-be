@@ -25,6 +25,8 @@ import org.springframework.security.web.csrf.*;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnBooleanProperty("road.admin.enabled")
 class AdminSecurity {
+  private static final String CASE_PATH =
+      "/admin/cases/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   private static final Set<String> PUBLIC =
       Set.of(
           "/admin/auth/options",
@@ -103,15 +105,22 @@ class AdminSecurity {
                     ? Set.of("/enroll/passkey.js", "/enroll/auth.css")
                     : Set.of("/admin/assets/passkey.js", "/admin/assets/auth.css"))
                 .contains(path);
+    boolean view = !internal && get && (path.equals("/admin/cases") || path.matches(CASE_PATH));
+    boolean submit =
+        !internal
+            && request.getMethod().equals("POST")
+            && path.matches(CASE_PATH + "/(decision|photo)");
     boolean post =
-        request.getMethod().equals("POST") && (internal ? INTERNAL : PUBLIC).contains(path);
+        submit
+            || (request.getMethod().equals("POST")
+                && (internal ? INTERNAL : PUBLIC).contains(path));
     if (request.getDispatcherType() != DispatcherType.REQUEST
         || !host.equalsIgnoreCase(request.getServerName())
         || request.getHeader("Forwarded") != null
         || request.getHeader("X-Forwarded-Host") != null
         || request.getHeader("X-Forwarded-Port") != null
-        || request.getQueryString() != null
-        || !(page || asset || post)) {
+        || (!view && request.getQueryString() != null)
+        || !(page || asset || post || view)) {
       response.setStatus(404);
       return;
     }
@@ -119,7 +128,7 @@ class AdminSecurity {
       chain.doFilter(request, response);
       return;
     }
-    if (!sessions.allow(path, request.getRemoteAddr())) {
+    if (!view && !submit && !sessions.allow(path, request.getRemoteAddr())) {
       limited(request, response);
       return;
     }
@@ -128,7 +137,7 @@ class AdminSecurity {
                 .equals(List.of("https://" + host + (internal ? ":8443" : "")))
             || request.getContentLengthLong() < 0
             || request.getContentLengthLong() > 65536
-            || !((path.equals("/enroll/approve") || path.equals("/admin/logout"))
+            || !((submit || path.equals("/enroll/approve") || path.equals("/admin/logout"))
                     ? "application/x-www-form-urlencoded"
                     : "application/json")
                 .equals(request.getContentType()))) {
@@ -163,9 +172,12 @@ class AdminSecurity {
       try {
         if (session.generation > 0) {
           if (!internal) sessions.restore(request);
-          if (page) auth.validate(session);
-        } else if (post
-            && !(internal ? path.equals("/enroll/approve") : path.startsWith("/admin/auth/"))) {
+          if (page || view) auth.validate(session);
+        } else if (view
+            || (post
+                && !(internal
+                    ? path.equals("/enroll/approve")
+                    : path.startsWith("/admin/auth/")))) {
           deny(request, response, "SESSION");
           return;
         }
@@ -188,7 +200,8 @@ class AdminSecurity {
   }
 
   private void deny(HttpServletRequest request, HttpServletResponse response, String reason) {
-    audit.persist(request.getRequestURI(), "REJECT", reason, "ATTEMPT", "DENIED");
+    if (!request.getRequestURI().startsWith("/admin/cases"))
+      audit.persist(request.getRequestURI(), "REJECT", reason, "ATTEMPT", "DENIED");
     response.setStatus(403);
   }
 

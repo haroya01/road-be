@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf" th:content="${_csrf.token}">
+  <title>신고 상세</title>
+  <link rel="stylesheet" href="/admin/assets/auth.css">
+  <script defer src="/admin/assets/passkey.js"></script>
+</head>
+<body class="cases">
+<main th:with="path=|/admin/cases/${item.number}|">
+  <header>
+    <a href="/admin/cases">‹ 미처리 신고함</a>
+    <a th:href="${path}">최신 상태</a>
+  </header>
+  <a class="more" th:if="${item.pending == 0}" href="/admin/cases?next=true">다음 미처리 사건 열기</a>
+  <h1 th:text="|${kinds[item.kind]} · ${labels.status(item)}|"></h1>
+  <p th:text="|미처리 ${item.pending}건 · 누적 ${item.total}건|"></p>
+  <small th:if="${item.firstAt != null}" th:text="|최초 ${labels.time(item.firstAt)}|"></small>
+  <small th:if="${item.lastAt != null}" th:text="|최근 ${labels.time(item.lastAt)}|"></small>
+  <small th:if="${item.hiddenAt != null}" th:text="|숨김 ${labels.time(item.hiddenAt)}|"></small>
+  <h2 th:text="|${round}회차 신고 사유|"></h2>
+  <span class="reason" th:each="r : ${item.reasons}" th:text="|${labels.reason(r.code)} ${r.count}건|"></span>
+  <p th:if="${item.reasons.empty}">이 회차에 접수된 신고가 없습니다.</p>
+  <p th:if="${history.decision != null}" th:text="|${history.decision.previousHiddenBy.name() == 'AUTO' ? '자동 숨김 후 ' : ''}${actions[history.decision.decision]} · ${labels.time(history.decision.decidedAt)}|"></p>
+  <div class="links">
+    <a th:if="${round > 1}" th:href="|${path}?round=${round - 1}|">이전 회차</a>
+    <a th:if="${round < latest}" th:href="|${path}?round=${round + 1}|">다음 회차</a>
+  </div>
+  <a class="more" th:unless="${open}" th:href="@{${path}(round=${round},after=${after},open=true)}">본문·신고 메모 펼치기</a>
+  <section th:if="${open}">
+    <a class="more" th:href="@{${path}(round=${round})}">접기</a>
+    <h2>현재 원문</h2>
+    <p class="text" dir="auto" th:text="${source.content ?: '원문을 볼 수 없습니다.'}"></p>
+    <h2>신고 이력</h2>
+    <article th:each="entry : ${history.reports}">
+      <small th:text="|${labels.time(entry.createdAt)} · ${labels.reason(entry.reason)}|"></small>
+      <p class="text" dir="auto" th:text="${entry.note}"></p>
+    </article>
+    <a class="more" th:if="${history.next != null}" th:href="@{${path}(round=${round},open=true,after=${history.next})}">다음 신고</a>
+  </section>
+  <form th:if="${source.photo}" method="post" target="_blank" rel="noopener" th:attr="action=|${path}/photo|">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <input type="hidden" name="caseNumber" th:value="${item.number}">
+    <input type="hidden" name="version" th:value="${item.version}">
+    <button class="plain">근거 사진 보기 · 열람 기록</button>
+  </form>
+  <h2 th:text="${source.scope}"></h2>
+  <a class="more" th:if="${round != latest}" th:href="${path}">현재 회차에서 결정하기</a>
+  <form class="decision" th:if="${round == latest}" th:each="choice : ${choices}" th:with="action=${choice.name()}" method="post" th:attr="action=|${path}/decision|">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <input type="hidden" name="operation" th:value="${operation}">
+    <input type="hidden" name="version" th:value="${item.version}">
+    <input type="hidden" name="action" th:value="${choice}">
+    <p th:if="${action == 'RESTORE'}">전역 숨김을 해제합니다. 다른 공개 조건은 유지됩니다.</p>
+    <label><span th:text="|${actions.get(choice)} 사유|"></span>
+      <select name="reason" required>
+        <option value="">사유 선택</option>
+        <th:block th:if="${action == 'HIDE'}">
+          <option value="SPAM">스팸</option>
+          <option value="ABUSE">괴롭힘</option>
+          <option value="PERSONAL">개인정보 노출</option>
+        </th:block>
+        <option th:if="${action == 'CLOSE'}" value="GONE">대상 없음 또는 공개 종료</option>
+        <th:block th:if="${action == 'RESTORE' or action == 'DISMISS'}">
+          <option value="SAFE">오신고</option>
+          <option value="INSUFFICIENT">근거 부족</option>
+        </th:block>
+      </select>
+    </label>
+    <button th:unless="${action == 'RESTORE'}" th:value="${choice}" th:text="|${actions.get(choice)} 확정|"></button>
+    <button th:if="${action == 'RESTORE'}" type="button" data-passkey="/admin/reauth">패스키 확인 후 복원</button>
+  </form>
+  <p role="status"></p>
+</main>
+</body>
+</html>

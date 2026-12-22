@@ -1,0 +1,458 @@
+package com.haroya.road.admin;
+
+import static com.haroya.road.admin.VirtualPasskey.*;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.haroya.road.moderation.api.ReportIntake;
+import com.haroya.road.moderation.api.ReportIntake.Kind;
+import com.haroya.road.moderation.fixture.ReportFixture;
+import com.haroya.road.storage.api.PhotoObjects;
+import com.haroya.road.support.IntegrationTest;
+import com.haroya.road.support.TestS3;
+import java.util.*;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@IntegrationTest
+@TestPropertySource(
+    properties = {
+      "road.admin.enabled=true",
+      "road.admin.host=admin.test",
+      "road.admin.internal-port=0",
+      "road.admin.approval-dir=build/approval-test"
+    })
+class AdminCasesTest extends AdminWebTest {
+  static final String ROOT = "/admin/cases";
+  @Autowired ReportIntake reports;
+  @Autowired TransactionTemplate tx;
+  @Autowired TestS3 s3;
+  @Autowired PhotoObjects objects;
+  final UUID owner = UUID.randomUUID();
+  final String mark = owner.toString().replace("-", "").substring(0, 16);
+  final List<UUID> viewers = new ArrayList<>();
+  Browser browser;
+  VirtualPasskey key;
+  String object;
+
+  void device(UUID id, String name) {
+    jdbc.update(
+        "insert into devices(id,token_hash,nickname,nickname_key,mark,created_at) values(uuid_to_bin(?),random_bytes(32),?,?,?,utc_timestamp())",
+        id.toString(),
+        name,
+        id.toString(),
+        id.toString().replace("-", "").substring(0, 16));
+  }
+
+  @BeforeEach
+  void setup() throws Exception {
+    clock.set(start);
+    var inside = new Browser(true);
+    inside.approve(
+        issue(
+            "NEW"
+                    .equals(
+                        jdbc.queryForObject(
+                            "select state from admin_operator where id=1", String.class))
+                ? "INITIAL"
+                : "RECOVER"),
+        200);
+    inside.page();
+    key = new VirtualPasskey();
+    for (String path : List.of("/enroll/register", "/enroll/confirm"))
+      inside.exchange(path + "/verify", key.answer(inside.options(path), INTERNAL, true), 204);
+    browser = login();
+    device(owner, "<nick>");
+    for (int i = 0; i < 4; i++) {
+      UUID id = UUID.randomUUID();
+      viewers.add(id);
+      device(id, "viewer");
+    }
+  }
+
+  Browser login() throws Exception {
+    var b = new Browser(false);
+    b.exchange("/admin/auth/verify", key.answer(b.options("/admin/auth"), PUBLIC, true), 204);
+    b.page();
+    return b;
+  }
+
+  @AfterEach
+  void cleanup() {
+    for (UUID id : viewers) {
+      ReportFixture.cleanup(jdbc, id);
+      jdbc.update("delete from flag_receipts where viewer=uuid_to_bin(?)", id.toString());
+      jdbc.update("delete from devices where id=uuid_to_bin(?)", id.toString());
+    }
+    jdbc.update(
+        "delete from flag_photos where flag in (select id from people_flags where author=uuid_to_bin(?))",
+        owner.toString());
+    jdbc.update("delete from people_flags where author=uuid_to_bin(?)", owner.toString());
+    jdbc.update("delete from community_posts where device_id=uuid_to_bin(?)", owner.toString());
+    jdbc.update("delete from devices where id=uuid_to_bin(?)", owner.toString());
+    if (object != null) objects.delete(object);
+  }
+
+  String report(Kind kind, String target, int index) {
+    tx.executeWithoutResult(
+        s ->
+            reports.accept(
+                viewers.get(index),
+                kind,
+                target,
+                kind == Kind.FLAG ? null : index == 0 ? "spam" : "abuse",
+                "<script>private-note</script>" + "x".repeat(460)));
+    return ROOT
+        + "/"
+        + jdbc.queryForObject(
+            "select bin_to_uuid(case_number) from moderation_cases where kind=? and target=?",
+            String.class,
+            kind.name().toLowerCase(Locale.ROOT),
+            target);
+  }
+
+  String get(String path) throws Exception {
+    return browser.exchange(path, null, 200);
+  }
+
+  String field(String html, String name) {
+    var m = Pattern.compile("name=\"" + name + "\" value=\"([^\"]+)\"").matcher(html);
+    assertThat(m.find()).as(name).isTrue();
+    return m.group(1);
+  }
+
+  String form(String path, String action, String reason) throws Exception {
+    var html = get(path);
+    return "operation="
+        + field(html, "operation")
+        + "&version="
+        + field(html, "version")
+        + "&action="
+        + action
+        + "&reason="
+        + reason;
+  }
+
+  String number(String path) {
+    return path.substring(ROOT.length() + 1);
+  }
+
+  void send(String path, String form, int status) throws Exception {
+    browser.exchange(path + "/decision", form, status);
+    if (status == 303)
+      assertThat(browser.response.getHeaders().getFirst("Location")).isEqualTo(path);
+  }
+
+  void reauth(String path, String reason) throws Exception {
+    var target =
+        new AdminSession.Target(
+            UUID.fromString(number(path)),
+            Long.valueOf(field(get(path), "version")),
+            "RESTORE",
+            reason);
+    var options =
+        JSON.readTree(
+            browser.exchange("/admin/reauth/options", JSON.writeValueAsString(target), 200));
+    browser.exchange("/admin/reauth/verify", key.answer(options, PUBLIC, true), 204);
+  }
+
+  int count(String path, String action) {
+    return jdbc.queryForObject(
+        "select count(*) from admin_audit where target_ref=? and action=?",
+        Integer.class,
+        number(path),
+        action);
+  }
+
+  @Test
+  void inbox() throws Exception {
+    int reads = s3.reads();
+    assertThat(get(ROOT)).contains("신고가 없습니다", ">노선 글</option>", ">사람 깃발</option>");
+    var ids = new ArrayList<String>();
+    for (int i = 0; i < 21; i++) {
+      ids.add(report(Kind.CARD, String.valueOf(i + 1), 0));
+      if (i == 0 || i == 19) {
+        browser.measure(i == 0 ? "cases-one" : "cases-full");
+        assertThat(get(ROOT))
+            .containsOnlyOnce(ids.getFirst())
+            .doesNotContain("다음 20건", "private-note", "<img");
+      }
+    }
+    Collections.sort(ids);
+    String html = get(ROOT);
+    assertThat(html)
+        .containsSubsequence(ids.subList(0, 20).toArray(String[]::new))
+        .doesNotContain(ids.getLast());
+    var next = Pattern.compile("href=\"([^\"]+)\"[^>]*>다음 20건").matcher(html);
+    assertThat(next.find()).isTrue();
+    assertThat(get(next.group(1).replace("&amp;", "&")))
+        .contains(ids.getLast())
+        .doesNotContain(ids.getFirst(), "다음 20건");
+    String note = report(Kind.NOTE, "1", 0);
+    assertThat(get(ROOT + "?kind=NOTE")).contains(note).doesNotContain(ids.getFirst());
+    for (String path : List.of(note, ids.getFirst())) {
+      assertThat(get(path)).contains("조회 전용").doesNotContain("/decision");
+      send(path, "operation=" + UUID.randomUUID() + "&version=1&action=HIDE&reason=SPAM", 409);
+    }
+    assertThat(s3.reads()).isEqualTo(reads);
+    browser.exchange(ROOT + "?cursor=bad", null, 400);
+  }
+
+  @Test
+  void profileReviewAndRestore() throws Exception {
+    String path = report(Kind.PROFILE, mark, 0);
+    new Browser(false).exchange(path, null, 403);
+    new Browser(true).exchange(path, null, 404);
+    browser.measure("cases-detail");
+    String html = get(path);
+    assertThat(html)
+        .contains("스팸", "본문", "숨김 확정", "기각 확정")
+        .doesNotContain("private-note", mark, "nick", viewers.getFirst().toString());
+    assertThat(get(path + "?open=true"))
+        .contains("&lt;nick&gt;", "&lt;script&gt;private-note")
+        .doesNotContain("<script>private-note", mark);
+    String hide = form(path, "HIDE", "SPAM");
+    send(path, hide.replace("SPAM", ""), 400);
+    send(path, hide.replace("SPAM", "SAFE"), 400);
+    browser.measure("cases-hide");
+    send(path, hide, 303);
+    send(path, hide, 303);
+    send(path, hide.replace("SPAM", "ABUSE"), 409);
+    send(path, hide.replace("version=1", "version=2"), 409);
+    assertThat(count(path, "HIDE")).isOne();
+    assertThat(
+            jdbc.queryForMap(
+                "select reason,previous_result,outcome from admin_audit where target_ref=? and action='HIDE'",
+                number(path)))
+        .containsEntry("reason", "SPAM")
+        .containsEntry("previous_result", "PENDING/NONE/1")
+        .containsEntry("outcome", "CLOSED/MANUAL/2");
+    assertThat(hidden()).isTrue();
+    assertThat(get(ROOT + "?queue=HIDDEN")).contains(path);
+    assertThat(get(path)).contains("수동 숨김", "복원", "스팸");
+    String restore = form(path, "RESTORE", "SAFE");
+    send(path, restore, 403);
+    reauth(path, "INSUFFICIENT");
+    send(path, restore, 403);
+    reauth(path, "SAFE");
+    send(path, restore, 303);
+    send(path, restore, 303);
+    assertThat(count(path, "RESTORE")).isOne();
+    assertThat(hidden()).isFalse();
+    assertThat(get(ROOT + "?queue=CLOSED")).contains(path);
+    assertThat(get(path)).contains("복원 ·", "이전 회차", "다음 미처리");
+    browser.exchange(ROOT + "?next=true", null, 200);
+    report(Kind.PROFILE, mark, 1);
+    browser.exchange(ROOT + "?next=true", null, 303);
+    assertThat(browser.response.getHeaders().getFirst("Location")).isEqualTo(path);
+    assertThat(get(path + "?round=1&open=true")).contains("private-note", "숨김");
+  }
+
+  boolean hidden() {
+    return jdbc.queryForObject(
+        "select moderation_hidden from devices where mark=?", Boolean.class, mark);
+  }
+
+  @Test
+  void twoTabsAndNewReport() throws Exception {
+    String path = report(Kind.PROFILE, mark, 0);
+    var old = form(path, "DISMISS", "SAFE");
+    report(Kind.PROFILE, mark, 1);
+    send(path, old, 409);
+    Browser second = login();
+    var tabs = List.of(browser, second);
+    var forms = new ArrayList<String>();
+    for (var tab : tabs) {
+      var html = tab.exchange(path, null, 200);
+      forms.add("version=2&operation=" + field(html, "operation") + "&action=DISMISS&reason=SAFE");
+    }
+    var gate = new CyclicBarrier(2);
+    try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      var tasks =
+          List.of(0, 1).stream()
+              .map(
+                  i ->
+                      pool.submit(
+                          () -> {
+                            gate.await();
+                            tabs.get(i).exchange(path + "/decision", forms.get(i), 0);
+                            return tabs.get(i).status;
+                          }))
+              .toList();
+      assertThat(List.of(tasks.getFirst().get(), tasks.getLast().get()))
+          .containsExactlyInAnyOrder(303, 409);
+    }
+    assertThat(count(path, "DISMISS")).isOne();
+    assertThat(hidden()).isFalse();
+    assertThat(get(ROOT)).doesNotContain(path);
+  }
+
+  @Test
+  void auditFailureRollsBackAllWrites() throws Exception {
+    String path = report(Kind.PROFILE, mark, 0);
+    var hide = form(path, "HIDE", "SPAM");
+    jdbc.execute(
+        "alter table admin_audit add constraint fail_case check (action != 'HIDE' or target_ref != '"
+            + number(path)
+            + "')");
+    try {
+      send(path, hide, 500);
+    } finally {
+      jdbc.execute("alter table admin_audit drop check fail_case");
+    }
+    assertThat(count(path, "HIDE")).isZero();
+    assertThat(hidden()).isFalse();
+    assertThat(field(get(path), "version")).isEqualTo("1");
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from moderation_decisions where case_number=uuid_to_bin(?)",
+                Integer.class,
+                number(path)))
+        .isZero();
+    send(path, hide, 303);
+  }
+
+  @Test
+  void changedNicknameAndAutomaticHide() throws Exception {
+    String path = report(Kind.PROFILE, mark, 0);
+    var hide = form(path, "HIDE", "SPAM");
+    jdbc.update("update devices set nickname='changed' where mark=?", mark);
+    send(path, hide, 409);
+    for (int i = 1; i <= 3; i++) report(Kind.PROFILE, mark, i);
+    jdbc.update("update devices set moderation_hidden=true where mark=?", mark);
+    assertThat(get(ROOT + "?queue=AUTO")).contains(path, "자동 숨김");
+    send(path, form(path, "HIDE", "ABUSE"), 303);
+    assertThat(get(ROOT + "?queue=AUTO")).doesNotContain(path);
+    assertThat(hidden()).isTrue();
+  }
+
+  String post(int n, String parent) {
+    jdbc.update(
+        "insert into community_posts(device_id,post_number,parent_id,line_id,kind,body,created_at,expires_at) values(uuid_to_bin(?),?,?,'A','murmur','<reply>',?,?)",
+        owner.toString(),
+        n,
+        parent,
+        java.time.LocalDateTime.ofInstant(start, java.time.ZoneOffset.UTC),
+        java.time.LocalDateTime.ofInstant(start.plusSeconds(100), java.time.ZoneOffset.UTC));
+    return jdbc.queryForObject(
+        "select id from community_posts where device_id=uuid_to_bin(?) and post_number=?",
+        String.class,
+        owner.toString(),
+        n);
+  }
+
+  @Test
+  void onlySelectedReplyAndNoExpiredRestore() throws Exception {
+    var parent = post(1, null);
+    var reply = post(2, parent);
+    post(3, parent);
+    var path = report(Kind.COMMUNITY, reply, 0);
+    assertThat(get(path + "?open=true")).contains("답글", "&lt;reply&gt;");
+    var form = form(path, "HIDE", "SPAM");
+    browser.measure("cases-reply");
+    send(path, form, 303);
+    assertThat(
+            jdbc.queryForList(
+                "select id from community_posts where device_id=uuid_to_bin(?) and moderation_hidden",
+                String.class,
+                owner.toString()))
+        .containsExactly(reply);
+    var restore = form(path, "RESTORE", "SAFE");
+    clock.set(start.plusSeconds(99));
+    reauth(path, "SAFE");
+    clock.set(start.plusSeconds(100));
+    assertThat(get(path + "?open=true"))
+        .contains("공개 종료")
+        .doesNotContain("&lt;reply&gt;", "/admin/reauth");
+    send(path, restore, 409);
+    var missing = report(Kind.COMMUNITY, "999999999", 0);
+    assertThat(get(missing)).contains("대상 없음");
+    send(missing, form(missing, "CLOSE", "GONE"), 303);
+  }
+
+  @Test
+  void onlyReportedOpenedFlagPhotoWithAudit() throws Exception {
+    jdbc.update(
+        "insert into people_flags(author,request_hash,station,title,body,photo_hash,created_at) values(uuid_to_bin(?),random_bytes(32),'S','title','<body>',random_bytes(32),?)",
+        owner.toString(),
+        start);
+    String flag =
+        jdbc.queryForObject(
+            "select id from people_flags where author=uuid_to_bin(?)",
+            String.class,
+            owner.toString());
+    object = "flags/" + flag + "/" + UUID.randomUUID() + ".jpg";
+    objects.put(object, "picture".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    jdbc.update("insert into flag_photos(flag,object_key) values(?,?)", flag, object);
+    jdbc.update(
+        "insert into flag_receipts(viewer,flag,day,slot,received_at,expires_day,opened_day,hidden,reported_opened) values(uuid_to_bin(?),?,1,'F',1,8,1,true,true)",
+        viewers.getFirst().toString(),
+        flag);
+    String path = report(Kind.FLAG, flag, 0);
+    String other = report(Kind.FLAG, "999999999", 0);
+    int reads = s3.reads();
+    assertThat(get(ROOT)).doesNotContain("<img", "&lt;body&gt;", "private-note");
+    assertThat(get(path + "?open=true"))
+        .contains("사진 보기", "&lt;body&gt;")
+        .doesNotContain(object, "<img");
+    String photo = "caseNumber=" + number(path) + "&version=1";
+    browser.exchange(other + "/photo", photo, 404);
+    browser.exchange(path + "/photo", photo + "&flag=2", 400);
+    new Browser(false).exchange(path + "/photo", photo, 403);
+    assertThat(s3.reads()).isEqualTo(reads);
+    jdbc.execute(
+        "alter table admin_audit add constraint fail_view check (action!='VIEW_PHOTO' or target_ref!='"
+            + number(path)
+            + "')");
+    try {
+      assertThat(browser.exchange(path + "/photo", photo, 500)).isEmpty();
+    } finally {
+      jdbc.execute("alter table admin_audit drop check fail_view");
+    }
+    assertThat(browser.measure("cases-photo").exchange(path + "/photo", photo, 200))
+        .isEqualTo("picture");
+    assertThat(browser.response.getHeaders().getContentType().toString()).isEqualTo("image/jpeg");
+    assertThat(count(path, "VIEW_PHOTO")).isOne();
+    jdbc.update("update flag_receipts set reported_opened=false where flag=?", flag);
+    browser.exchange(path + "/photo", photo, 404);
+    assertThat(count(path, "VIEW_PHOTO")).isOne();
+    assertThat(s3.reads()).isEqualTo(reads + 2);
+    send(path, form(path, "HIDE", "SPAM"), 303);
+    assertThat(
+            jdbc.queryForObject(
+                "select moderation_hidden from people_flags where id=?", Boolean.class, flag))
+        .isTrue();
+  }
+
+  @Test
+  void sourceFailureAndRequestGuards() throws Exception {
+    String path = report(Kind.PROFILE, mark, 0);
+    var hide = form(path, "HIDE", "SPAM");
+    browser.origin = INTERNAL;
+    send(path, hide, 403);
+    browser.origin = PUBLIC;
+    var csrf = browser.csrf;
+    browser.csrf = "";
+    send(path, hide, 403);
+    browser.csrf = csrf;
+    send(path, hide + "&reason=SPAM", 400);
+    send(path, hide.replace("HIDE", "CLOSE").replace("SPAM", "GONE"), 409);
+    jdbc.execute(
+        "alter table devices add constraint fail_source check (moderation_hidden=false or mark!='"
+            + mark
+            + "')");
+    try {
+      send(path, hide, 500);
+    } finally {
+      jdbc.execute("alter table devices drop check fail_source");
+    }
+    assertThat(count(path, "HIDE")).isZero();
+    assertThat(field(get(path), "version")).isEqualTo("1");
+    assertThat(hidden()).isFalse();
+    send(path, hide, 303);
+  }
+}
