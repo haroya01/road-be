@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.haroya.road.support.IntegrationTest;
 import java.util.Arrays;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -36,7 +37,8 @@ class FeedGateTest {
         "/api/odpt/fares?from=s003565&to=s003667",
         "/api/stations/s003908/info",
         "/api/lines/status",
-        "/api/lines/8bc738b932/delays"
+        "/api/lines/8bc738b932/delays",
+        "/api/stations/s003908/timetable/655f3e84e3"
       })
   void publicDataIsReadOnlyWithAPass(String path) {
     assertThat(get(path, null)).isEqualTo("401 {\"error\":\"feed_pass\"}");
@@ -53,7 +55,7 @@ class FeedGateTest {
             .flatMap(e -> e.getKey().getPatternValues().stream())
             .filter(
                 path ->
-                    Arrays.stream(FeedGate.PATHS)
+                    Stream.concat(Arrays.stream(FeedGate.PATHS), Arrays.stream(FeedGate.REQUIRED))
                         .map(PathPatternParser.defaultInstance::parse)
                         .noneMatch(p -> p.matches(PathContainer.parsePath(path))))
             .toList();

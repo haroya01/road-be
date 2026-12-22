@@ -10,4 +10,9 @@ class FeedGateConfiguration {
   MappedInterceptor feedGateInterceptor(FeedGate gate) {
     return new MappedInterceptor(FeedGate.PATHS, gate);
   }
+
+  @Bean
+  MappedInterceptor requiredFeedGateInterceptor(FeedGate gate) {
+    return new MappedInterceptor(FeedGate.REQUIRED, gate.always());
+  }
 }
