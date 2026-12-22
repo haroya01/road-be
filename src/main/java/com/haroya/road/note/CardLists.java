@@ -1,5 +1,6 @@
 package com.haroya.road.note;
 
+import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.toMap;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -9,8 +10,10 @@ import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.moderation.api.ReportQuery;
+import com.haroya.road.note.CardImageStore.Photo;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -19,9 +22,11 @@ import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,13 +45,16 @@ class CardLists {
   private final BlockList blocks;
   private final ReportQuery reports;
   private final Clock clock;
+  private final CardImageStore images;
 
   CardLists(
       EntityManager em,
       DeviceDirectory devices,
       BlockList blocks,
       ReportQuery reports,
-      Clock clock) {
+      Clock clock,
+      CardImageStore images) {
+    this.images = images;
     this.em = em;
     this.devices = devices;
     this.blocks = blocks;
@@ -137,6 +145,89 @@ class CardLists {
     var query =
         newest(filter(viewer), "c.author=:author", cursor).setParameter("author", author.id());
     return page(viewer, query, author, null, Sort.NEW);
+  }
+
+  record Shared(
+      long id,
+      String status,
+      Instant publishAt,
+      boolean hidden,
+      String kind,
+      String setLabel,
+      List<String> stationIds,
+      String message,
+      URI thumbUrl,
+      URI imageUrl,
+      List<URI> backPhotoUrls,
+      long likeCount) {}
+
+  record SharedPage(List<Shared> items, String nextCursor) {}
+
+  private record Owned(
+      long id,
+      String kind,
+      String setLabel,
+      String stationId,
+      String secondStationId,
+      String message,
+      LocalDateTime publishAt,
+      boolean hidden) {}
+
+  SharedPage shared(UUID author, CardCursor cursor) {
+    String seek =
+        cursor == null ? "" : " and (c.publishAt<:time or (c.publishAt=:time and c.id<:id))";
+    var query =
+        em.createQuery(
+                """
+                select c.id,c.kind,c.setLabel,c.stationId,c.secondStationId,c.message,c.publishAt,c.moderationHidden
+                from Card c where c.author=:author"""
+                    + seek
+                    + " order by c.publishAt desc,c.id desc",
+                Owned.class)
+            .setParameter("author", author)
+            .setMaxResults(SIZE + 1);
+    if (cursor != null)
+      query.setParameter("time", cursor.publishAt()).setParameter("id", cursor.id());
+    var rows = query.getResultList();
+    if (rows.isEmpty()) return new SharedPage(List.of(), null);
+    var page = rows.subList(0, Math.min(SIZE, rows.size()));
+    var ids = page.stream().map(Owned::id).toList();
+    var photos = images.ownedBy(author, ids).stream().collect(groupingBy(Photo::card));
+    var likes = likes(author, ids);
+    var now = clock.instant();
+    var items =
+        page.stream()
+            .map(row -> shared(row, photos.getOrDefault(row.id(), List.of()), likes, now))
+            .toList();
+    var last = page.getLast();
+    return new SharedPage(
+        items, rows.size() > SIZE ? new CardCursor(last.publishAt(), last.id()).encode() : null);
+  }
+
+  private static Shared shared(Owned row, List<Photo> photos, Map<Long, Likes> likes, Instant now) {
+    var receipt = new Card.Publication(row.id(), row.publishAt(), row.hidden()).receipt(now);
+    var liked = likes.get(row.id());
+    return new Shared(
+        row.id(),
+        receipt.status(),
+        receipt.publishAt(),
+        row.hidden(),
+        row.kind(),
+        row.setLabel(),
+        Stream.of(row.stationId(), row.secondStationId()).filter(Objects::nonNull).toList(),
+        row.message(),
+        photo(photos, "thumb"),
+        photo(photos, "front"),
+        photos.stream().filter(p -> p.role().equals("back")).map(Photo::url).toList(),
+        liked == null ? 0 : liked.count());
+  }
+
+  private static URI photo(List<Photo> photos, String role) {
+    return photos.stream()
+        .filter(p -> p.role().equals(role))
+        .map(Photo::url)
+        .findFirst()
+        .orElse(null);
   }
 
   Page stories(Viewer viewer, Sort sort, String cursor) {
