@@ -11,7 +11,9 @@ import com.haroya.road.support.TestClock;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -25,8 +27,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.scheduling.config.FixedDelayTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
 import tools.jackson.databind.ObjectMapper;
@@ -47,6 +51,7 @@ class OdptStoreTest {
   @Autowired ObjectMapper mapper;
   @Autowired JdbcTemplate jdbc;
   @Autowired FeedStore store;
+  @Autowired FeedPolicy policy;
   private FakeOdpt server;
   private OdptRelay relay;
   private final String token = OdptRelayTest.randomKey();
@@ -65,17 +70,249 @@ class OdptStoreTest {
         new OdptClient(mapper, server.base(), server.base(), Duration.ofSeconds(3)),
         store,
         new OdptTokens(token, token, ""),
-        Operator.select(mapper, operators, ""));
+        Operator.select(mapper, operators, ""),
+        policy);
+  }
+
+  private FeedCleanup configure(String profiles, String operators, String... settings) {
+    var environment =
+        new MockEnvironment()
+            .withProperty("ODPT_TOKEN", token)
+            .withProperty("ODPT_CHALLENGE_TOKEN", token)
+            .withProperty("odpt.operators", operators);
+    if (!profiles.isEmpty()) environment.setActiveProfiles(profiles.split(","));
+    for (String setting : settings) {
+      var pair = setting.split("=", 2);
+      environment.setProperty(pair[0], pair[1]);
+    }
+    try (var context = new AnnotationConfigApplicationContext()) {
+      context.setEnvironment(environment);
+      context.register(OdptConfiguration.class, FeedCleanup.class);
+      context.registerBean(Clock.class, () -> time.withZone(ZoneOffset.UTC));
+      context.registerBean(ObjectMapper.class, () -> mapper);
+      context.registerBean(FeedStore.class, () -> store);
+      context.registerBean(
+          "fakeClient",
+          OdptClient.class,
+          () -> new OdptClient(mapper, server.base(), server.base(), Duration.ofSeconds(3)),
+          bean -> bean.setPrimary(true));
+      context.refresh();
+      relay = context.getBean(OdptRelay.class);
+      return context.getBean(FeedCleanup.class);
+    }
   }
 
   @AfterEach
   void stop() {
     server.close();
-    jdbc.update("delete from odpt_feeds where operator_id in ('Toei','Keio','Tobu')");
+    jdbc.update(
+        "delete from odpt_feeds where operator_id in ('Toei','Keio','Tobu','JR-East','Keikyu','Seibu','Sotetsu','Tokyu')");
   }
 
   private OdptRelay.Result<OdptRelay.Fare> fare() {
     return relay.fares("s003565", "s003667");
+  }
+
+  @Test
+  void defaultChallengeSelectionUsesCatalogCapabilitiesWithoutStandardToken() {
+    configure("", "", "ODPT_TOKEN=");
+    server.body = OdptRelayTest.TRAIN;
+    assertThat(relay.trains().items())
+        .extracting(TrainBoard.Train::operator)
+        .containsExactly("Keio");
+    server.body = NOTICE;
+    var notices = relay.notices();
+    assertThat(notices.complete()).isTrue();
+    assertThat(notices.items()).extracting(OdptRelay.Notice::operator).containsExactly("Keio");
+    relay.fares("s004674", "s004714");
+    assertThat(server.count("Train")).isEqualTo(3);
+    assertThat(server.count("TrainInformation")).isEqualTo(5);
+    assertThat(server.callsFor("Keio")).isEqualTo(3);
+    assertThat(server.callsFor("JR-East")).isEqualTo(2);
+    assertThat(server.callsFor("Tobu")).isEqualTo(3);
+    assertThat(server.callsFor("Keikyu")).isEqualTo(2);
+    assertThat(server.callsFor("Seibu")).isEqualTo(2);
+    assertThat(server.callsFor("Sotetsu")).isOne();
+    assertThat(server.callsFor("Tokyu")).isEqualTo(2);
+    assertThat(server.callsFor("Toei")).isZero();
+  }
+
+  @Test
+  void missingChallengeTokenLeavesStandardNoticesAvailable() {
+    configure("", "Toei,Keio", "ODPT_CHALLENGE_TOKEN=");
+    server.body = NOTICE;
+    var notices = relay.notices();
+    assertThat(notices.complete()).isTrue();
+    assertThat(notices.items()).extracting(OdptRelay.Notice::operator).containsExactly("Toei");
+    assertThat(notices.source()).doesNotContain("京王電鉄");
+    assertThat(server.callsFor("Keio")).isZero();
+  }
+
+  @Test
+  void challengeListCanBeNarrowedOrEmpty() {
+    configure("", "", "ODPT_TOKEN=", "ODPT_CHALLENGE_OPERATORS=Tobu");
+    relay.trains();
+    assertThat(server.count("Train")).isOne();
+    assertThat(server.callsFor("Tobu")).isEqualTo(2);
+    configure("", "", "ODPT_TOKEN=", "ODPT_CHALLENGE_OPERATORS=");
+    assertThatThrownBy(relay::trains).isInstanceOf(ApiException.class);
+    assertThat(server.count("Train")).isOne();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "prod", "local,prod", "local,production", "local"})
+  void onlyLocalCanKeepPositions(String profiles) {
+    if (profiles.isEmpty()) configure("", "Toei");
+    else configure(profiles, "Toei", "road.odpt.once=" + !profiles.equals("local"));
+    server.body = OdptRelayTest.TRAIN;
+    relay.trains();
+    time.set(NOW.plusSeconds(30));
+    relay.trains();
+    assertThat(server.count("Train")).isEqualTo(2);
+    assertThat(count()).isOne();
+  }
+
+  @Test
+  void onceReplaysOriginalDataEvenAfterCleanupAndRestart(@Autowired QueryContracts contracts)
+      throws Exception {
+    var cleanup = configure("local", "Toei");
+    var first = fare();
+    var reverse = relay.fares("s003667", "s003565");
+    assertThat(first.items()).hasSize(1);
+    assertThat(reverse.items()).isEmpty();
+    server.body = NOTICE;
+    var notices = relay.notices();
+    assertThat(notices.items()).hasSize(1);
+    server.body = OdptRelayTest.TRAIN;
+    var board = contracts.capture("odpt-once-refresh", relay::trains).value();
+    assertThat(board.items()).hasSize(1);
+    assertThat(count()).isEqualTo(5);
+    for (int step = 0; step < 3; step++) {
+      if (step == 1) {
+        time.set(NOW.plus(Duration.ofDays(100)));
+        cleanup.run();
+      }
+      if (step == 2) configure("local", "Toei");
+      assertThat(fare()).isEqualTo(first);
+      assertThat(relay.fares("s003667", "s003565")).isEqualTo(reverse);
+      assertThat(relay.notices()).isEqualTo(notices);
+      assertThat(contracts.capture("odpt-once-db", relay::trains).value()).isEqualTo(board);
+    }
+    assertThat(server.count("Railway")).isOne();
+    assertThat(server.count("RailwayFare")).isEqualTo(2);
+    assertThat(server.count("TrainInformation")).isOne();
+    assertThat(server.count("Train")).isOne();
+  }
+
+  @Test
+  void localFareMakesOneRequestEvenWhenAStationHasSeveralCodes() {
+    configure("local", "Toei");
+    server.railway =
+        server.railway.replace(
+            "]}]",
+            """
+      ,{"odpt:index":3,"odpt:station":"odpt.Station:Toei.Shinjuku.C","odpt:stationTitle":{"ja":"瑞江"}}]}]
+      """);
+    server.body = FARE.replace("Shinjuku.B", "Shinjuku.C");
+    assertThat(fare().items()).hasSize(1);
+    assertThat(server.count("RailwayFare")).isOne();
+    assertThat(
+            server
+                .requests
+                .getLast()
+                .contains(
+                    "odpt:toStation=odpt.Station:Toei.Shinjuku.B,odpt.Station:Toei.Shinjuku.C"))
+        .isTrue();
+  }
+
+  @Test
+  void deletingOneRowAllowsImmediateRefreshInLocalMode() {
+    configure("local", "Toei");
+    fare();
+    jdbc.update("delete from odpt_feeds where operator_id='Toei' and kind='FARES'");
+    server.body = FARE.replace("198", "201");
+    assertThat(fare().items().getFirst().ic()).isEqualTo(201);
+    assertThat(server.count("Railway")).isOne();
+    assertThat(server.count("RailwayFare")).isEqualTo(2);
+  }
+
+  @Test
+  void onceDoesNotSaveFailuresAndRespectsPause() {
+    configure("local", "Toei");
+    server.body = OdptRelayTest.TRAIN;
+    server.affected = uri -> uri.contains("/odpt:Train?");
+    server.status = 500;
+    assertThatThrownBy(relay::trains).isInstanceOf(ApiException.class);
+    assertThat(count()).isOne();
+    server.status = 200;
+    time.set(NOW.plusMillis(29999));
+    assertThatThrownBy(relay::trains).isInstanceOf(ApiException.class);
+    time.set(NOW.plusSeconds(30));
+    assertThat(relay.trains().items()).hasSize(1);
+    time.set(NOW.plusSeconds(90));
+    assertThat(relay.trains().items()).hasSize(1);
+    assertThat(server.count("Train")).isEqualTo(2);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "local"})
+  void challengeEndsAtTokyoMidnightAndCleanupDeletesOnlyChallenge(String profile) {
+    Instant end = Instant.parse("2027-03-12T15:00:00Z");
+    time.set(end.minusMillis(1));
+    var cleanup = configure(profile, "Toei,Keio");
+    server.body = NOTICE.replace("2026-12-21T18:02:59Z", "2027-03-12T15:02:00Z");
+    assertThat(relay.notices().items()).hasSize(2);
+    server.body = FARE;
+    assertThat(relay.fares("s003764", "s003791").items()).hasSize(1);
+    server.body =
+        OdptRelayTest.TRAIN.replace("2026-12-22T02:59:59+0900", time.instant().toString());
+    assertThat(relay.trains().items()).hasSize(2);
+    cleanup.run();
+    assertThat(server.callsFor("Keio")).isEqualTo(4);
+    assertThat(count()).isEqualTo(profile.isEmpty() ? 5 : 7);
+    time.set(end);
+    var notices = relay.notices();
+    assertThat(notices.complete()).isTrue();
+    assertThat(notices.source()).doesNotContain("京王電鉄");
+    assertThat(notices.items()).extracting(OdptRelay.Notice::operator).containsExactly("Toei");
+    assertThat(relay.trains().items())
+        .extracting(TrainBoard.Train::operator)
+        .containsExactly("Toei");
+    assertThat(relay.fares("s003764", "s003791").items()).isEmpty();
+    cleanup.run();
+    assertThat(jdbc.queryForList("select distinct operator_id from odpt_feeds", String.class))
+        .containsExactly("Toei");
+    configure(profile, "Toei,Keio");
+    assertThat(relay.notices().items()).hasSize(1);
+    assertThat(server.callsFor("Keio")).isEqualTo(4);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/odpt:Railway?", "/odpt:TrainInformation?"})
+  void midnightDuringRequestStopsFurtherCallsAndExcludesLateResults(String path) {
+    Instant end = Instant.parse("2027-03-12T15:00:00Z");
+    time.set(end.minusSeconds(1));
+    configure("local", "Toei,Keio");
+    server.body = NOTICE.replace("2026-12-21T18:02:59Z", "2027-03-12T15:02:00Z");
+    server.affected =
+        uri -> {
+          if (uri.contains("Keio") && uri.contains(path)) time.set(end);
+          return false;
+        };
+    var result = relay.notices();
+    assertThat(result.items()).extracting(OdptRelay.Notice::operator).containsExactly("Toei");
+    assertThat(result.source()).doesNotContain("京王電鉄");
+    assertThat(result.complete()).isTrue();
+    assertThat(server.callsFor("Keio")).isEqualTo(path.contains("Railway") ? 1 : 2);
+    assertThat(jdbc.queryForList("select kind from odpt_feeds where challenge=true", String.class))
+        .doesNotContain("NOTICES");
+  }
+
+  @Test
+  void customChallengeEndAppliesBeforeAnyLookup() {
+    configure("local", "Toei,Keio", "road.odpt.challenge-until=2026-12-21");
+    assertThat(relay.trains().source()).contains("東京都交通局").doesNotContain("京王電鉄");
+    assertThat(server.callsFor("Keio")).isZero();
   }
 
   @Test
@@ -108,8 +345,10 @@ class OdptStoreTest {
                         "discard", token, server.base(), "consumerKey", "stationTitle", "123T"));
   }
 
-  @Test
-  void simultaneousFareMissLoadsEachResourceOnce() throws Exception {
+  @ParameterizedTest
+  @ValueSource(strings = {"", "local"})
+  void simultaneousFareMissLoadsEachResourceOnce(String profile) throws Exception {
+    configure(profile, "Toei");
     var barrier = new CyclicBarrier(12);
     try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
       var calls =

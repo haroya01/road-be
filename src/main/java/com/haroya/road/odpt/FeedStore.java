@@ -73,6 +73,11 @@ class FeedStore {
   }
 
   @Transactional
+  void deleteChallenge() {
+    em.createQuery("delete from StoredFeed where challenge = true").executeUpdate();
+  }
+
+  @Transactional
   void deleteExpired(Instant now) {
     em.createQuery("delete from StoredFeed where discardAt <= :now")
         .setParameter("now", now)
@@ -112,14 +117,18 @@ class StoredFeed {
 class FeedCleanup {
   private final FeedStore store;
   private final Clock clock;
+  private final FeedPolicy policy;
 
-  FeedCleanup(FeedStore store, Clock clock) {
+  FeedCleanup(FeedStore store, Clock clock, FeedPolicy policy) {
+    this.policy = policy;
     this.store = store;
     this.clock = clock;
   }
 
   @Scheduled(initialDelay = 1, fixedDelay = 24, timeUnit = TimeUnit.HOURS)
   void run() {
-    store.deleteExpired(clock.instant());
+    Instant now = clock.instant();
+    if (!now.isBefore(policy.challengeEnd())) store.deleteChallenge();
+    if (!policy.once()) store.deleteExpired(now);
   }
 }

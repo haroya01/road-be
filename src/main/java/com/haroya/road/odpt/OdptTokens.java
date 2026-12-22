@@ -37,6 +37,7 @@ final class OdptTokens {
     private final Operator operator;
     private final String token;
     private final InstantSource clock;
+    private final FeedPolicy policy;
     private volatile Instant retryAt;
     private volatile boolean recheck;
     private final Map<FeedType, Instant> pauses = new ConcurrentHashMap<>();
@@ -61,10 +62,11 @@ final class OdptTokens {
       }
     }
 
-    private Feed(Operator operator, String token, InstantSource clock) {
+    private Feed(Operator operator, String token, InstantSource clock, FeedPolicy policy) {
       this.operator = operator;
       this.token = token;
       this.clock = clock;
+      this.policy = policy;
     }
 
     Operator operator() {
@@ -76,7 +78,7 @@ final class OdptTokens {
     }
 
     boolean available() {
-      return !token.isBlank() && retryAt == null;
+      return !token.isBlank() && retryAt == null && policy.allows(operator, clock.instant());
     }
 
     void deny() {
@@ -88,7 +90,7 @@ final class OdptTokens {
     }
   }
 
-  synchronized List<Feed> feeds(List<Operator> operators, InstantSource clock) {
+  synchronized List<Feed> feeds(List<Operator> operators, InstantSource clock, FeedPolicy policy) {
     String challengeToken = file.isBlank() ? challenge : read();
     var feeds = new ArrayList<Feed>();
     for (var operator : operators) {
@@ -96,7 +98,7 @@ final class OdptTokens {
       var feed = current.get(operator);
       boolean recheck = feed != null && feed.retryDue();
       if (feed == null || !feed.token().equals(token) || recheck) {
-        feed = new Feed(operator, token, clock);
+        feed = new Feed(operator, token, clock, policy);
         feed.recheck = recheck;
         current.put(operator, feed);
       }
