@@ -1,5 +1,6 @@
 import gzip
 import hashlib
+import html
 import json
 import os
 import re
@@ -22,7 +23,7 @@ OPEN_LICENSES = {
     "https://creativecommons.org/licenses/by/2.1/jp/",
     "https://creativecommons.org/publicdomain/zero/1.0/",
 }
-REQUIRED = {"key", "operator", "url", "credit", "license"}
+REQUIRED = {"key", "operator", "url", "credit", "title", "license", "page", "terms"}
 OPTIONAL = {"homepage", "until", "withdrawn"}
 DOWNLOAD_LIMIT = 16 * 1024 * 1024
 DOWNLOAD_SECONDS = 25
@@ -43,6 +44,12 @@ def load_feeds(path, railmap):
         # The other ODPT hosts serve data that may not be passed on.
         if url.scheme != "https" or (url.hostname.endswith("odpt.org") and url.hostname != "api-public.odpt.org"):
             raise ValueError(f"source {feed['key']}")
+        for name in {"page", "terms", "homepage"} & feed.keys():
+            link = urlsplit(feed[name])
+            if link.scheme not in ("http", "https") or not link.hostname:
+                raise ValueError(f"{name} {feed['key']}")
+        if not feed["credit"].strip() or not feed["title"].strip():
+            raise ValueError(f"credit {feed['key']}")
         if feed["operator"] not in operators:
             raise ValueError(f"operator {feed['key']}")
         for text in [feed.get("until")] + [row[end] for row in feed.get("withdrawn", []) for end in ("from", "to")]:
@@ -62,12 +69,26 @@ class SecureRedirects(urllib.request.HTTPRedirectHandler):
 
 
 def download(url, target):
+    save(url, target)
+    with ZipFile(target) as archive:
+        archive.getinfo("feed_info.txt")
+
+
+def save(url, target):
     deadline = time.monotonic() + DOWNLOAD_SECONDS
     try:
         receive(url, target, deadline)
     except OSError:
         time.sleep(RETRY_SECONDS)
         receive(url, target, deadline)
+
+
+# Every publisher's page or catalogue entry links the licence it grants.
+def confirm(page, target, licence):
+    save(page, target)
+    text = html.unescape(target.read_text(encoding="utf-8", errors="replace")).replace("\\/", "/")
+    if licence.split("//", 1)[1].rstrip("/") not in text:
+        raise ValueError(f"licence not stated at {page}")
 
 
 def receive(url, target, deadline):
@@ -83,8 +104,6 @@ def receive(url, target, deadline):
             out.write(chunk)
     if response.length:
         raise ValueError("download cut short")
-    with ZipFile(target) as archive:
-        archive.getinfo("feed_info.txt")
 
 
 def replace(path, write):
@@ -97,11 +116,13 @@ def replace(path, write):
 
 
 class Builder:
-    def __init__(self, state, railmap, feeds, fetch=download, now=lambda: datetime.now(timezone.utc)):
+    def __init__(self, state, railmap, feeds, fetch=download, confirm=confirm,
+                 now=lambda: datetime.now(timezone.utc)):
         self.state = state
         self.railmap = railmap
         self.feeds = feeds
         self.fetch = fetch
+        self.confirm = confirm
         self.now = now
         self.raw = state / "raw"
         self.work = state / "work"
@@ -147,6 +168,7 @@ class Builder:
         kept = sorted(self.raw.glob(f"{key}-*.zip"))
         arrived = self.work / f"{key}.zip"
         try:
+            self.confirm(config["terms"], self.work / "terms", config["license"])
             self.fetch(config["url"], arrived)
             feed = self.accept(arrived, config, before)
         except Exception as error:
@@ -204,6 +226,7 @@ class Builder:
             "sources": [{
                 "operator": feed.operator, "credit": feed.config["credit"], "license": feed.config["license"],
                 "start": feed.start, "end": feed.end, "fetchedAt": fetched_at(feed.path),
+                "title": feed.config["title"], "page": feed.config["page"], "homepage": feed.config.get("homepage"),
             } for feed in feeds],
         }, ensure_ascii=False, separators=(",", ":"))
         replace(self.manifest, lambda out: out.write(body.encode("utf-8")))

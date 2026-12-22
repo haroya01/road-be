@@ -35,9 +35,12 @@ MAP = {
              ["asakusa", "m", "n"], ["asakusa", "n", "o"]],
 }
 BY = "https://creativecommons.org/licenses/by/4.0/"
-TRAM = {"key": "tram", "operator": "市電", "url": "https://example.invalid/tram", "credit": "市交通局", "license": BY}
-COAST = {"key": "coast", "operator": "海岸鉄道", "url": "https://example.invalid/coast", "credit": "海岸鉄道株式会社",
-         "license": BY}
+TRAM = {"key": "tram", "operator": "市電", "url": "https://example.invalid/tram", "credit": "市交通局", "title": "市電 時刻表",
+        "license": BY, "page": "https://example.invalid/open", "terms": "https://example.invalid/terms/tram",
+        "homepage": "https://example.invalid/home"}
+COAST = {**TRAM, "key": "coast", "operator": "海岸鉄道", "url": "https://example.invalid/coast", "credit": "海岸鉄道株式会社",
+         "title": "海岸線", "terms": "https://example.invalid/terms/coast"}
+del COAST["homepage"]
 NOW = datetime(2026, 12, 22, 19, 0, 5, tzinfo=timezone.utc)
 START, END = "20261221", "20270110"
 
@@ -97,6 +100,7 @@ class Fixture(unittest.TestCase):
         self.state = self.base / "state"
         self.state.mkdir()
         self.sources = {}
+        self.unlicensed = set()
 
     def converted(self, config, *args, **options):
         path = self.base / "feed.zip"
@@ -120,8 +124,13 @@ class Fixture(unittest.TestCase):
             raise OSError("offline")
         shutil.copy(path, target)
 
+    def confirm(self, page, target, licence):
+        self.assertEqual(licence, BY)
+        if page.rsplit("/", 1)[1] in self.unlicensed:
+            raise ValueError("licence not stated")
+
     def run_builder(self, *feeds, now=NOW):
-        builder = build.Builder(self.state, MAP, list(feeds), self.fetch, lambda: now)
+        builder = build.Builder(self.state, MAP, list(feeds), self.fetch, self.confirm, lambda: now)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
             try:
                 builder.run()
@@ -243,10 +252,13 @@ class BuildTest(Fixture):
         self.assertEqual(manifest["bytes"], len(content))
         self.assertEqual(manifest["sources"][1], {
             "operator": "海岸鉄道", "credit": "海岸鉄道株式会社", "license": BY,
-            "start": START, "end": END, "fetchedAt": "2026-12-22T19:00:05Z"})
+            "start": START, "end": END, "fetchedAt": "2026-12-22T19:00:05Z", "title": "海岸線",
+            "page": "https://example.invalid/open", "homepage": None})
+        self.assertEqual(manifest["sources"][0]["homepage"], "https://example.invalid/home")
         db = self.database(manifest["version"])
         self.assertEqual(db.execute("SELECT * FROM sources ORDER BY operator DESC").fetchall(), [
-            ("海岸鉄道", "海岸鉄道株式会社", BY, START, END), ("市電", "市交通局", BY, START, END)])
+            ("海岸鉄道", "海岸鉄道株式会社", BY, START, END, "海岸線", TRAM["page"], None),
+            ("市電", "市交通局", BY, START, END, "市電 時刻表", TRAM["page"], TRAM["homepage"])])
         self.assertEqual(sorted(path.name for path in self.state.iterdir()),
                          sorted([f"{manifest['version']}.sqlite.gz", "current.json", "raw"]))
 
@@ -301,6 +313,16 @@ class BuildTest(Fixture):
                 rows = self.database(second["version"]).execute(DEPARTURES, ("2026-12-22",)).fetchall()
                 self.assertEqual(len(rows), 8)
                 self.assertEqual(len(list((self.state / "raw").iterdir())), 2)
+
+    def test_a_feed_whose_licence_is_gone_is_not_taken(self):
+        first = self.run_builder(TRAM, COAST)
+        self.serve("tram", {**TRAM_TRIPS, "w3": ("平日", "二番町", [("1", "12:00:00"), ("2", "12:03:00")])}, TRAM_STOPS)
+        self.unlicensed.add("tram")
+        second = self.run_builder(TRAM, COAST, now=NOW + timedelta(days=1))
+        self.assertIn("licence not stated", self.errors)
+        self.assertEqual(second["version"], first["version"])
+        self.assertEqual([source["fetchedAt"] for source in second["sources"]],
+                         ["2026-12-22T19:00:05Z", "2026-12-23T19:00:05Z"])
 
     def test_nothing_is_published_without_every_operator_the_last_file_had(self):
         self.sources["tram"] = None
@@ -358,18 +380,20 @@ class DownloadTest(unittest.TestCase):
         gtfs(source, TRAM_TRIPS, TRAM_STOPS)
         self.content = content = source.read_bytes()
         self.failures = failures = []
+        self.pages = pages = []
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 if failures:
                     self.send_error(failures.pop())
                     return
+                body = pages.pop() if pages else content
                 self.send_response(302 if self.path == "/moved" else 200)
                 if self.path == "/moved":
                     self.send_header("Location", "http://127.0.0.1/feed")
-                self.send_header("Content-Length", str(len(content) + (self.path == "/cut")))
+                self.send_header("Content-Length", str(len(body) + (self.path == "/cut")))
                 self.end_headers()
-                self.wfile.write(content)
+                self.wfile.write(body)
 
             def log_message(self, *_):
                 pass
@@ -383,6 +407,23 @@ class DownloadTest(unittest.TestCase):
     def test_download(self):
         build.download(self.url + "/feed", self.target)
         self.assertEqual(self.target.read_bytes(), self.content)
+
+    def test_a_licence_must_be_stated_as_it_is_recorded(self):
+        page = self.url + "/feed"
+        for stated, licence, accepted in [
+            ('<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY</a>', BY, True),
+            ('{"url":"https:\\/\\/creativecommons.org\\/licenses\\/by\\/2.1\\/jp\\/"}',
+             "https://creativecommons.org/licenses/by/2.1/jp/", True),
+            ('<a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC</a>', BY, False),
+            ('<a href="https://gtfs-jp.org/GTFS-RUL(ODPT).pdf">GTFS-RU</a>', BY, False),
+        ]:
+            self.pages[:] = [stated.encode()]
+            with self.subTest(stated):
+                if accepted:
+                    build.confirm(page, self.target, licence)
+                else:
+                    with self.assertRaisesRegex(ValueError, "licence not stated"):
+                        build.confirm(page, self.target, licence)
 
     def test_one_failed_request_is_asked_again(self):
         with mock.patch.object(build, "RETRY_SECONDS", 0):
@@ -409,7 +450,10 @@ class ConfigurationTest(unittest.TestCase):
 
     def test_shipped_feeds(self):
         feeds = {feed["operator"]: feed for feed in build.load_feeds(ROOT / "timetables/feeds.json", self.railmap)}
-        self.assertEqual(set(feeds), {"都営", "とさでん交通", "弘南鉄道", "山形鉄道", "明知鉄道", "伊勢鉄道", "熊本市", "熊本電気鉄道"})
+        self.assertEqual(set(feeds), {"都営", "とさでん交通", "弘南鉄道", "山形鉄道", "明知鉄道", "伊勢鉄道", "熊本市", "熊本電気鉄道",
+                                      "豊橋鉄道", "岡山電気軌道"})
+        # Both ask for a link to the operator's own site.
+        self.assertEqual({name for name, feed in feeds.items() if "homepage" in feed}, {"豊橋鉄道", "岡山電気軌道"})
         self.assertEqual(feeds["熊本市"]["withdrawn"], [{"from": "2026-12-29", "to": "2027-01-03"}])
         for operator in feeds:
             network = convert.Network(self.railmap, operator)
@@ -426,6 +470,8 @@ class ConfigurationTest(unittest.TestCase):
                 ({"url": "https://api.odpt.org/api/v4/files/x.zip"}, "source"),
                 ({"url": "https://api-challenge.odpt.org/api/v4/files/x.zip"}, "source"),
                 ({"url": "http://example.invalid/x.zip"}, "source"),
+                ({"page": ""}, "page"), ({"homepage": "example.invalid"}, "homepage"), ({"terms": "file:///x"}, "terms"),
+                ({"credit": " "}, "credit"), ({"title": ""}, "credit"),
                 ({"operator": "ことでん"}, "operator"), ({"key": "../x"}, "invalid feed"),
                 ({"extra": 1}, "invalid feed"), ({"until": "20270101"}, "date|Invalid"),
                 ({"withdrawn": [{"from": "2027-01-01", "to": "2027-02-30"}]}, "date|day"),
