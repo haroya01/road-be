@@ -59,12 +59,12 @@ public final class RequestLog {
       Clock clock) {
     if (!completed.compareAndSet(false, true)) return null;
     boolean empty = method.equals("HEAD") || status == 204 || status == 304;
-    String error = code;
+    String error = status < 400 ? null : code;
     if (error == null && status >= 400) error = status >= 500 ? "http_5xx" : "http_4xx";
     boolean expected = status == 503 && LogOutput.EXPECTED_503.contains(error);
     RequestFault fault = failure;
     if (status >= 500 && !expected && fault == null) fault = RequestFault.from(null);
-    if (aborted && status < 500) fault = null;
+    if (expected || (aborted && status < 500)) fault = null;
     var frames =
         fault != null && !fault.frames().isEmpty() && window.claim(fault, clock.instant())
             ? fault.frames()
