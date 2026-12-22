@@ -559,7 +559,7 @@ class OdptStoreTest {
 
   @Test
   void positionExpiresWithinAFreshBatch() {
-    server.body = OdptRelayTest.TRAIN.replace("02:59:59", "02:58:00");
+    server.body = OdptRelayTest.TRAIN.replace("02:59:59", "02:57:00");
     assertThat(relay.trains().items()).hasSize(1);
     time.set(NOW.plusSeconds(1));
     assertThat(relay.trains().items()).isEmpty();

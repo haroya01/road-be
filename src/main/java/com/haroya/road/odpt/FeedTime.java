@@ -5,6 +5,8 @@ import java.util.List;
 import tools.jackson.databind.JsonNode;
 
 final class FeedTime {
+  static final int TRAIN_LIFETIME = 180;
+
   private FeedTime() {}
 
   static Instant reportedAt(JsonNode row, Instant now) {

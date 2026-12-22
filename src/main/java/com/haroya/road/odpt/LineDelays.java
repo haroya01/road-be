@@ -74,7 +74,7 @@ final class LineDelays {
     }
   }
 
-  private static final int LIFETIME = 120;
+  private static final int LIFETIME = FeedTime.TRAIN_LIFETIME;
   private static final int STATUS_GAP = 300;
   private final Map<Route, Window> windows = new LinkedHashMap<>();
 

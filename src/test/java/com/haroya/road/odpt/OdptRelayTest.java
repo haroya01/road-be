@@ -109,7 +109,7 @@ class OdptRelayTest {
        "destination":"s003667","kind":"各停","operator":"Toei","sourceKind":"odptTrain",
        "serviceDay":"2026-12-21","positionAt":"2026-12-21T17:59:59Z","positionKind":"between",
        "delaySeconds":0,"delayScope":"run","delayAt":"2026-12-21T17:59:59Z",
-       "validUntil":"2026-12-21T18:01:59Z","dc:date":"2026-12-21T17:59:59Z","delay":0,
+       "validUntil":"2026-12-21T18:02:59Z","dc:date":"2026-12-21T17:59:59Z","delay":0,
        "railway":"odpt.Railway:Toei.Shinjuku","railDirection":null,"viaRailway":[],
        "carComposition":null,"trainType":"odpt.TrainType:Toei.Local","providerValidUntil":null}
       """));

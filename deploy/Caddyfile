@@ -10,6 +10,7 @@
 		strict_sni_host
 		timeouts {
 			read_body 10m
+			idle 45s
 		}
 	}
 }
