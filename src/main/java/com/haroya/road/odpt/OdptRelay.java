@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -31,6 +32,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -118,7 +120,12 @@ final class OdptRelay {
   }
 
   record Fare(
-      String operator, String owner, int ic, int ticket, @JsonProperty("dc:date") Instant date) {}
+      String operator,
+      String owner,
+      int ic,
+      int ticket,
+      @JsonProperty("dc:date") Instant date,
+      @Nullable Instant fetchedAt) {}
 
   record Result<T>(
       String source,
@@ -320,7 +327,7 @@ final class OdptRelay {
     var index = links(trip.feed());
     var result = trip.feed().request(FeedType.FARES, () -> findFare(trip, index));
     Instant now = clock.instant();
-    if (!result.isEmpty()) return lasting(result, now, 30);
+    if (!result.isEmpty()) return lasting(result, now, 7);
     Instant until = now.plus(Duration.ofDays(1));
     return new Saved<>(result, until, until);
   }
@@ -344,7 +351,14 @@ final class OdptRelay {
           int ic = row.path("odpt:icCardFare").asInt(-1);
           int ticket = row.path("odpt:ticketFare").asInt(-1);
           if (ic > 0 && ticket >= 0)
-            return List.of(new Fare(op.id(), op.owner(), ic, ticket, instant(row, "dc:date")));
+            return List.of(
+                new Fare(
+                    op.id(),
+                    op.owner(),
+                    ic,
+                    ticket,
+                    instant(row, "dc:date"),
+                    clock.instant().truncatedTo(ChronoUnit.SECONDS)));
         }
       }
     }

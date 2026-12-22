@@ -304,6 +304,31 @@ class FindApiTest {
     return tickets(asking(count, counter));
   }
 
+  private ResponseEntity<JsonNode> pass(String purpose, byte[] challenge, int counter)
+      throws Exception {
+    var body =
+        request(
+            "{\"purpose\":\"" + purpose + "\",\"challenge\":\"" + encode(challenge) + "\"}",
+            counter);
+    return client.post().uri("/api/odpt/pass").body(body).retrieve().toEntity(JsonNode.class);
+  }
+
+  @Test
+  void provenAppReceivesAPassAndAnotherPurposeSpendsNothing() throws Exception {
+    var first = issue();
+    var given = contracts.capture("feed-pass", () -> pass("feed", first, 1)).value();
+    assertThat(given.getStatusCode().value()).isEqualTo(200);
+    assertThat(given.getHeaders().getCacheControl()).isEqualTo("no-store");
+    assertThat(given.getBody().propertyNames()).containsExactlyInAnyOrder("pass", "expiresAt");
+    assertThat(given.getBody().get("expiresAt").asString()).isEqualTo("2026-01-02T00:00:00Z");
+    var challenge = issue();
+    var other = pass("tickets", challenge, 2);
+    assertThat(other.getStatusCode().value()).isEqualTo(400);
+    assertThat(other.getBody().toString()).isEqualTo("{\"error\":\"feed_pass\"}");
+    assertThat(pass("feed", challenge, 2).getStatusCode().value()).isEqualTo(200);
+    assertThat(pass("feed", challenge, 3).getStatusCode().is4xxClientError()).isTrue();
+  }
+
   @Test
   void provenAppReceivesTicketsThatCannotBeTracedToItsKey() throws Exception {
     try {

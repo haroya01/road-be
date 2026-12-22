@@ -13,6 +13,7 @@ import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -311,7 +312,7 @@ class OdptRelayTest {
   }
 
   @Test
-  void directionalFareUsesStationUrisAndLastsThirtyDays() {
+  void directionalFareUsesStationUrisAndLastsAWeek() {
     server.body =
         """
       [{"odpt:fromStation":"odpt.Station:Toei.Shinjuku.A","odpt:toStation":"odpt.Station:Toei.Shinjuku.B",
@@ -323,6 +324,7 @@ class OdptRelayTest {
     assertThat(fare.owner()).isEqualTo("都営");
     assertThat(fare.ticket()).isEqualTo(200);
     assertThat(fare.ic()).isEqualTo(198);
+    assertThat(fare.fetchedAt()).isEqualTo(NOW.truncatedTo(ChronoUnit.SECONDS));
     assertThat(
             server.requests.stream()
                 .anyMatch(
@@ -331,11 +333,12 @@ class OdptRelayTest {
                             && u.contains("odpt:toStation=odpt.Station:Toei.Shinjuku.B")))
         .isTrue();
     assertThat(relay.fares("s003667", "s003565").items()).isEmpty();
-    time.set(NOW.plus(Duration.ofDays(30)).minusMillis(1));
+    time.set(NOW.plus(Duration.ofDays(7)).minusMillis(1));
     relay.fares("s003565", "s003667");
     assertThat(server.count("RailwayFare")).isEqualTo(2);
-    time.set(NOW.plus(Duration.ofDays(30)));
-    relay.fares("s003565", "s003667");
+    time.set(NOW.plus(Duration.ofDays(7)));
+    assertThat(relay.fares("s003565", "s003667").items().getFirst().fetchedAt())
+        .isEqualTo(NOW.plus(Duration.ofDays(7)).truncatedTo(ChronoUnit.SECONDS));
     assertThat(server.count("RailwayFare")).isEqualTo(3);
   }
 

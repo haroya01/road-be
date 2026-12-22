@@ -53,6 +53,15 @@
       </tbody>
     </table>
     <p><small>요청과 오류는 서버를 다시 켜면 0부터 셉니다.</small></p>
+    <h2>공공데이터를 읽은 요청</h2>
+    <table class="counts">
+      <tbody>
+        <tr><th>우리 앱으로 확인됨</th><td th:text="${#numbers.formatInteger(access.passed,1,'COMMA')}"></td></tr>
+        <tr><th>확인 없이 옴</th><td th:text="${#numbers.formatInteger(access.missing,1,'COMMA')}"></td></tr>
+        <tr><th>확인이 틀리거나 지남</th><td th:text="${#numbers.formatInteger(access.refused,1,'COMMA')}"></td></tr>
+      </tbody>
+    </table>
+    <p><small th:text="${access.required} ? '확인되지 않은 요청은 거절합니다. 서버를 다시 켜면 0부터 셉니다.' : '지금은 확인되지 않은 요청에도 답합니다. 서버를 다시 켜면 0부터 셉니다.'"></small></p>
     <h2>공공데이터</h2>
     <p th:if="${feeds.empty}">서버를 켠 뒤 아직 받은 것이 없습니다. 앱이 열릴 때 받아 옵니다.</p>
     <table class="list" th:unless="${feeds.empty}">
