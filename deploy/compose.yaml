@@ -55,6 +55,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      ROAD_STATION_DIRECTORY: /var/lib/road-stations
       ODPT_TOKEN_FILE: /run/keys/current/standard
       ODPT_CHALLENGE_TOKEN_FILE: /run/keys/current/challenge
       APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
@@ -79,6 +80,7 @@ services:
       - ${STATE}/secrets/DB_PASSWORD:/run/secrets/DB_PASSWORD:ro
       - ${STATE}/keys:/run/keys:ro
       - ${STATE}/approvals:/run/road-admin
+      - ${STATE}/stations:/var/lib/road-stations
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -H \"Host: $$ROAD_API_HOST\" http://127.0.0.1:8080/actuator/health >/dev/null"]
       interval: 10s
