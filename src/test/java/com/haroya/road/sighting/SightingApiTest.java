@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 
 import com.haroya.road.common.ApiException;
+import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.record.api.PublicRecords;
 import com.haroya.road.sighting.api.SightingCounts;
@@ -49,6 +50,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
@@ -66,6 +68,8 @@ class SightingApiTest {
   @MockitoSpyBean SightingPhotoStore photos;
   @MockitoSpyBean PublicRecords records;
   @Autowired SightingCounts counts;
+  @Autowired ProfileReview review;
+  @Autowired TransactionTemplate tx;
   @Autowired JdbcTemplate jdbc;
   @Autowired QueryContracts contracts;
   @Autowired TestClock clock;
@@ -148,6 +152,108 @@ class SightingApiTest {
     error(
         contracts.capture("sighting-list-anonymous", () -> list("")).value(), 401, "unauthorized");
     error(list(UUID.randomUUID().toString()), 401, "unauthorized");
+  }
+
+  @Test
+  void visitorListRequiresAuthenticationAndAnExactMark() throws Exception {
+    error(measuredList("anonymous", "", marks.get(token)), 401, "unauthorized");
+    error(
+        measuredList("unknown", UUID.randomUUID().toString(), marks.get(token)),
+        401,
+        "unauthorized");
+    error(measuredList("missing", token, marks.get(token) + "x"), 404, "not_found");
+  }
+
+  @Test
+  void visitorListDistinguishesPrivateFromPublicEmptyAndMatchesProfileCount() throws Exception {
+    var viewer = register("viewer");
+    var mark = marks.get(token);
+    error(measuredList("private", viewer, mark), 404, "not_found");
+    publish();
+    try {
+      var empty = ok(measuredList("public", viewer, mark), 200);
+      assertThat(empty.isArray()).isTrue();
+      assertThat(empty.size()).isZero();
+      assertThat(counts.approvedBy(authors.getFirst())).isZero();
+      var first = ok(send(token, TYPE, jpeg, NOW.toString()), 201);
+      ok(send(viewer, TYPE, jpeg, null), 201);
+      var next = ok(send(token, OTHER, jpeg, null), 201);
+      var items = ok(measuredList("public", viewer, mark), 200);
+      assertThat(items.isArray()).isTrue();
+      assertThat(items.size()).isEqualTo(2);
+      assertThat(counts.approvedBy(authors.getFirst())).isEqualTo(items.size());
+      assertPublicItem(items.get(0), next);
+      assertPublicItem(items.get(1), first);
+    } finally {
+      withdraw();
+    }
+    error(measuredList("private", viewer, mark), 404, "not_found");
+    var own = ok(measuredList("owner", token, mark), 200);
+    assertThat(own.size()).isEqualTo(2);
+    assertThat(own.get(1).has("takenAt")).isFalse();
+  }
+
+  private static void assertPublicItem(JsonNode actual, JsonNode submitted) {
+    assertThat(actual.propertyNames()).containsExactlyInAnyOrder("id", "typeId");
+    assertThat(actual.get("id")).isEqualTo(submitted.get("id"));
+    assertThat(actual.get("typeId")).isEqualTo(submitted.get("typeId"));
+  }
+
+  @Test
+  void hiddenProfileLooksMissingToVisitorsUntilRestored() throws Exception {
+    var viewer = register("viewer");
+    var mark = marks.get(token);
+    var item = ok(send(token, TYPE, jpeg, null), 201);
+    publish();
+    try {
+      tx.executeWithoutResult(status -> review.setHidden(mark, true));
+      error(measuredList("missing", viewer, mark), 404, "not_found");
+      assertPublicItem(ok(measuredList("owner", token, mark), 200).get(0), item);
+      tx.executeWithoutResult(status -> review.setHidden(mark, false));
+      assertPublicItem(ok(measuredList("public", viewer, mark), 200).get(0), item);
+    } finally {
+      withdraw();
+    }
+  }
+
+  @Test
+  void visitorCannotSeeASubmissionMadeAfterWithdrawalDuringRead() throws Exception {
+    var viewer = register("viewer");
+    publish();
+    doAnswer(
+            call -> {
+              var summary = call.callRealMethod();
+              withdraw();
+              ok(send(token, TYPE, jpeg, NOW.toString()), 201);
+              return summary;
+            })
+        .doCallRealMethod()
+        .when(records)
+        .summary(authors.getFirst());
+    try {
+      var items = ok(peopleList(viewer, marks.get(token)), 200);
+      assertThat(items.isArray()).isTrue();
+      assertThat(items.isEmpty()).isTrue();
+      assertThat(counts.approvedBy(authors.getFirst())).isOne();
+      error(peopleList(viewer, marks.get(token)), 404, "not_found");
+    } finally {
+      withdraw();
+    }
+  }
+
+  private ResponseEntity<JsonNode> measuredList(String scenario, String bearer, String mark)
+      throws Exception {
+    int before = s3.reads();
+    var response =
+        contracts.capture("sighting-others-" + scenario, () -> peopleList(bearer, mark)).value();
+    assertThat(s3.reads()).isEqualTo(before);
+    return response;
+  }
+
+  private ResponseEntity<JsonNode> peopleList(String bearer, String mark) {
+    var call = client.get().uri("/api/people/{mark}/sightings", mark);
+    if (!bearer.isEmpty()) call.headers(h -> h.setBearerAuth(bearer));
+    return call.retrieve().toEntity(JsonNode.class);
   }
 
   @Test
@@ -249,7 +355,7 @@ class SightingApiTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  void eitherBlockDirectionDeniesBothSizesUntilUnblocked(boolean byOwner) throws Exception {
+  void eitherBlockDirectionDeniesListAndBothSizesUntilUnblocked(boolean byOwner) throws Exception {
     var viewer = register("viewer");
     var third = register("third");
     long id = submitPhoto();
@@ -259,12 +365,15 @@ class SightingApiTest {
       String blocked = byOwner ? viewer : token;
       block(HttpMethod.PUT, blocker, blocked);
       try {
+        error(measuredList("blocked", viewer, marks.get(token)), 404, "not_found");
+        assertThat(ok(measuredList("public", third, marks.get(token)), 200).size()).isOne();
         notFound(measuredPhoto("blocked", viewer, id, "thumb"));
         notFound(measuredPhoto("blocked", viewer, id, "full"));
         assertPhoto(photo(third, id, "thumb"), "thumb");
       } finally {
         block(HttpMethod.DELETE, blocker, blocked);
       }
+      assertThat(ok(measuredList("public", viewer, marks.get(token)), 200).size()).isOne();
       assertPhoto(photo(viewer, id, "full"), "full");
     } finally {
       withdraw();
