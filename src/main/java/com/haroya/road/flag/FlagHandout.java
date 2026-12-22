@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -55,10 +56,6 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
     boolean isNear() {
       return this != F;
     }
-
-    long expiresOn(long day) {
-      return day + (isNear() ? 7 : 30);
-    }
   }
 
   record Pick(long flagId, Slot slot, long expiresDay) {}
@@ -107,13 +104,16 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
     for (String station : taken.values()) {
       if (stations.containsKey(station)) chosen.add(stations.get(station));
     }
-    for (Slot slot : Slot.values()) {
-      if (taken.containsKey(slot)) continue;
-      Option next = farthest(pool, slot, chosen);
-      if (next != null) {
-        picks.add(new Pick(next.id, slot, slot.expiresOn(day)));
+    var vacant = EnumSet.allOf(Slot.class);
+    vacant.removeAll(taken.keySet());
+    for (boolean anywhere : new boolean[] {false, true}) {
+      for (Slot slot : List.copyOf(vacant)) {
+        Option next = farthest(pool, slot, chosen, anywhere);
+        if (next == null) continue;
+        picks.add(new Pick(next.id, slot, day + (next.near ? 7 : 30)));
         chosen.add(next.station);
         pool.remove(next);
+        vacant.remove(slot);
       }
     }
     return List.copyOf(picks);
@@ -143,11 +143,12 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
     return pool;
   }
 
-  private static Option farthest(List<Option> pool, Slot slot, List<Station> chosen) {
+  private static Option farthest(
+      List<Option> pool, Slot slot, List<Station> chosen, boolean anywhere) {
     Option best = null;
     double bestDistance = -1;
     for (Option option : pool) {
-      if (option.near != slot.isNear()) {
+      if (!anywhere && option.near != slot.isNear()) {
         continue;
       }
       double nearest = Double.POSITIVE_INFINITY;
