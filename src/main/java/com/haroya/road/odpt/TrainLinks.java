@@ -142,14 +142,13 @@ record TrainLinks(int number, String line, List<String> path) {
   }
 
   private String target(Destination destination) {
-    String station = destination.stationId();
-    if (station != null && path.contains(station)) return station;
     String code = destination.code().replace("odpt.Station:", "");
+    String station = destination.stationId();
     return EXITS.stream()
         .filter(row -> row[0].equals(line) && code.startsWith(row[1] + "."))
         .map(row -> row[2])
         .findFirst()
-        .orElse(null);
+        .orElse(station != null && path.contains(station) ? station : null);
   }
 
   static List<List<Stop>> link(List<List<Call>> board) {

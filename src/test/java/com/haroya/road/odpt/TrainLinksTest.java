@@ -179,6 +179,26 @@ class TrainLinksTest {
   }
 
   @Test
+  void throughTrainLeavesAtTheBranchEvenIfItsDestinationIsAlsoOnTheLine() {
+    var path = TrainRoute.path("25b1faa626");
+    var order = path.getFirst().equals("s003390") ? path : path.reversed();
+    int nerima = order.indexOf("s003328");
+    var calls = new HashMap<String, List<Call>>();
+    var home = new Destination("odpt.Station:Seibu.Ikebukuro.Ikebukuro", order.getFirst());
+    var subway = new Destination("odpt.Station:TokyoMetro.Yurakucho.Ikebukuro", order.getFirst());
+    for (int i = nerima + 2; i > 0; i--)
+      calls.put(
+          order.get(i),
+          new ArrayList<>(List.of(new Call(600 - 2 * i, "Local", home, null, false))));
+    calls.get(order.get(nerima + 2)).add(new Call(700, "Local", subway, null, false));
+    calls.get(order.get(nerima + 1)).add(new Call(702, "Local", subway, null, false));
+    var trains = new TrainLinks(7, "25b1faa626", path).trains(Map.of("In", calls));
+    assertThat(trains)
+        .extracting(t -> t.legs().getFirst().depart() / 60, t -> t.legs().getLast().to())
+        .contains(tuple(700, order.get(nerima)));
+  }
+
+  @Test
   void unknownWayOrUnknownRideIsLeftOut() {
     var away = new Destination("odpt.Station:Other.Line.Far", null);
     train("Out", "Local", away, null, new int[] {0, 1}, 600, 602);

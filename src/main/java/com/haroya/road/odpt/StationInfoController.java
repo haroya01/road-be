@@ -72,8 +72,9 @@ class StationInfoController {
   @GetMapping("/api/stations/{id}/info")
   ResponseEntity<Info> info(@PathVariable String id) {
     var now = clock.instant();
-    var day = ServiceDay.at(now);
-    int minute = day.minute(now);
+    var local = now.atZone(ServiceDay.TOKYO);
+    var service = ServiceDay.at(now);
+    int minute = service.minute(now);
     var passengers = new ArrayList<Passenger>();
     var boards = new ArrayList<Board>();
     var exits = new ArrayList<Exit>();
@@ -83,8 +84,8 @@ class StationInfoController {
                 Object[].class)
             .setParameter("active", now.isBefore(end))
             .setParameter("id", id)
-            .setParameter("day", day.calendar())
-            .setParameter("separate", day.separate())
+            .setParameter("day", service.calendar())
+            .setParameter("separate", service.separate())
             .getResultList();
     for (var pair : rows) {
       var row = (StationData) pair[0];
@@ -100,7 +101,7 @@ class StationInfoController {
                   s.year(),
                   s.journeys(),
                   s.includeAlighting(),
-                  now.atZone(ServiceDay.TOKYO).getYear() - s.year() > 5));
+                  local.getYear() - s.year() > 5));
         }
         case "Exits" -> {
           var e = mapper.readValue(row.payload, Exits.class);
@@ -131,10 +132,10 @@ class StationInfoController {
         .cacheControl(CacheControl.noStore())
         .body(
             new Info(
-                day.date(),
-                day.calendar(),
+                service.date(),
+                service.calendar(),
                 true,
-                day.unverified(),
+                service.unverified(),
                 validUntil,
                 passengers,
                 boards,

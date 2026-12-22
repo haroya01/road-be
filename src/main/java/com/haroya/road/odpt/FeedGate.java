@@ -23,6 +23,7 @@ class FeedGate implements HandlerInterceptor, FeedAccess {
     "/api/lines/*/delays",
     "/api/lines/*/running"
   };
+  static final String[] REQUIRED = {"/api/stations/*/timetable/*"};
   private final FeedPasses passes;
   private final boolean required;
   private final LongAdder passed = new LongAdder();
@@ -37,6 +38,20 @@ class FeedGate implements HandlerInterceptor, FeedAccess {
   @Override
   public boolean preHandle(
       HttpServletRequest request, HttpServletResponse response, Object handler) {
+    return check(request, required);
+  }
+
+  HandlerInterceptor always() {
+    return new HandlerInterceptor() {
+      @Override
+      public boolean preHandle(
+          HttpServletRequest request, HttpServletResponse response, Object handler) {
+        return check(request, true);
+      }
+    };
+  }
+
+  private boolean check(HttpServletRequest request, boolean needed) {
     if (request.getDispatcherType() != DispatcherType.REQUEST) return true;
     String pass = request.getHeader(PASS);
     if (passes.valid(pass)) {
@@ -44,7 +59,7 @@ class FeedGate implements HandlerInterceptor, FeedAccess {
       return true;
     }
     (pass == null ? missing : refused).increment();
-    if (required) throw new ApiException(HttpStatus.UNAUTHORIZED, "feed_pass");
+    if (needed) throw new ApiException(HttpStatus.UNAUTHORIZED, "feed_pass");
     return true;
   }
 

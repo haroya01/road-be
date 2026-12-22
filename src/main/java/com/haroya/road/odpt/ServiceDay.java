@@ -54,19 +54,16 @@ record ServiceDay(LocalDate date, String calendar, String separate, boolean unve
     boolean special =
         (date.getMonthValue() == 12 && date.getDayOfMonth() >= 30)
             || (date.getMonthValue() == 1 && date.getDayOfMonth() <= 3);
-    boolean publicHoliday =
+    boolean holiday =
         special || date.getDayOfWeek().getValue() == 7 || HOLIDAYS.contains(date.toString());
-    boolean saturday = !publicHoliday && date.getDayOfWeek().getValue() == 6;
-    String calendar = publicHoliday || saturday ? "SaturdayHoliday" : "Weekday";
-    return new ServiceDay(
-        date,
-        calendar,
-        publicHoliday ? "Holiday" : saturday ? "Saturday" : calendar,
-        special || date.getYear() > 2027);
+    boolean saturday = !holiday && date.getDayOfWeek().getValue() == 6;
+    String calendar = holiday || saturday ? "SaturdayHoliday" : "Weekday";
+    String separate = holiday ? "Holiday" : saturday ? "Saturday" : calendar;
+    return new ServiceDay(date, calendar, separate, special || date.getYear() > 2027);
   }
 
   int second(Instant now) {
-    return (int) ChronoUnit.SECONDS.between(date.atStartOfDay(TOKYO).toInstant(), now);
+    return (int) ChronoUnit.SECONDS.between(date.atStartOfDay(TOKYO), now.atZone(TOKYO));
   }
 
   int minute(Instant now) {

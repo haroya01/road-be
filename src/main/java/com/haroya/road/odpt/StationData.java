@@ -47,7 +47,11 @@ class StationData {
       int journeys,
       boolean includeAlighting) {}
 
-  record Destination(String code, String stationId) {}
+  record Destination(String code, String stationId) {
+    Destination {
+      if (stationId == null) stationId = Destinations.station(code);
+    }
+  }
 
   record Departure(String time, int dayOffset, String trainType, List<Destination> destinations) {
     int minute() {
