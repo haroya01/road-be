@@ -137,6 +137,10 @@ final class OdptTokens implements com.haroya.road.odpt.api.OdptStatus {
     return feeds;
   }
 
+  synchronized String stationKey(boolean challenge) {
+    return read(challenge);
+  }
+
   private String read(boolean isChallenge) {
     String file = isChallenge ? challengeFile : standardFile;
     if (file.isBlank()) return isChallenge ? challenge : standard;

@@ -69,6 +69,13 @@
    "railways": {
      "Yurikamome": ["b325e9e631"]
    }},
+  {"id": "Odakyu", "owner": "小田急", "credit": "小田急電鉄", "challenge": true, "feeds": [],
+   "lines": ["655f3e84e3", "bb8f2f1e4c", "35d588dd5d"],
+   "railways": {
+     "Odawara": ["655f3e84e3"],
+     "Tama": ["bb8f2f1e4c"],
+     "Enoshima": ["35d588dd5d"]
+   }},
   {"id": "Keio", "owner": "京王電鉄", "credit": "京王電鉄", "challenge": true, "feeds": ["TRAINS", "NOTICES", "FARES"],
    "lines": [
      "2b20b4008e", "a3f9b86490", "9a820b3fe5", "45fe997144", "e41ce6fc27", "3843421f07"
