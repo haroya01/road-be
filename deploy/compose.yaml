@@ -33,6 +33,7 @@ services:
       - --temptable-max-ram=32M
       - --mysqlx=OFF
       - --binlog-expire-logs-seconds=172800
+      - --max-binlog-size=64M
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$$(cat /run/secrets/password) mysql -h127.0.0.1 -uroad road -e 'SELECT 1' >/dev/null"]
       interval: 10s
