@@ -31,6 +31,31 @@ class StackTest(unittest.TestCase):
         self.assertIn("DeletionPolicy: Retain", data)
         self.assertIn("UpdateReplacePolicy: Retain", data)
 
+    def test_only_approved_production_deploys_assume_the_release_role(self):
+        role = section("  ReleaseRole:\n", "Outputs:")
+        self.assertIn(
+            "token.actions.githubusercontent.com:sub: "
+            "repo:haroya01/road-be:environment:production\n",
+            role,
+        )
+        self.assertNotIn("StringLike", role)
+        workflow = (ROOT.parent / ".github/workflows/release.yml").read_text()
+        self.assertEqual(workflow.count("id-token: write"), 1)
+        self.assertIn("name: production", workflow.split("  deploy:\n", 1)[1])
+
+    def test_buckets_refuse_plain_http(self):
+        for bucket in ("Photos", "Backups"):
+            policy = section(f"  {bucket}Policy:\n", "aws:SecureTransport: 'false'")
+            self.assertIn("Effect: Deny", policy)
+            self.assertIn(f"Bucket: !Ref {bucket}", policy)
+
+    def test_spending_is_watched_from_the_first_day(self):
+        budget = section("  Spending:\n", "  Alerts:\n")
+        self.assertNotIn("Condition:", budget)
+        self.assertIn("ACTUAL", budget)
+        self.assertIn("FORECASTED", budget)
+        self.assertEqual(budget.count("Address: !Ref Contact"), 2)
+
     def test_provider_choice_and_attest(self):
         self.assertIn(
             "Condition: CreateProvider", section("  GitHub:\n", "  ReleaseRole:\n")
