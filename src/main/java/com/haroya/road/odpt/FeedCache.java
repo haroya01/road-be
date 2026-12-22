@@ -15,7 +15,7 @@ final class FeedCache<K, V> {
   private final InstantSource clock;
   private final int capacity;
   private final LinkedHashMap<K, Entry<V>> entries = new LinkedHashMap<>(16, 0.75f, true);
-  private final Map<K, CompletableFuture<V>> loading = new HashMap<>();
+  private final Map<K, CompletableFuture<Entry<V>>> loading = new HashMap<>();
 
   FeedCache(InstantSource clock, int capacity) {
     this.clock = clock;
@@ -23,11 +23,15 @@ final class FeedCache<K, V> {
   }
 
   V get(K key, Supplier<Entry<V>> load) {
-    CompletableFuture<V> pending;
+    return getEntry(key, load).value();
+  }
+
+  Entry<V> getEntry(K key, Supplier<Entry<V>> load) {
+    CompletableFuture<Entry<V>> pending;
     boolean leader;
     synchronized (this) {
       var cached = entries.get(key);
-      if (cached != null && clock.instant().isBefore(cached.until())) return cached.value();
+      if (cached != null && clock.instant().isBefore(cached.until())) return cached;
       entries.remove(key);
       leader = !loading.containsKey(key);
       pending = loading.computeIfAbsent(key, k -> new CompletableFuture<>());
@@ -39,7 +43,7 @@ final class FeedCache<K, V> {
           entries.put(key, entry);
           if (entries.size() > capacity) entries.pollFirstEntry();
         }
-        pending.complete(entry.value());
+        pending.complete(entry);
       } catch (RuntimeException | Error failure) {
         pending.completeExceptionally(failure);
         throw failure;

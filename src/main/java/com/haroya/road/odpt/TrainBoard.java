@@ -1,13 +1,17 @@
 package com.haroya.road.odpt;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import java.time.Duration;
+import com.haroya.road.common.ApiException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import tools.jackson.databind.JsonNode;
 
 record TrainBoard(
@@ -19,12 +23,17 @@ record TrainBoard(
     Instant asOf,
     Instant validUntil,
     int effectiveIntervalSec,
-    List<Train> items) {
+    @JsonInclude(JsonInclude.Include.NON_NULL) Instant nextUpdateAt,
+    List<Train> items,
+    Map<String, Integer> dropped) {
   private static final String SHINJUKU = "8bc738b932";
   private static final Map<String, String> KINDS =
       Map.ofEntries(
           Map.entry("Local", "各停"),
           Map.entry("Rapid", "快速"),
+          Map.entry("ChuoSpecialRapid", "中央特快"),
+          Map.entry("SpecialRapid", "特別快速"),
+          Map.entry("OmeSpecialRapid", "青梅特快"),
           Map.entry("Express", "急行"),
           Map.entry("SemiExpress", "準急"),
           Map.entry("LimitedExpress", "特急"),
@@ -50,7 +59,22 @@ record TrainBoard(
       Integer delaySeconds,
       String delayScope,
       Instant delayAt,
-      Instant validUntil) {
+      Instant validUntil,
+      String railway,
+      String railDirection,
+      List<String> viaRailway,
+      Integer carComposition,
+      String trainType,
+      Instant providerValidUntil) {
+    Train {
+      Objects.requireNonNull(line);
+      Objects.requireNonNull(from);
+      Objects.requireNonNull(number);
+      Objects.requireNonNull(positionAt);
+      Objects.requireNonNull(validUntil);
+      viaRailway = viaRailway == null ? List.of() : List.copyOf(viaRailway);
+    }
+
     @JsonProperty(value = "dc:date", access = JsonProperty.Access.READ_ONLY)
     Instant date() {
       return positionAt;
@@ -62,88 +86,157 @@ record TrainBoard(
     }
   }
 
-  record Batch(Instant fetched, Instant until, int interval, boolean shinjuku, List<Train> items) {}
+  record Batch(
+      Instant fetched,
+      Instant until,
+      int interval,
+      boolean shinjuku,
+      List<Train> items,
+      Map<String, Integer> dropped) {
+    Batch {
+      Objects.requireNonNull(fetched);
+      Objects.requireNonNull(until);
+      items = List.copyOf(items);
+      dropped = dropped == null ? Map.of() : Map.copyOf(dropped);
+    }
+
+    Instant nextUpdateAt() {
+      return fetched.plusSeconds(interval);
+    }
+  }
 
   static TrainBoard combine(String source, List<Batch> batches, Instant now, boolean once) {
     Instant asOf =
         batches.stream().map(Batch::fetched).min(Comparator.naturalOrder()).orElseThrow();
-    Instant end = batches.stream().map(Batch::until).min(Comparator.naturalOrder()).orElseThrow();
-    int interval = batches.stream().mapToInt(Batch::interval).min().orElseThrow();
+    int interval =
+        Math.max(
+            Operator.FeedType.TRAINS.minimumSeconds(),
+            batches.stream().mapToInt(Batch::interval).min().orElseThrow());
+    Instant nextUpdateAt =
+        once
+            ? null
+            : batches.stream()
+                .map(Batch::nextUpdateAt)
+                .min(Comparator.naturalOrder())
+                .orElseThrow();
     var allowed =
         batches.stream().anyMatch(Batch::shinjuku) ? List.of(SHINJUKU) : List.<String>of();
-    var items =
-        batches.stream()
-            .flatMap(
-                b ->
-                    b.items().stream()
-                        .filter(t -> (once ? b.fetched() : now).isBefore(t.validUntil())))
-            .distinct()
-            .limit(2000)
-            .toList();
+    var items = new LinkedHashSet<Train>();
+    var dropped = new HashMap<String, Integer>();
+    for (var batch : batches) {
+      batch.dropped().forEach((name, count) -> dropped.merge(name, count, Integer::sum));
+      for (var item : batch.items()) {
+        String reason = null;
+        if (!(once ? batch.fetched() : now).isBefore(item.validUntil())) reason = "expired";
+        else if (item.railway() == null
+            && ("JR-East".equals(item.operator())
+                || (item.to() != null
+                    && !TrainRoute.adjacent(item.line(), item.from(), item.to()))))
+          reason = "legacyRoute";
+        else if (items.contains(item)) reason = "duplicate";
+        else if (items.size() >= 2000) reason = "limit";
+        if (reason == null) items.add(item);
+        else dropped.merge(reason, 1, Integer::sum);
+      }
+    }
+    Instant end = items.stream().map(Train::validUntil).max(Comparator.naturalOrder()).orElse(asOf);
     return new TrainBoard(
-        source, 2, "all", items.size() < 2000, allowed, asOf, end, interval, items);
+        source,
+        2,
+        "all",
+        items.size() < 2000,
+        allowed,
+        asOf,
+        end,
+        interval,
+        nextUpdateAt,
+        List.copyOf(items),
+        Map.copyOf(dropped));
   }
 
   static FeedStore.Saved<Batch> parse(
       Operator op, StationIndex.Links links, List<JsonNode> rows, Instant now) {
-    Instant end = Instant.MAX;
-    int interval = Integer.MAX_VALUE;
-    for (var row : rows) {
-      Instant valid = OdptRelay.instant(row, "dc:valid");
-      if (valid != null && valid.isBefore(end)) end = valid;
-      int frequency = row.path("odpt:frequency").asInt(0);
-      if (frequency > 0) interval = Math.min(interval, frequency);
-    }
-    if (!end.isAfter(now)) throw OdptError.UNAVAILABLE.exception();
-    if (interval == Integer.MAX_VALUE) {
-      interval =
-          end.equals(Instant.MAX) ? 30 : Math.clamp(Duration.between(now, end).toSeconds(), 1, 120);
-    }
-    long lifetime = Math.min(120, 2L * interval);
-    if (end.isAfter(now.plusSeconds(lifetime))) end = now.plusSeconds(lifetime);
+    return parse(op, links, rows, now, Instant.MAX);
+  }
+
+  static FeedStore.Saved<Batch> parse(
+      Operator op, StationIndex.Links links, List<JsonNode> rows, Instant now, Instant accessEnd) {
+    int interval = FeedTime.interval(Operator.FeedType.TRAINS, rows);
     var items = new ArrayList<Train>();
+    var dropped = new HashMap<String, Integer>();
     for (var row : rows) {
-      var stamp = OdptRelay.instant(row, "dc:date");
-      if (stamp == null) continue;
-      String from = row.path("odpt:fromStation").asString("");
-      String to = row.path("odpt:toStation").asString("");
-      for (var line : links.lines(row.path("odpt:railway").asString(""))) {
-        if (!line.stops().containsKey(from) || (!to.isBlank() && !line.stops().containsKey(to)))
-          continue;
-        var date = stamp.atZone(ZoneId.of("Asia/Tokyo")).minusHours(3).toLocalDate();
-        int seconds = row.path("odpt:delay").asInt(-1);
-        Integer delay = seconds >= 0 && seconds <= 86400 ? seconds : null;
-        var type = row.path("odpt:trainType").asString("");
-        var destination = row.path("odpt:destinationStation");
-        if (destination.isArray()) destination = destination.path(0);
-        Instant expires = stamp.plusSeconds(lifetime);
-        if (end.isBefore(expires)) expires = end;
-        items.add(
-            new Train(
-                line.id(),
-                row.path("odpt:trainNumber").asString(""),
-                line.stops().get(from),
-                line.stops().get(to),
-                links.ids().get(destination.asString("")),
-                KINDS.get(type.substring(type.lastIndexOf('.') + 1)),
-                op.id(),
-                "odptTrain",
-                date.toString(),
-                stamp,
-                to.isBlank() ? "nearStation" : "between",
-                delay,
-                delay == null ? null : "run",
-                delay == null ? null : stamp,
-                expires));
-        break;
+      String reason;
+      try {
+        reason = add(op, links, row, now, accessEnd, items);
+      } catch (ApiException malformed) {
+        reason = "invalidDate";
       }
+      if (reason != null) dropped.merge(reason, 1, Integer::sum);
     }
     boolean allowed =
-        links.railways().values().stream()
-            .flatMap(List::stream)
-            .anyMatch(l -> l.id().equals(SHINJUKU));
-    var batch = new Batch(now, end, interval, allowed, List.copyOf(items));
-    Instant refresh = now.plusSeconds(interval);
-    return new FeedStore.Saved<>(batch, end.isBefore(refresh) ? end : refresh, end);
+        links.lines("odpt.Railway:Toei.Shinjuku").stream()
+            .anyMatch(line -> line.id().equals(SHINJUKU));
+    Instant end = items.stream().map(Train::validUntil).max(Comparator.naturalOrder()).orElse(now);
+    var batch = new Batch(now, end, interval, allowed, items, dropped);
+    return new FeedStore.Saved<>(batch, batch.nextUpdateAt(), end);
+  }
+
+  private static String add(
+      Operator op,
+      StationIndex.Links links,
+      JsonNode row,
+      Instant now,
+      Instant accessEnd,
+      List<Train> items) {
+    Instant stamp = FeedTime.reportedAt(row, now);
+    if (stamp == null) return "invalidDate";
+    Instant provider = FeedTime.validity(row);
+    int lifetime = Math.clamp(2L * FeedTime.frequency(row), 120, 300);
+    Instant expires =
+        FeedTime.earlier(FeedTime.earlier(stamp.plusSeconds(lifetime), provider), accessEnd);
+    if (!now.isBefore(expires)) return "expired";
+    String railway = row.path("odpt:railway").asString("");
+    var end = row.path("odpt:toStation");
+    if (!end.isMissingNode() && !end.isNull() && !end.isString()) return "unknownTo";
+    var route =
+        TrainRoute.resolve(
+            op, links, railway, row.path("odpt:fromStation").asString(""), end.asString(""));
+    if (route.failure() != null) return route.failure();
+    var date = stamp.atZone(ZoneId.of("Asia/Tokyo")).minusHours(3).toLocalDate();
+    int seconds = row.path("odpt:delay").asInt(-1);
+    Integer delay = seconds >= 0 && seconds <= 86400 ? seconds : null;
+    String type = row.path("odpt:trainType").asString("");
+    var destination = row.path("odpt:destinationStation");
+    if (destination.isArray()) destination = destination.path(0);
+    var via = row.path("odpt:viaRailway");
+    List<String> railways =
+        via.isArray()
+            ? via.values().stream().filter(JsonNode::isString).map(JsonNode::asString).toList()
+            : via.isString() ? List.of(via.asString()) : List.of();
+    int cars = row.path("odpt:carComposition").asInt(0);
+    items.add(
+        new Train(
+            route.line(),
+            row.path("odpt:trainNumber").asString(""),
+            route.from(),
+            route.to(),
+            links.destination(destination.asString("")),
+            KINDS.get(type.substring(type.lastIndexOf('.') + 1)),
+            op.id(),
+            "odptTrain",
+            date.toString(),
+            stamp,
+            route.to() == null ? "nearStation" : "between",
+            delay,
+            delay == null ? null : "run",
+            delay == null ? null : stamp,
+            expires,
+            railway,
+            row.path("odpt:railDirection").asString(null),
+            railways,
+            cars > 0 ? cars : null,
+            type.isBlank() ? null : type,
+            provider));
+    return null;
   }
 }

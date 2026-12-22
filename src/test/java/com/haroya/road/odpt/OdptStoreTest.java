@@ -125,15 +125,15 @@ class OdptStoreTest {
     assertThat(notices.complete()).isTrue();
     assertThat(notices.items()).extracting(OdptRelay.Notice::operator).containsExactly("Keio");
     relay.fares("s004674", "s004714");
-    assertThat(server.count("Train")).isEqualTo(3);
-    assertThat(server.count("TrainInformation")).isEqualTo(5);
+    assertThat(server.count("Train")).isEqualTo(4);
+    assertThat(server.count("TrainInformation")).isEqualTo(6);
     assertThat(server.callsFor("Keio")).isEqualTo(3);
     assertThat(server.callsFor("JR-East")).isEqualTo(2);
     assertThat(server.callsFor("Tobu")).isEqualTo(3);
-    assertThat(server.callsFor("Keikyu")).isEqualTo(2);
-    assertThat(server.callsFor("Seibu")).isEqualTo(2);
+    assertThat(server.callsFor("Keikyu")).isEqualTo(3);
+    assertThat(server.callsFor("Seibu")).isOne();
     assertThat(server.callsFor("Sotetsu")).isOne();
-    assertThat(server.callsFor("Tokyu")).isEqualTo(2);
+    assertThat(server.callsFor("Tokyu")).isOne();
     assertThat(server.callsFor("Toei")).isZero();
   }
 
@@ -166,7 +166,7 @@ class OdptStoreTest {
     else configure(profiles, "Toei", "road.odpt.once=" + !profiles.equals("local"));
     server.body = OdptRelayTest.TRAIN;
     relay.trains();
-    time.set(NOW.plusSeconds(30));
+    time.set(NOW.plusSeconds(60));
     relay.trains();
     assertThat(server.count("Train")).isEqualTo(2);
     assertThat(count()).isOne();
@@ -186,6 +186,9 @@ class OdptStoreTest {
     server.body = OdptRelayTest.TRAIN;
     var board = contracts.capture("odpt-once-refresh", relay::trains).value();
     assertThat(board.items()).hasSize(1);
+    assertThat(mapper.valueToTree(board).has("nextUpdateAt")).isFalse();
+    assertThat(mapper.valueToTree(notices).has("nextUpdateAt")).isFalse();
+    assertThat(mapper.valueToTree(first).has("nextUpdateAt")).isFalse();
     assertThat(count()).isEqualTo(5);
     for (int step = 0; step < 3; step++) {
       if (step == 1) {
@@ -245,9 +248,10 @@ class OdptStoreTest {
     assertThatThrownBy(relay::trains).isInstanceOf(ApiException.class);
     assertThat(count()).isOne();
     server.status = 200;
-    time.set(NOW.plusMillis(29999));
+    time.set(NOW.plusMillis(59999));
     assertThatThrownBy(relay::trains).isInstanceOf(ApiException.class);
-    time.set(NOW.plusSeconds(30));
+    time.set(NOW.plusSeconds(60));
+    server.body = OdptRelayTest.TRAIN.replace("02:59:59", "03:00:59");
     assertThat(relay.trains().items()).hasSize(1);
     time.set(NOW.plusSeconds(90));
     assertThat(relay.trains().items()).hasSize(1);
@@ -299,11 +303,17 @@ class OdptStoreTest {
           if (uri.contains("Keio") && uri.contains(path)) time.set(end);
           return false;
         };
-    var result = relay.notices();
-    assertThat(result.items()).extracting(OdptRelay.Notice::operator).containsExactly("Toei");
-    assertThat(result.source()).doesNotContain("京王電鉄");
-    assertThat(result.complete()).isTrue();
-    assertThat(server.callsFor("Keio")).isEqualTo(path.contains("Railway") ? 1 : 2);
+    if (path.contains("Railway")) {
+      server.body =
+          OdptRelayTest.TRAIN.replace("2026-12-22T02:59:59+0900", time.instant().toString());
+      assertThat(relay.trains().source()).doesNotContain("京王電鉄");
+    } else {
+      var result = relay.notices();
+      assertThat(result.items()).extracting(OdptRelay.Notice::operator).containsExactly("Toei");
+      assertThat(result.source()).doesNotContain("京王電鉄");
+      assertThat(result.complete()).isTrue();
+    }
+    assertThat(server.callsFor("Keio")).isOne();
     assertThat(jdbc.queryForList("select kind from odpt_feeds where challenge=true", String.class))
         .doesNotContain("NOTICES");
   }
@@ -451,14 +461,15 @@ class OdptStoreTest {
 
   @ParameterizedTest
   @ValueSource(ints = {30, 120, 240})
-  void noticeUsesEarlierHintWithOneMinuteFloorAndNeverFallsBack(int frequency) throws IOException {
+  void noticeUsesFrequencyWithTwoMinuteFloorAndNeverFallsBack(int frequency) throws IOException {
     server.body = NOTICE.replace("120", Integer.toString(frequency));
     var first = relay.notices();
-    int ttl = Math.clamp(frequency, 60, 180);
+    int ttl = Math.max(frequency, 120);
     relay = restart("Toei");
     server.status = 503;
     time.set(NOW.plusSeconds(ttl).minusMillis(1));
-    assertThat(relay.notices()).isEqualTo(first);
+    if (ttl > 180) assertThat(relay.notices().items()).isEmpty();
+    else assertThat(relay.notices()).isEqualTo(first);
     time.set(NOW.plusSeconds(ttl));
     assertThatThrownBy(relay::notices).isInstanceOf(ApiException.class);
     time.set(NOW.plusSeconds(ttl + 29));
@@ -469,11 +480,11 @@ class OdptStoreTest {
   @Test
   void expiredNoticeAndPositionsCannotBeReused() {
     server.body = NOTICE.replace("18:02:59", "17:59:59");
-    assertThatThrownBy(relay::notices).isInstanceOf(ApiException.class);
+    assertThat(relay.notices().items()).isEmpty();
     server.body = OdptRelayTest.TRAIN;
     assertThat(relay.trains().items()).hasSize(1);
     server.status = 500;
-    time.set(NOW.plusSeconds(30));
+    time.set(NOW.plusSeconds(60));
     assertThatThrownBy(relay::trains).isInstanceOf(ApiException.class);
     assertThatThrownBy(relay::trains).isInstanceOf(ApiException.class);
     assertThat(server.count("Train")).isEqualTo(2);
@@ -501,7 +512,7 @@ class OdptStoreTest {
     relay = restart("Toei,Keio");
     relay.notices();
     assertThat(server.callsFor("Toei")).isZero();
-    assertThat(server.callsFor("Keio")).isEqualTo(2);
+    assertThat(server.callsFor("Keio")).isOne();
   }
 
   @Test
@@ -541,14 +552,14 @@ class OdptStoreTest {
         {"railways":{"odpt.Railway:Toei.Shinjuku":[null]},"ids":{}}
         """);
     relay = restart("Toei");
-    server.body = NOTICE;
-    assertThat(relay.notices().items()).hasSize(1);
+    server.body = OdptRelayTest.TRAIN;
+    assertThat(relay.trains().items()).hasSize(1);
     assertThat(server.count("Railway")).isEqualTo(2);
   }
 
   @Test
   void positionExpiresWithinAFreshBatch() {
-    server.body = OdptRelayTest.TRAIN.replace("02:59:59", "02:59:00");
+    server.body = OdptRelayTest.TRAIN.replace("02:59:59", "02:58:00");
     assertThat(relay.trains().items()).hasSize(1);
     time.set(NOW.plusSeconds(1));
     assertThat(relay.trains().items()).isEmpty();
@@ -607,6 +618,34 @@ class OdptStoreTest {
     relay = restart("Toei");
     assertThat(fare().items().getFirst().ic()).isEqualTo(205);
     assertThat(server.count("RailwayFare")).isEqualTo(3);
+  }
+
+  @Test
+  void onceReadsPreviousPayloadsWithoutNetwork() {
+    configure("local", "Toei");
+    server.body = OdptRelayTest.TRAIN;
+    relay.trains();
+    server.body = NOTICE;
+    relay.notices();
+    jdbc.update(
+        "update odpt_feeds set payload=? where operator_id='Toei' and kind='NOTICES'",
+        """
+      [{"operator":"Toei","line":"8bc738b932","text":"以前","status":null,"dc:date":null}]
+      """);
+    jdbc.update(
+        "update odpt_feeds set payload=? where operator_id='Toei' and kind='TRAINS'",
+        """
+      {"fetched":"2026-12-21T17:59:59Z","until":"2026-12-21T18:00:59Z","interval":30,"shinjuku":true,
+      "items":[{"line":"8bc738b932","number":"old","from":"s003565","to":null,"destination":null,
+      "kind":null,"operator":"Toei","sourceKind":"odptTrain","serviceDay":"2026-12-21",
+      "positionAt":"2026-12-21T17:59:59Z","positionKind":"nearStation","delaySeconds":null,
+      "delayScope":null,"delayAt":null,"validUntil":"2026-12-21T18:00:59Z","delay":null,"dc:date":"2026-12-21T17:59:59Z"}]}
+      """);
+    server.requests.clear();
+    configure("local", "Toei");
+    assertThat(relay.trains().items().getFirst().number()).isEqualTo("old");
+    assertThat(relay.notices().items().getFirst().text()).isEqualTo("以前");
+    assertThat(server.requests).isEmpty();
   }
 
   private int count() {

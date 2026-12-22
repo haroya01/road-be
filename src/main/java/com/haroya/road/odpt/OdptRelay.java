@@ -2,6 +2,7 @@ package com.haroya.road.odpt;
 
 import static com.haroya.road.odpt.OdptError.UNAVAILABLE;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.haroya.road.common.ApiException;
 import com.haroya.road.odpt.FeedStore.Saved;
@@ -13,7 +14,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -71,13 +71,51 @@ final class OdptRelay {
       String line,
       String text,
       String status,
-      @JsonProperty("dc:date") Instant date) {}
+      @JsonProperty("dc:date") Instant date,
+      String railway,
+      String cause,
+      String range,
+      String stationFrom,
+      String stationTo,
+      String railDirection,
+      Instant timeOfOrigin,
+      Instant checkedAt,
+      Instant providerValidUntil,
+      Instant validUntil) {
+    Notice {
+      Objects.requireNonNull(operator);
+      Objects.requireNonNull(text);
+    }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    String scope() {
+      return line == null ? "operator" : "line";
+    }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    String category() {
+      if (status == null || status.isBlank())
+        return text.strip().equals("平常運転") ? "normal" : "unknown";
+      return switch (status) {
+        case "平常運転" -> "normal";
+        case "お知らせ" -> "information";
+        case "遅延" -> "delay";
+        case "運転見合わせ" -> "suspended";
+        case "一部運休" -> "partialCancellation";
+        default -> "unknown";
+      };
+    }
+  }
 
   record Fare(
       String operator, String owner, int ic, int ticket, @JsonProperty("dc:date") Instant date) {}
 
   record Result<T>(
-      String source, boolean complete, @JsonProperty("dc:date") Instant date, List<T> items) {}
+      String source,
+      boolean complete,
+      @JsonProperty("dc:date") Instant date,
+      List<T> items,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Instant nextUpdateAt) {}
 
   private record Trip(Feed feed, String from, String to) {}
 
@@ -101,54 +139,54 @@ final class OdptRelay {
     return feed.request(
         FeedType.TRAINS,
         () ->
-            TrainBoard.parse(feed.operator(), index, client.rows(feed, "Train"), clock.instant()));
+            TrainBoard.parse(
+                feed.operator(),
+                index,
+                client.rows(feed, "Train"),
+                clock.instant(),
+                accessEnd(feed)));
   }
 
   Result<Notice> notices() {
     var batches = fetch(FeedType.NOTICES, op -> true, this::notices);
-    return result(batches, Notice::date);
+    Instant now = clock.instant();
+    var filtered = new LinkedHashMap<Feed, List<Notice>>();
+    Instant nextUpdateAt = null;
+    for (var batch : batches.data().entrySet()) {
+      var entry = batch.getValue();
+      if (!policy.once()) nextUpdateAt = FeedTime.earlier(nextUpdateAt, entry.until());
+      var items =
+          entry.value().stream()
+              .filter(
+                  item ->
+                      policy.once() || item.validUntil() == null || now.isBefore(item.validUntil()))
+              .toList();
+      filtered.put(batch.getKey(), items);
+    }
+    return result(new Batches<>(filtered, batches.complete()), Notice::date, nextUpdateAt);
   }
 
-  private List<Notice> notices(Feed feed) {
-    return notices.get(
+  private FeedCache.Entry<List<Notice>> notices(Feed feed) {
+    return notices.getEntry(
         feed,
         () ->
             stored(feed, FeedType.NOTICES, "", new TypeReference<>() {}, () -> loadNotices(feed)));
   }
 
-  private Saved<List<Notice>> loadNotices(Feed feed) {
-    var index = links(feed);
-    return feed.request(
-        FeedType.NOTICES, () -> parseNotices(feed, index, client.rows(feed, "TrainInformation")));
+  private Instant accessEnd(Feed feed) {
+    return feed.operator().challenge() ? policy.challengeEnd() : Instant.MAX;
   }
 
-  private Saved<List<Notice>> parseNotices(
-      Feed feed, StationIndex.Links index, List<JsonNode> rows) {
-    var items = new ArrayList<Notice>();
-    Instant now = clock.instant();
-    Instant until = Instant.MAX;
-    for (var row : rows) {
-      Instant valid = instant(row, "dc:valid");
-      if (valid != null && valid.isBefore(until)) until = valid;
-      int frequency = row.path("odpt:frequency").asInt(0);
-      if (frequency > 0 && now.plusSeconds(frequency).isBefore(until))
-        until = now.plusSeconds(frequency);
-      String text = row.at("/odpt:trainInformationText/ja").asString("");
-      if (text.isBlank()) continue;
-      for (var line : index.lines(row.path("odpt:railway").asString(""))) {
-        items.add(
-            new Notice(
-                feed.operator().id(),
-                line.id(),
-                text,
-                row.at("/odpt:trainInformationStatus/ja").asString(null),
-                instant(row, "dc:date")));
-      }
-    }
-    if (!until.isAfter(now)) throw UNAVAILABLE.exception();
-    Instant minimum = now.plusSeconds(60);
-    if (until.equals(Instant.MAX) || until.isBefore(minimum)) until = minimum;
-    return new Saved<>(List.copyOf(items), until, until);
+  private Saved<List<Notice>> loadNotices(Feed feed) {
+    return feed.request(
+        FeedType.NOTICES,
+        () -> {
+          var rows = client.rows(feed, "TrainInformation");
+          Instant now = clock.instant();
+          var parsed = NoticeBatch.parse(feed.operator(), rows, now, accessEnd(feed));
+          Instant refresh = now.plusSeconds(FeedTime.interval(FeedType.NOTICES, rows));
+          return new Saved<>(parsed.items(), refresh, refresh);
+        });
   }
 
   Result<Fare> fares(String from, String to) {
@@ -157,7 +195,7 @@ final class OdptRelay {
             FeedType.FARES,
             op -> !from.equals(to) && stations.serves(op, from) && stations.serves(op, to),
             feed -> fare(new Trip(feed, from, to)));
-    return result(batches, Fare::date);
+    return result(batches, Fare::date, null);
   }
 
   private List<Fare> fare(Trip trip) {
@@ -306,7 +344,8 @@ final class OdptRelay {
         + " 提供データを加工";
   }
 
-  private static <T> Result<T> result(Batches<List<T>> response, Function<T, Instant> stamp) {
+  private static <T> Result<T> result(
+      Batches<List<T>> response, Function<T, Instant> stamp, Instant nextUpdateAt) {
     var batches = response.data();
     var items = batches.values().stream().flatMap(List::stream).distinct().toList();
     Instant latest =
@@ -315,7 +354,7 @@ final class OdptRelay {
             .filter(Objects::nonNull)
             .max(Comparator.naturalOrder())
             .orElse(null);
-    return new Result<>(source(batches.keySet()), response.complete(), latest, items);
+    return new Result<>(source(batches.keySet()), response.complete(), latest, items, nextUpdateAt);
   }
 
   static Instant instant(JsonNode row, String name) {
