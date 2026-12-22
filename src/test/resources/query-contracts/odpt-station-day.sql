@@ -1,0 +1,1 @@
+select sd1_0.payload,sr1_0.timetables_fetched_at from odpt_station_info sd1_0 join odpt_station_imports sr1_0 on sd1_0.operator_id=sr1_0.operator_id where sd1_0.station_id=? and sd1_0.service_day in (?,?) and (sr1_0.challenge=false or ?=true) order by sd1_0.operator_id,sd1_0.code
