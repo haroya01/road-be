@@ -11,6 +11,11 @@ Parameters:
     Type: String
     Description: TLS 인증서 발급과 갱신에 사용할 연락 메일 주소를 입력하세요.
     AllowedPattern: '[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,63}'
+  SupportEmail:
+    Type: String
+    Description: 앱 문의와 신고를 받을 메일 주소입니다. 문의 페이지에 공개됩니다.
+    MaxLength: 254
+    AllowedPattern: '[a-zA-Z0-9_+-]+(\.[a-zA-Z0-9_+-]+)*@([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}'
   InitialTag:
     Type: String
     Default: ''
@@ -246,6 +251,7 @@ Resources:
             BACKUPS=${Backups}
             DOMAIN=${Domain}
             CONTACT=${Contact}
+            SUPPORT_EMAIL=${SupportEmail}
             APP_ATTEST_APP_ID=${AppAttestAppId}
             APP_ATTEST_ENVIRONMENT=${AppAttestEnvironment}
             SETTINGS

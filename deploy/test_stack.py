@@ -152,6 +152,50 @@ blkid() {
         self.assertIn("./site:/srv/site:ro", (ROOT / "compose.yaml").read_text())
         self.assertIn("www.{$DOMAIN}", (ROOT / "Caddyfile").read_text())
 
+    def test_public_pages_use_only_the_shared_stylesheet(self):
+        site = ROOT / "site"
+        self.assertEqual(list(site.glob("*.css")), [site / "site.css"])
+        for page in ("index", "privacy", "terms", "contact"):
+            with self.subTest(page=page):
+                html = (site / (page + ".html")).read_text()
+                self.assertIn('<html lang="ja">', html)
+                self.assertIn('name="viewport"', html)
+                self.assertIn('<link rel="stylesheet" href="/site.css">', html)
+                self.assertNotRegex(html, r"<(?:style|script)\b|\sstyle=")
+                self.assertNotIn("@", html)
+
+    def test_site_csp_allows_local_styles_only(self):
+        caddy = (ROOT / "Caddyfile").read_text()
+        policy = re.search(r'Content-Security-Policy "([^"]+)"', caddy)[1]
+        self.assertCountEqual(
+            policy.split("; "),
+            [
+                "default-src 'none'",
+                "style-src 'self'",
+                "frame-ancestors 'none'",
+                "base-uri 'none'",
+                "form-action 'none'",
+            ],
+        )
+
+    def test_support_email_is_separate_and_required(self):
+        self.assertIn("SUPPORT_EMAIL=${SupportEmail}", STACK)
+        parameter = section("  SupportEmail:\n", "  InitialTag:")
+        self.assertNotIn("Default:", parameter)
+        pattern = re.search(r"AllowedPattern: '([^']+)'", parameter)[1]
+        self.assertIn("MaxLength: 254", parameter)
+        address = "help+app" + "@" + "example.org"
+        self.assertIsNotNone(re.fullmatch(pattern, address))
+        for invalid in ("", "help", address + "?cc=x", address + "\nextra", "<" + address):
+            self.assertIsNone(re.fullmatch(pattern, invalid))
+        proxy = (ROOT / "compose.yaml").read_text().split("  proxy:", 1)[1]
+        self.assertIn("SUPPORT_EMAIL: ${SUPPORT_EMAIL:?}", proxy)
+        self.assertIn("templates /contact.html", (ROOT / "Caddyfile").read_text())
+        contact = (ROOT / "site/contact.html").read_text()
+        self.assertEqual(contact.count("mailto:"), 1)
+        self.assertIn('env "SUPPORT_EMAIL"', contact)
+        self.assertNotIn("CONTACT", contact)
+
     def test_deploy_requires_uploaded_backup(self):
         gate = section("save_backup() (\n", "if [[ $1 == boot ]]; then")
         self.assertNotIn("aws ", gate)

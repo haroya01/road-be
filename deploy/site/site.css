@@ -1,0 +1,140 @@
+:root {
+  color-scheme: light dark;
+  --paper: #fafbf8;
+  --text: #202b2b;
+  --heading: #102e2d;
+  --link: #00685f;
+  --rule: #c6d4d0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #131919;
+    --text: #e0e7e5;
+    --heading: #f1f7f5;
+    --link: #81dccc;
+    --rule: #405250;
+  }
+}
+
+body {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 6vw, 4rem) max(1.25rem, 5vw) 3rem;
+  background: var(--paper);
+  color: var(--text);
+  font: 1rem/1.9 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  line-break: strict;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 0.25em;
+}
+
+a:hover {
+  text-decoration-thickness: 0.13em;
+}
+
+a:focus-visible {
+  outline: 2px solid;
+  outline-offset: 0.25rem;
+}
+
+header {
+  margin-bottom: clamp(2rem, 7vw, 4rem);
+}
+
+header a {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-decoration: none;
+}
+
+h1, h2, dt {
+  color: var(--heading);
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+h1 {
+  margin: 0 0 1.25rem;
+  font-size: clamp(1.5rem, 7vw, 2rem);
+}
+
+h2 {
+  margin: 2.5rem 0 0.75rem;
+  font-size: 1.25rem;
+  scroll-margin-top: 1.5rem;
+}
+
+p, ul, dl {
+  margin: 0 0 1rem;
+}
+
+ul {
+  padding-left: 1.25em;
+}
+
+li + li {
+  margin-top: 0.6rem;
+}
+
+dt {
+  margin-top: 1.5rem;
+}
+
+dd {
+  margin: 0.4rem 0 0;
+}
+
+.intro {
+  padding-top: clamp(2rem, 9vh, 6rem);
+  font-size: 1.125rem;
+}
+
+.label {
+  margin-bottom: 0.5rem;
+  color: var(--link);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.intro h1 {
+  margin-bottom: 1.75rem;
+  font-size: clamp(2.75rem, 10vw, 4rem);
+  line-height: 1.25;
+  letter-spacing: 0.08em;
+}
+
+.email {
+  margin-top: 1.5rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.75rem;
+  font-size: 0.9375rem;
+}
+
+nav a {
+  padding-block: 0.45rem;
+}
+
+footer {
+  margin-top: 3rem;
+  border-top: 1px solid var(--rule);
+  padding-top: 1.25rem;
+}
+
+@media (max-width: 32rem) {
+  nav {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
