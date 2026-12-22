@@ -44,7 +44,7 @@ abstract class AdminWebTest {
 
   class Browser {
     final boolean inside;
-    String cookie = "", csrf = "", origin;
+    String cookie = "", csrf = "", origin, policy;
     String contract;
     int status;
     ResponseEntity<String> response;
@@ -102,7 +102,7 @@ abstract class AdminWebTest {
               + (body == null
                   ? "\r\n"
                   : "Origin: "
-                      + origin
+                      + (form && "no-referrer".equals(policy) ? "null" : origin)
                       + (form ? "" : "\r\nX-CSRF-TOKEN: " + csrf)
                       + "\r\nContent-Type: "
                       + (form ? "application/x-www-form-urlencoded" : "application/json")
@@ -119,7 +119,8 @@ abstract class AdminWebTest {
       assertThat(result.getHeaders().getCacheControl()).contains("no-store");
       assertThat(result.getHeaders().getFirst("Content-Security-Policy"))
           .contains("frame-ancestors 'none'");
-      assertThat(result.getHeaders().getFirst("Referrer-Policy")).isEqualTo("no-referrer");
+      policy = result.getHeaders().getFirst("Referrer-Policy");
+      assertThat(policy).isEqualTo("same-origin");
       for (String c : result.getHeaders().getOrEmpty("Set-Cookie")) {
         assertThat(c)
             .startsWith(inside ? "__Host-enroll=" : "__Host-admin=")
