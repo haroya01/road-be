@@ -4,3 +4,5 @@
 @junit | odpt-fare-cold | 2 | 2 | 0 | 0 | 4
 @junit | odpt-fare-db | 1 | 0 | 0 | 0 | 1
 @junit | odpt-feed-refresh | 1 | 1 | 0 | 0 | 2
+@junit | odpt-once-refresh | 2 | 1 | 0 | 0 | 3
+@junit | odpt-once-db | 1 | 0 | 0 | 0 | 1

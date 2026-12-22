@@ -49,6 +49,7 @@ class OdptRelayTest {
     """;
   @Autowired TestClock time;
   @Autowired FeedStore store;
+  @Autowired FeedPolicy policy;
   @Autowired JdbcTemplate jdbc;
   final JsonMapper mapper = JsonMapper.builder().build();
   final String key = randomKey();
@@ -76,7 +77,8 @@ class OdptRelayTest {
             Duration.ofMillis(timeout)),
         store,
         tokens,
-        Operator.select(mapper, operators, ""));
+        Operator.select(mapper, operators, ""),
+        policy);
   }
 
   @AfterEach
@@ -350,7 +352,8 @@ class OdptRelayTest {
                 Duration.ofSeconds(3)),
             store,
             new OdptTokens("", key, ""),
-            Operator.select(mapper, "", "JR-East,Tobu"));
+            Operator.select(mapper, "", "JR-East,Tobu"),
+            policy);
     enabled.trains();
     enabled.notices();
     assertThat(server.count("Train")).isEqualTo(2);
@@ -418,25 +421,28 @@ class OdptRelayTest {
     assertThat(server.callsFor("Toei")).isOne();
   }
 
-  @Test
-  void authorizationDenialStillDeliversOtherNotices() throws IOException {
+  @ParameterizedTest
+  @ValueSource(ints = {401, 403, 500})
+  void failedOperatorStillDeliversOtherNoticesDuringPause(int status) throws IOException {
     var both = create(new OdptTokens(key, randomKey(), ""), "Toei,Keio", 3000);
     server.affected =
         u -> u.contains("odpt.Operator:Keio") && u.contains("/odpt:TrainInformation?");
-    server.status = 403;
+    server.status = status;
     server.body =
         """
       [{"odpt:railway":"odpt.Railway:Toei.Shinjuku","odpt:trainInformationText":{"ja":"試験"}}]
       """;
     var result = both.notices();
-    assertThat(result.complete()).isTrue();
+    assertThat(result.complete()).isFalse();
+    assertThat(both.notices().complete()).isFalse();
+    assertThat(server.count("TrainInformation")).isEqualTo(2);
     assertThat(result.items()).extracting(OdptRelay.Notice::operator).containsExactly("Toei");
     assertThat(result.source()).doesNotContain("京王電鉄");
   }
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void transientFailureReturnsRemainingTrainsButPreservesNoticesAndFares(boolean timeout)
+  void transientFailureReturnsRemainingTrainsAndIncompleteNotices(boolean timeout)
       throws IOException {
     var both = create(new OdptTokens(key, randomKey(), ""), "Toei,Keio", timeout ? 400 : 3000);
     server.body = TRAIN;
@@ -448,7 +454,9 @@ class OdptRelayTest {
     assertThat(board.allowedLines()).containsExactly("8bc738b932");
     assertThat(board.source()).doesNotContain("京王電鉄");
     assertThat(board.complete()).isTrue();
-    unavailable(both::notices);
+    var notices = both.notices();
+    assertThat(notices.complete()).isFalse();
+    assertThat(notices.source()).contains("東京都交通局").doesNotContain("京王電鉄");
     unavailable(() -> both.fares("s003764", "s003791"));
     server.status = 200;
     server.release.countDown();
@@ -457,6 +465,7 @@ class OdptRelayTest {
         .extracting(TrainBoard.Train::operator)
         .containsExactly("Toei", "Keio");
     assertThat(both.notices().source()).contains("京王電鉄");
+    assertThat(both.notices().complete()).isTrue();
   }
 
   @ParameterizedTest
@@ -465,6 +474,7 @@ class OdptRelayTest {
     var both = create(new OdptTokens(key, randomKey(), ""), "Toei,Keio", 3000);
     server.status = status;
     unavailable(both::trains);
+    unavailable(both::notices);
     server.status = 200;
     if (status == 403) {
       unavailable(both::trains);
