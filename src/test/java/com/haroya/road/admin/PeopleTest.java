@@ -208,6 +208,32 @@ class PeopleTest extends AdminWebTest {
   }
 
   @Test
+  void appointsAndDismissesASurveyorOnlyWithAPasskey() throws Exception {
+    var rider = person("rider");
+    String page = "/admin/people/" + rider.id();
+    assertThat(browser.exchange(page, null, 200)).contains("조사 계정으로 지정");
+    String form = "version=0&action=APPOINT&reason=SURVEY";
+    browser.exchange(page + "/survey", form, 403);
+    browser = login();
+    confirm(rider.id(), "APPOINT", "SURVEY");
+    browser.exchange(page + "/survey", form, 303);
+    assertThat(
+            api(HttpMethod.GET, "/api/me", rider.bearer(), null)
+                .getBody()
+                .path("surveyor")
+                .asBoolean())
+        .isTrue();
+    assertThat(browser.exchange(page, null, 200)).contains("조사 해제");
+    confirm(rider.id(), "APPOINT", "SURVEY");
+    browser.exchange(page + "/survey", form, 409);
+    confirm(rider.id(), "DISMISS", "SURVEY");
+    browser.exchange(page + "/survey", "version=0&action=DISMISS&reason=SURVEY", 303);
+    assertThat(api(HttpMethod.GET, "/api/me", rider.bearer(), null).getBody().has("surveyor"))
+        .isFalse();
+    browser.exchange(page + "/survey", "version=0&action=SUSPEND&reason=SURVEY", 400);
+  }
+
+  @Test
   void aSuspendedPersonCanStillEraseTheAccountAndTheBanRemains() throws Exception {
     var author = person("leaving");
     String page = "/admin/people/" + author.id();

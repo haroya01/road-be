@@ -90,6 +90,7 @@ class PeopleController {
     model.addAttribute("labels", new Labels());
     model.addAttribute("person", accounts.find(id).orElseThrow(AdminCases.Missing::new));
     model.addAttribute("reasons", Reason.values());
+    model.addAttribute("surveyor", people.surveyor(id));
     return "admin/person";
   }
 
@@ -121,6 +122,20 @@ class PeopleController {
     CaseController.checkFields(request, Set.of("_csrf", "version", "action", "reason"));
     if (!action.equals("LIFT") || !reason.equals("REVIEWED")) throw new IllegalArgumentException();
     people.change(session, id, false, reason);
+    return see(id);
+  }
+
+  @PostMapping("/admin/people/{id}/survey")
+  ResponseEntity<Void> survey(
+      @RequestAttribute(AdminSessions.ATTRIBUTE) AdminSession session,
+      @PathVariable UUID id,
+      @RequestParam String action,
+      @RequestParam String reason,
+      HttpServletRequest request) {
+    CaseController.checkFields(request, Set.of("_csrf", "version", "action", "reason"));
+    if (!Set.of("APPOINT", "DISMISS").contains(action) || !reason.equals("SURVEY"))
+      throw new IllegalArgumentException();
+    people.survey(session, id, action.equals("APPOINT"));
     return see(id);
   }
 

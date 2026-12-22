@@ -63,6 +63,11 @@ class ErasureTest {
           "sightings.device_id",
           "push_devices.device",
           "suspensions.device",
+          "surveyors.device",
+          "survey_rides.device",
+          "survey_rides.ride",
+          "survey_stops.device",
+          "survey_stops.ride",
           "blocks.blocker",
           "blocks.blocked");
   static final List<String> ANONYMOUS = List.of("reports.reporter", "ranking_reports.reporter");

@@ -1,8 +1,16 @@
 @RoadModule(
     name = "riders",
-    allowedDependencies = {"find"},
-    exposedPackages = {},
-    tables = {"observed_tickets", "observed_grants", "observed_times", "observed_runs"})
+    allowedDependencies = {"find", "device"},
+    exposedPackages = "com.haroya.road.riders.api",
+    tables = {
+      "observed_tickets",
+      "observed_grants",
+      "observed_times",
+      "observed_runs",
+      "surveyors",
+      "survey_rides",
+      "survey_stops"
+    })
 package com.haroya.road.riders;
 
 import com.haroya.road.common.RoadModule;

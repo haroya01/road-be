@@ -44,6 +44,15 @@
     <p>정지를 풀면 올린 것이 다시 보입니다. 따로 숨긴 것은 숨긴 채로 둡니다.</p>
     <button type="button" data-passkey="/admin/reauth">패스키 확인 후 풀기</button>
   </form>
+  <form class="decision" method="post" th:attr="action=|${path}/survey|">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <input type="hidden" name="version" value="0">
+    <input type="hidden" name="action" th:value="${surveyor} ? 'DISMISS' : 'APPOINT'">
+    <input type="hidden" name="reason" value="SURVEY">
+    <p th:unless="${surveyor}">이 계정이 탄 기록을 계정과 함께 저장하고, 한 번만 타도 시각표에 보여 줍니다. 본인 계정만 지정하세요.</p>
+    <p th:if="${surveyor}">시각표 조사 계정입니다. 해제하면 새 기록을 받지 않습니다. 이미 받은 기록은 남습니다.</p>
+    <button type="button" data-passkey="/admin/reauth" th:text="${surveyor} ? '패스키 확인 후 조사 해제' : '패스키 확인 후 조사 계정으로 지정'"></button>
+  </form>
   <p role="status"></p>
   </aside>
   </div>

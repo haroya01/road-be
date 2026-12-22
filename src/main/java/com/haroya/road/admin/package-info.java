@@ -8,7 +8,8 @@
       "flag",
       "note",
       "legacy",
-      "push"
+      "push",
+      "riders"
     },
     exposedPackages = {},
     tables = {"admin_operator", "admin_credentials", "admin_approvals", "admin_audit"})

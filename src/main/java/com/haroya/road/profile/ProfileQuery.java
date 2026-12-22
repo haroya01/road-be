@@ -6,6 +6,7 @@ import com.haroya.road.device.api.DeviceDirectory;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
 import com.haroya.road.record.api.PublicRecords;
+import com.haroya.road.riders.api.Surveyors;
 import com.haroya.road.season.api.QuestBadges;
 import com.haroya.road.showcase.api.PublicCards;
 import com.haroya.road.sighting.api.SightingCounts;
@@ -24,6 +25,7 @@ class ProfileQuery {
   private final QuestBadges badges;
   private final PublicCards cards;
   private final SightingCounts sightings;
+  private final Surveyors surveyors;
 
   ProfileQuery(
       DeviceDirectory devices,
@@ -31,7 +33,9 @@ class ProfileQuery {
       PublicRecords records,
       QuestBadges badges,
       PublicCards cards,
-      SightingCounts sightings) {
+      SightingCounts sightings,
+      Surveyors surveyors) {
+    this.surveyors = surveyors;
     this.devices = devices;
     this.blocks = blocks;
     this.records = records;
@@ -40,7 +44,12 @@ class ProfileQuery {
     this.sightings = sightings;
   }
 
-  record Me(String nickname, String mark, boolean recordPublic, Instant recordUpdatedAt) {}
+  record Me(
+      String nickname,
+      String mark,
+      boolean recordPublic,
+      Instant recordUpdatedAt,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Boolean surveyor) {}
 
   record Person(
       String mark,
@@ -57,7 +66,8 @@ class ProfileQuery {
         device.nickname(),
         device.mark(),
         summary.isPresent(),
-        summary.map(PublicRecords.Summary::updatedAt).orElse(null));
+        summary.map(PublicRecords.Summary::updatedAt).orElse(null),
+        surveyors.contains(device.id()) ? true : null);
   }
 
   Person person(Viewer viewer, String mark) {

@@ -1,6 +1,14 @@
 @RoadModule(
     name = "profile",
-    allowedDependencies = {"device", "record", "moderation", "season", "showcase", "sighting"},
+    allowedDependencies = {
+      "device",
+      "record",
+      "moderation",
+      "season",
+      "showcase",
+      "sighting",
+      "riders"
+    },
     exposedPackages = {},
     tables = {})
 package com.haroya.road.profile;

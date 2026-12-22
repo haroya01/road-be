@@ -5,6 +5,7 @@ import com.haroya.road.device.api.Accounts.Account;
 import com.haroya.road.device.api.Accounts.Reason;
 import com.haroya.road.moderation.api.CaseQuery;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
+import com.haroya.road.riders.api.Surveyors;
 import java.time.Clock;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
@@ -19,6 +20,7 @@ class AdminPeople {
   private final CaseSources sources;
   private final AdminAuthentication auth;
   private final AuditTrail audit;
+  private final Surveyors surveyors;
   private final Clock clock;
 
   AdminPeople(
@@ -27,7 +29,9 @@ class AdminPeople {
       CaseSources sources,
       AdminAuthentication auth,
       AuditTrail audit,
+      Surveyors surveyors,
       Clock clock) {
+    this.surveyors = surveyors;
     this.accounts = accounts;
     this.cases = cases;
     this.sources = sources;
@@ -60,5 +64,24 @@ class AdminPeople {
         reason,
         suspend ? "ACTIVE" : "SUSPENDED",
         suspend ? "SUSPENDED" : "ACTIVE");
+  }
+
+  boolean surveyor(UUID id) {
+    return surveyors.contains(id);
+  }
+
+  @Transactional
+  void survey(AdminSession session, UUID id, boolean appoint) {
+    auth.authorizeCase(session);
+    if (accounts.find(id).isEmpty()) throw new AdminCases.Missing();
+    String action = appoint ? "APPOINT" : "DISMISS";
+    session.consume(new AdminSession.Target(id, 0L, action, "SURVEY"), clock.instant());
+    if (!(appoint ? surveyors.appoint(id) : surveyors.dismiss(id))) throw new AdminCases.Conflict();
+    audit.persist(
+        id.toString(),
+        action,
+        "SURVEY",
+        appoint ? "RIDER" : "SURVEYOR",
+        appoint ? "SURVEYOR" : "RIDER");
   }
 }
