@@ -45,6 +45,12 @@ class RequestMetricsTest {
   }
 
   @Test
+  void aLargeFileWaitsForTheReader() {
+    assertThat(RequestMetrics.slow("/api/timetables/{version}", false, 60_000_000_000L)).isFalse();
+    assertThat(RequestMetrics.slow("/api/timetables", false, 500_000_000L)).isTrue();
+  }
+
+  @Test
   void executionAttemptsKeepTheFirstMaximumAndSumBeforeRounding() {
     var now = new AtomicLong();
     var sql = new RequestSql(now::get, true);
