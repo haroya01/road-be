@@ -101,6 +101,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN}
       CONTACT: ${CONTACT:?}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:?}
       GOMEMLIMIT: 64MiB
     volumes:
       - ./site:/srv/site:ro
