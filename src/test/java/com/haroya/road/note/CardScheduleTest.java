@@ -40,8 +40,10 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -417,6 +419,97 @@ class CardScheduleTest {
     assertThat(receipts(mine(token))).containsExactly(story, station);
     clock.set(publishAt.plusMillis(1));
     assertThat(receipts(mine(token))).containsExactly(story, station);
+  }
+
+  @Test
+  void ownerSeesEverySharedCardWithItsPicturesBeforeAndAfterPublication() throws Exception {
+    meta.put("showPhotos", true).put("backPhotoCount", 2).put("message", "雪の朝");
+    var receipt = created(post(token, 2));
+    long id = receipt.get("id").asLong();
+    var scheduled = contracts.capture("note-shared-list", () -> shared(token, null)).value();
+    assertThat(scheduled.getHeaders().getCacheControl()).isEqualTo("no-store");
+    var item = scheduled.getBody().at("/items/0");
+    assertThat(item.path("id").asLong()).isEqualTo(id);
+    assertThat(item.path("status").asString()).isEqualTo("scheduled");
+    assertThat(item.path("hidden").asBoolean()).isFalse();
+    assertThat(item.path("message").asString()).isEqualTo("雪の朝");
+    assertThat(item.path("stationIds").size()).isEqualTo(meta.path("stationIds").size());
+    assertThat(item.path("backPhotoUrls").size()).isEqualTo(2);
+    for (String url :
+        List.of(
+            item.path("thumbUrl").asString(),
+            item.path("imageUrl").asString(),
+            item.at("/backPhotoUrls/1").asString()))
+      assertThat(
+              client
+                  .get()
+                  .uri(URI.create(url))
+                  .retrieve()
+                  .toEntity(byte[].class)
+                  .getStatusCode()
+                  .value())
+          .isEqualTo(200);
+    missingPhoto(photo(id, "image"));
+    assertThat(shared(register(), null).getBody().path("items").isEmpty()).isTrue();
+
+    clock.set(Instant.parse(receipt.get("publishAt").asString()));
+    jdbc.update("UPDATE cards SET moderation_hidden=true WHERE id=?", id);
+    var hidden = shared(token, null).getBody().at("/items/0");
+    assertThat(hidden.path("status").asString()).isEqualTo("published");
+    assertThat(hidden.path("hidden").asBoolean()).isTrue();
+    assertThat(hidden.path("imageUrl").isString()).isTrue();
+
+    assertThat(withdraw(token, id).getStatusCode().value()).isEqualTo(204);
+    assertThat(
+            contracts
+                .capture("note-shared-empty", () -> shared(token, null))
+                .value()
+                .getBody()
+                .path("items")
+                .isEmpty())
+        .isTrue();
+    assertThat(
+            contracts
+                .capture("note-shared-anonymous", () -> shared("", null))
+                .value()
+                .getStatusCode()
+                .value())
+        .isEqualTo(401);
+  }
+
+  @Test
+  void sharedCardsPageWithoutGapsOrRepeats() throws Exception {
+    var ids = new HashSet<Long>();
+    for (int i = 0; i < 13; i++) {
+      meta.put("requestId", UUID.randomUUID().toString());
+      ids.add(created(post(token, 0)).get("id").asLong());
+    }
+    var first = shared(token, null).getBody();
+    assertThat(first.path("items").size()).isEqualTo(12);
+    var second =
+        contracts
+            .capture("note-shared-next", () -> shared(token, first.path("nextCursor").asString()))
+            .value()
+            .getBody();
+    assertThat(second.path("nextCursor").isNull()).isTrue();
+    var seen = new ArrayList<Long>();
+    for (var page : List.of(first, second))
+      page.path("items").forEach(item -> seen.add(item.path("id").asLong()));
+    assertThat(seen).hasSize(13).containsExactlyInAnyOrderElementsOf(ids);
+  }
+
+  private ResponseEntity<JsonNode> shared(String bearer, String cursor) {
+    var call =
+        client
+            .get()
+            .uri(
+                builder ->
+                    builder
+                        .path("/api/cards/mine/shared")
+                        .queryParamIfPresent("cursor", Optional.ofNullable(cursor))
+                        .build());
+    if (!bearer.isEmpty()) call.headers(h -> h.setBearerAuth(bearer));
+    return call.retrieve().toEntity(JsonNode.class);
   }
 
   @Test

@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -71,6 +72,26 @@ class S3CardImageStore implements CardImageStore, PhotoIndex {
                 .setParameter("now", LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))
                 .getSingleResultOrNull())
         .map(key -> objects.presign(key, ttl));
+  }
+
+  private record OwnedKey(long card, String role, int position, String key) {}
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<Photo> ownedBy(UUID author, Collection<Long> cards) {
+    return em
+        .createQuery(
+            """
+      select i.cardId,i.role,i.position,i.objectKey from StoredImage i join Card c on c.id=i.cardId
+      where c.author=:author and i.cardId in :cards order by i.cardId,i.role,i.position
+      """,
+            OwnedKey.class)
+        .setParameter("author", author)
+        .setParameter("cards", cards)
+        .getResultList()
+        .stream()
+        .map(p -> new Photo(p.card(), p.role(), p.position(), objects.presign(p.key(), ttl)))
+        .toList();
   }
 
   @Override
