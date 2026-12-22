@@ -1,9 +1,9 @@
 @junit | community-post-create | 3 | 1 | 0 | 0 | 4
-@junit | community-post-reply | 7 | 1 | 0 | 0 | 8
+@junit | community-post-reply | 6 | 1 | 0 | 0 | 7
 @junit | community-post-anonymous | 0 | 0 | 0 | 0 | 0
 @junit | community-post-unknown | 1 | 0 | 0 | 0 | 1
 @junit | community-post-invalid | 2 | 0 | 0 | 0 | 2
 @junit | community-post-cooldown | 3 | 0 | 0 | 0 | 3
-@junit | community-post-blocked | 4 | 0 | 0 | 0 | 4
-@junit | community-post-reported | 5 | 0 | 0 | 0 | 5
-@junit | community-post-expired | 6 | 0 | 0 | 0 | 6
+@junit | community-post-blocked | 3 | 0 | 0 | 0 | 3
+@junit | community-post-reported | 4 | 0 | 0 | 0 | 4
+@junit | community-post-expired | 5 | 0 | 0 | 0 | 5

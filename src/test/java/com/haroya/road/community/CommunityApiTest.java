@@ -371,7 +371,7 @@ class CommunityApiTest {
   @Test
   void hidesBlockedAuthors() throws Exception {
     long root = created(post(author.token(), null, draft())).path("id").asLong();
-    blockAuthor();
+    noContent(block(reader, root));
     rejected(
         contracts
             .capture("community-post-blocked", () -> post(reader.token(), root, draft()))
@@ -519,11 +519,10 @@ class CommunityApiTest {
   }
 
   @Test
-  void rejectsBlockedServiceAuthor() throws Exception {
+  void agreementDoesNotRevealTheAuthorToSomeoneWhoBlockedThem() throws Exception {
     String path = reportId() + "/agreement";
     blockAuthor();
-    rejected(measured("blocked", path, true), 404, "not_found");
-    tally(agree(author, path, false), 0, false);
+    tally(agree(reader, path, true), 1, true);
   }
 
   @Test
@@ -722,8 +721,8 @@ class CommunityApiTest {
     long root = publish(author, null);
     String path = "/api/people/{mark}/block";
     blockAuthor();
-    rejected(report(reader, root, "spam"), 404, "not_found");
     noContent(block(reader, root));
+    rejected(report(reader, root, "spam"), 404, "not_found");
     noContent(send(reader, client.delete().uri(path, author.mark())));
     rejected(post(reader.token(), root, draft()), 404, "not_found");
     assertThat(reportCount(root)).isZero();
@@ -961,14 +960,15 @@ class CommunityApiTest {
     Long root = replies ? publish(reader, null) : null;
     String path = replies ? "/" + root + "/replies" : "";
     var visible = new ArrayList<Long>();
+    var unwanted = new ArrayList<Long>();
     for (int i = 0; i < 61; i++) {
       clock.set(NOW.plusSeconds((i + 1) * 5L));
-      if (i > 0 && i <= 30) publish(author, root);
+      if (i > 0 && i <= 30) unwanted.add(publish(author, root));
       else visible.add(publish(reader, root));
     }
     clock.set(NOW.plusSeconds(310));
     noContent(report(reader, publish(author, root), "spam"));
-    blockAuthor();
+    noContent(block(reader, unwanted.getFirst()));
     var first =
         contracts
             .capture(
@@ -987,7 +987,7 @@ class CommunityApiTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"global", "anonymous", "report"})
+  @ValueSource(strings = {"anonymous", "report"})
   void feedAppliesPersonalFiltersToParentsAndCounts(String filter) throws Exception {
     long root = publish(author, null);
     long mine = publish(reader, null);
@@ -995,7 +995,6 @@ class CommunityApiTest {
     long reply = publish(author, mine);
     publish(reader, root);
     switch (filter) {
-      case "global" -> blockAuthor();
       case "anonymous" -> noContent(block(reader, root));
       default -> {
         noContent(report(reader, root, "spam"));
@@ -1010,6 +1009,53 @@ class CommunityApiTest {
     rejected(get(reader, "/" + root + "/replies"), 404, "not_found");
     assertThat(page(null, "/" + root + "/replies").path("items").size()).isOne();
     assertThat(page(null, "").at("/items/0/replies").asInt()).isOne();
+  }
+
+  @Test
+  void blockingAKnownPersonDoesNotRevealWhichAnonymousPostsTheyWrote() {
+    long root = publish(author, null);
+    long mine = publish(reader, null);
+    clock.set(NOW.plusSeconds(5));
+    publish(author, mine);
+    var feed = page(reader, "");
+    var replies = page(reader, "/" + mine + "/replies");
+    var thread = page(reader, "/" + root + "/replies");
+    blockAuthor();
+    assertThat(page(reader, "")).isEqualTo(feed);
+    assertThat(page(reader, "/" + mine + "/replies")).isEqualTo(replies);
+    assertThat(page(reader, "/" + root + "/replies")).isEqualTo(thread);
+    noContent(report(reader, root, "spam"));
+  }
+
+  @Test
+  void expiredPostsAreErasedAndReportedOnesMoveToEvidence(
+      @Autowired ExpiredPosts expired, @Autowired JdbcTemplate jdbc) {
+    long plain = publish(author, null);
+    long reported = publish(reader, null);
+    clock.set(NOW.plusSeconds(5));
+    publish(reader, plain);
+    noContent(report(author, reported, "spam"));
+    String count =
+        "select count(*) from community_posts where device_id in (uuid_to_bin(?),uuid_to_bin(?))";
+    clock.set(END.plusSeconds(3599));
+    expired.run();
+    assertThat(
+            jdbc.queryForObject(
+                count, Integer.class, author.id().toString(), reader.id().toString()))
+        .isEqualTo(3);
+    clock.set(END.plusSeconds(3600));
+    expired.run();
+    assertThat(
+            jdbc.queryForObject(
+                count, Integer.class, author.id().toString(), reader.id().toString()))
+        .isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from case_evidence e join moderation_cases c on c.case_number=e.case_number where c.kind='community' and c.target=? and e.body is not null",
+                Integer.class,
+                Long.toString(reported)))
+        .isOne();
+    created(post(author.token(), null, draft()));
   }
 
   @Test
