@@ -15,5 +15,6 @@ COPY --from=build /build/extracted/snapshot-dependencies/ ./
 COPY --from=build /build/extracted/application/ ./
 COPY deploy/compose.yaml deploy/Caddyfile deploy/*.sh /bundle/
 COPY deploy/site/ /bundle/site/
+COPY deploy/timetables/ /bundle/timetables/
 USER 10001:10001
 ENTRYPOINT ["sh", "/bundle/start.sh"]

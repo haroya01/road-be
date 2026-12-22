@@ -16,6 +16,7 @@ final class RequestMetrics {
   }
 
   static boolean slow(String route, boolean multipart, long nanos) {
+    if (route.equals("/api/timetables/{version}")) return false;
     return nanos
         >= TimeUnit.MILLISECONDS.toNanos(multipart || route.startsWith("/api/odpt/") ? 2000 : 500);
   }
