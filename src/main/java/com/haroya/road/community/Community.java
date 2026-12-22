@@ -2,6 +2,7 @@ package com.haroya.road.community;
 
 import com.haroya.road.community.AgreementRepository.Tally;
 import com.haroya.road.device.api.CurrentDevice;
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
 import com.haroya.road.moderation.api.ReportIntake;
@@ -24,14 +25,17 @@ class Community {
   private final Clock clock;
   private final AgreementRepository agreements;
   private final OfficialNotices notices;
+  private final DeviceLifecycle lifecycle;
 
   Community(
+      DeviceLifecycle lifecycle,
       CommunityPostRepository posts,
       BlockList blocks,
       ReportQuery reports,
       Clock clock,
       AgreementRepository agreements,
       OfficialNotices notices) {
+    this.lifecycle = lifecycle;
     this.posts = posts;
     this.blocks = blocks;
     this.reports = reports;
@@ -42,6 +46,7 @@ class Community {
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   CommunityPost.Item publish(CurrentDevice device, Long parentId, JsonNode request) {
+    lifecycle.requireActive(device.id());
     CommunityPost parent =
         parentId == null ? null : lockVisible(new Viewer(device.id(), device.mark()), parentId);
     Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -70,6 +75,7 @@ class Community {
   @Transactional(isolation = Isolation.READ_COMMITTED)
   Tally agree(CurrentDevice device, long id, boolean on) {
     if (id <= 0) throw CommunityError.NOT_FOUND.exception();
+    lifecycle.requireActive(device.id());
     var post = lockVisible(new Viewer(device.id(), device.mark()), id);
     post.requireService(clock.instant());
     return agreements.setPost(id, device.id(), on);
@@ -78,6 +84,7 @@ class Community {
   @Transactional(isolation = Isolation.REPEATABLE_READ)
   Tally agreeOfficial(CurrentDevice device, String line, Instant issuedAt, boolean on) {
     notices.check(device.id(), line, issuedAt, clock.instant());
+    lifecycle.requireActive(device.id());
     return agreements.setOfficial(line, issuedAt, device.id(), on);
   }
 

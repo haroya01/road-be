@@ -70,12 +70,13 @@ class ModerationCase {
     return true;
   }
 
-  CaseDecision decide(long expectedVersion, Decision decision, LocalDateTime now) {
+  CaseDecision decide(
+      long expectedVersion, Decision decision, LocalDateTime now, boolean archived) {
     if (version != expectedVersion) throw ApiException.conflict("case_version");
     boolean allowed =
         switch (decision) {
           case HIDE -> pendingCount > 0;
-          case DISMISS -> pendingCount > 0 && hiddenBy == HiddenBy.NONE;
+          case DISMISS -> pendingCount > 0 && (archived || hiddenBy == HiddenBy.NONE);
           case CLOSE -> pendingCount > 0;
           case RESTORE -> hiddenBy != HiddenBy.NONE;
         };

@@ -2,7 +2,10 @@ package com.haroya.road.storage.api;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 public interface PhotoObjects {
   void put(String key, byte[] jpeg);
@@ -10,6 +13,17 @@ public interface PhotoObjects {
   Optional<byte[]> get(String key);
 
   boolean delete(String key);
+
+  default void deleteAfterCommit(List<String> keys) {
+    if (keys.isEmpty()) return;
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            keys.forEach(PhotoObjects.this::delete);
+          }
+        });
+  }
 
   URI presign(String key, Duration lifetime);
 }

@@ -1,6 +1,7 @@
 package com.haroya.road.showcase;
 
 import com.haroya.road.common.ApiException;
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.record.api.PublicRecords;
 import com.haroya.road.record.api.RecordWithdrawn;
 import com.haroya.road.showcase.CardCollection.Standings;
@@ -24,8 +25,10 @@ class WinterCards implements PublicCards {
   private final EntityManager em;
   private final Clock clock;
   private final PublicRecords records;
+  private final DeviceLifecycle lifecycle;
 
-  WinterCards(EntityManager em, Clock clock, PublicRecords records) {
+  WinterCards(DeviceLifecycle lifecycle, EntityManager em, Clock clock, PublicRecords records) {
+    this.lifecycle = lifecycle;
     this.em = em;
     this.clock = clock;
     this.records = records;
@@ -99,6 +102,7 @@ class WinterCards implements PublicCards {
 
   private WinterEntry join(UUID device, int count) {
     WinterEvent.requireOpen(clock.instant());
+    lifecycle.requireActive(device);
     em.createQuery(
             """
             insert into WinterEntry (device,eventId,version,stations,participating)

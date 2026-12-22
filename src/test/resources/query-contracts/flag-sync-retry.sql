@@ -1,6 +1,8 @@
 select d1_0.id,d1_0.nickname,d1_0.mark from devices d1_0 where d1_0.token_hash=?
+select d1_0.id from devices d1_0 where d1_0.id=? for share of d1_0
 select fd1_0.last_day from flag_days fd1_0 where fd1_0.viewer=?
 insert into flag_days (last_day,viewer) values (?,?)
+select d1_0.id from devices d1_0 where d1_0.id=? for share of d1_0
 select fd1_0.last_day from flag_days fd1_0 where fd1_0.viewer=?
 update flag_days fd1_0 set last_day=? where fd1_0.viewer=? and fd1_0.last_day<?
 select b1_0.blocked from blocks b1_0 where b1_0.blocker=?

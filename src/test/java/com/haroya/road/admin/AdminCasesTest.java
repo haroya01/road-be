@@ -21,6 +21,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestClient;
 
 @IntegrationTest
 @TestPropertySource(
@@ -94,6 +95,7 @@ class AdminCasesTest extends AdminWebTest {
   @AfterEach
   void cleanup() {
     cardFixture.cleanup();
+    jdbc.update("delete from notes where device_id=uuid_to_bin(?)", owner.toString());
     noteFixture.cleanup();
     for (UUID id : viewers) {
       ReportFixture.cleanup(jdbc, id);
@@ -284,6 +286,7 @@ class AdminCasesTest extends AdminWebTest {
     String path = report(Kind.CARD, Long.toString(id), 0);
     String hide = form(path, "HIDE", "SPAM");
     cardFixture.cleanup();
+    jdbc.update("delete from notes where device_id=uuid_to_bin(?)", owner.toString());
     send(path, hide, 409);
     assertThat(get(path + "?open=true"))
         .contains("대상 없음", "종결 확정")
@@ -740,5 +743,87 @@ class AdminCasesTest extends AdminWebTest {
     assertThat(field(get(path), "version")).isEqualTo("1");
     assertThat(hidden()).isFalse();
     send(path, hide, 303);
+  }
+
+  @Test
+  void archivedEvidenceAndActions() throws Exception {
+    long id = cardFixture.publish(start, "<archived>");
+    String path = report(Kind.CARD, Long.toString(id), 0);
+    String profile = report(Kind.PROFILE, mark, 0);
+    object = "cards/" + id + "/back-0.jpg";
+    objects.put(object, "archived".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    String front = "cards/" + id + "/front-0.jpg";
+    jdbc.update("insert into card_images values(?,'front',0,?)", id, front);
+    objects.put(front, "front".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    try {
+      var stale = form(path, "HIDE", "SPAM");
+      for (int i = 1; i < 4; i++) report(Kind.CARD, Long.toString(id), i);
+      eraseOwner();
+      send(path, stale, 409);
+      assertThat(get(path))
+          .contains("보관본", "기각 확정", "종결 확정")
+          .doesNotContain("복원", "숨김 확정", "archived&gt;");
+      String detail = get(path + "?open=true");
+      assertThat(detail).contains("&lt;archived&gt;").doesNotContain(object);
+      assertThat(count(path, "VIEW_EVIDENCE")).isOne();
+      String photo = "caseNumber=" + number(path) + "&version=" + field(detail, "version");
+      browser.exchange(path + "/photo", photo + "&position=3", 404);
+      assertThat(browser.exchange(path + "/photo", photo + "&position=0", 200))
+          .isEqualTo("archived");
+      assertThat(browser.exchange(path + "/photo", photo + "&position=1", 200)).isEqualTo("front");
+      assertThat(count(path, "VIEW_PHOTO")).isEqualTo(2);
+      send(path, form(path, "RESTORE", "SAFE"), 409);
+      send(path, form(path, "DISMISS", "SAFE"), 303);
+      assertThat(get(path)).doesNotContain("/decision");
+      assertThat(get(profile)).contains("보관본").doesNotContain("nick&gt;", mark);
+      assertThat(get(profile + "?open=true")).contains("보관본", "nick&gt;").doesNotContain(mark);
+      send(profile, form(profile, "CLOSE", "GONE"), 303);
+    } finally {
+      objects.delete(front);
+    }
+  }
+
+  private void eraseOwner() {
+    UUID token = UUID.randomUUID();
+    jdbc.update(
+        "update devices set token_hash=unhex(sha2(?,256)) where id=uuid_to_bin(?)",
+        token.toString(),
+        owner.toString());
+    var client = RestClient.create("http://localhost:" + port);
+    assertThat(
+            client
+                .delete()
+                .uri("/api/me")
+                .headers(h -> h.setBearerAuth(token.toString()))
+                .retrieve()
+                .toBodilessEntity()
+                .getStatusCode()
+                .value())
+        .isEqualTo(204);
+  }
+
+  @Test
+  void retainsClosedCasesWithoutRestoringAndReadsNotes() throws Exception {
+    long id = cardFixture.publish(start, "closed card");
+    String path = report(Kind.CARD, Long.toString(id), 0);
+    send(path, form(path, "HIDE", "ABUSE"), 303);
+    jdbc.update(
+        "insert into notes(device_id,category,body,created_at) values(uuid_to_bin(?),'chat','archived reply',?)",
+        owner.toString(),
+        start);
+    String note =
+        report(
+            Kind.NOTE,
+            jdbc.queryForObject(
+                "select id from notes where device_id=uuid_to_bin(?)",
+                String.class,
+                owner.toString()),
+            0);
+    eraseOwner();
+    assertThat(get(path + "?open=true"))
+        .contains("보관본", "closed card")
+        .doesNotContain("/decision", "복원");
+    assertThat(get(note + "?open=true")).contains("보관본", "archived reply", "기각 확정", "종결 확정");
+    send(note, form(note, "CLOSE", "GONE"), 303);
   }
 }

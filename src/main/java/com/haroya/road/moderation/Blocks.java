@@ -2,6 +2,7 @@ package com.haroya.road.moderation;
 
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceDirectory;
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
 import java.time.Clock;
@@ -20,8 +21,10 @@ class Blocks implements BlockList {
   private final BlockRepository blocks;
   private final DeviceDirectory devices;
   private final Clock clock;
+  private final DeviceLifecycle lifecycle;
 
-  Blocks(BlockRepository blocks, DeviceDirectory devices, Clock clock) {
+  Blocks(DeviceLifecycle lifecycle, BlockRepository blocks, DeviceDirectory devices, Clock clock) {
+    this.lifecycle = lifecycle;
     this.blocks = blocks;
     this.devices = devices;
     this.clock = clock;
@@ -41,11 +44,7 @@ class Blocks implements BlockList {
   }
 
   private UUID target(CurrentDevice device, String mark) {
-    return devices
-        .byMark(mark)
-        .filter(author -> author.mark().equals(mark) && !author.id().equals(device.id()))
-        .orElseThrow(ModerationError.BLOCK_TARGET::badRequest)
-        .id();
+    return lifecycle.lockTarget(device, mark).orElseThrow(ModerationError.BLOCK_TARGET::badRequest);
   }
 
   @Override

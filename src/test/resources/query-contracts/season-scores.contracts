@@ -1,4 +1,4 @@
-@junit | season-scores-first | 6 | 5 | 0 | 1 | 12
-@junit | season-scores-replace | 6 | 3 | 2 | 1 | 12
-@junit | season-scores-clear | 6 | 0 | 1 | 1 | 8
-@junit | season-scores-private | 2 | 0 | 0 | 0 | 2
+@junit | season-scores-first | 7 | 5 | 0 | 1 | 13
+@junit | season-scores-replace | 7 | 3 | 2 | 1 | 13
+@junit | season-scores-clear | 7 | 0 | 1 | 1 | 9
+@junit | season-scores-private | 3 | 0 | 0 | 0 | 3

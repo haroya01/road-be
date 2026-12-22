@@ -1,5 +1,6 @@
 package com.haroya.road.note;
 
+import com.haroya.road.device.api.DeviceLifecycle;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -18,12 +19,15 @@ class CardSchedules {
   private final CardImageStore images;
   private final TransactionTemplate transaction;
   private final JsonMapper json;
+  private final DeviceLifecycle lifecycle;
 
   CardSchedules(
+      DeviceLifecycle lifecycle,
       CardRepository cards,
       CardImageStore images,
       TransactionTemplate transaction,
       JsonMapper json) {
+    this.lifecycle = lifecycle;
     this.cards = cards;
     this.images = images;
     this.transaction = transaction;
@@ -37,6 +41,7 @@ class CardSchedules {
 
   @Transactional
   void withdraw(UUID author, long id) {
+    lifecycle.requireActive(author);
     var card = cards.findByIdAndAuthor(id, author).orElseThrow(CardError.NOT_FOUND::exception);
     images.deleteAfterCommit(id);
     cards.delete(card);
@@ -59,6 +64,7 @@ class CardSchedules {
             } catch (IllegalArgumentException e) {
               throw CardError.INVALID.exception();
             }
+            lifecycle.requireActive(author);
             Card card =
                 cards.saveAndFlush(new Card(author, upload, requestHash, fingerprint, publishAt));
             images.put(card.id(), "front", 0, upload.image);
