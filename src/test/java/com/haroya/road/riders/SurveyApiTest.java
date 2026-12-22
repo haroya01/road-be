@@ -188,6 +188,22 @@ class SurveyApiTest {
   }
 
   @Test
+  void ridesWithAnUndecidedTimetableAreKeptButNotShownUntilDecided() {
+    surveyors.appoint(device);
+    var id = UUID.randomUUID();
+    assertThat(put(id, ride().putNull("day"))).isEqualTo(204);
+    assertThat(timetable().path("surveyed").size()).isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from survey_rides where day_kind is null and device=uuid_to_bin(?)",
+                Integer.class,
+                device.toString()))
+        .isOne();
+    assertThat(put(id, ride().put("day", "holiday"))).isEqualTo(204);
+    assertThat(timetable().at("/surveyed/0/day").asString()).isEqualTo("holiday");
+  }
+
+  @Test
   void oldRidesMayLeaveMiddleStopsUnknown() {
     surveyors.appoint(device);
     var ride = ride().put("date", "2025-11-17");

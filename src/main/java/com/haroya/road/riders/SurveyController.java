@@ -87,7 +87,7 @@ class SurveyController {
     String day;
     try {
       grade = ObservedController.grade(request.grade, request.gradeBasis);
-      day = ObservedController.kind(request.day);
+      day = request.day == null ? null : ObservedController.kind(request.day);
     } catch (ApiException e) {
       throw bad();
     }
