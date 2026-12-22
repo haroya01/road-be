@@ -1,0 +1,5 @@
+@junit | legacy-moderation-delete | 2 | 0 | 0 | 1 | 3
+@junit | legacy-moderation-root | 5 | 2 | 0 | 0 | 7
+@junit | legacy-moderation-report | 6 | 2 | 0 | 0 | 8
+@junit | legacy-moderation-duplicate | 5 | 0 | 0 | 0 | 5
+@junit | legacy-moderation-fourth | 6 | 1 | 2 | 0 | 9

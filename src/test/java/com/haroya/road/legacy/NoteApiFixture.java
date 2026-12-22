@@ -58,7 +58,7 @@ abstract class NoteApiFixture {
     writer = register("writer");
   }
 
-  private Member register(String name) throws Exception {
+  Member register(String name) throws Exception {
     var issued =
         client
             .post()
@@ -77,9 +77,9 @@ abstract class NoteApiFixture {
 
   @AfterEach
   void cleanup() {
-    ReportFixture.cleanup(jdbc, reader.id());
     jdbc.update("DELETE FROM blocks WHERE blocker = UUID_TO_BIN(?)", reader.id().toString());
     for (Member member : members) {
+      ReportFixture.cleanup(jdbc, member.id());
       jdbc.update("DELETE FROM notes WHERE device_id = UUID_TO_BIN(?)", member.id().toString());
     }
     devices.close();

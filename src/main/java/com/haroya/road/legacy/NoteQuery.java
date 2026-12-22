@@ -12,6 +12,7 @@ import jakarta.persistence.TypedQuery;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
@@ -30,6 +31,7 @@ class NoteQuery {
 
   record Hidden(Set<UUID> authors, List<Long> notes) {
     void requireVisible(Note note) {
+      note.requirePublic();
       if (authors.contains(note.deviceId()) || notes.contains(note.id())) {
         throw NoteError.NOT_FOUND.exception();
       }
@@ -42,13 +44,12 @@ class NoteQuery {
         reports.reportedBy(viewer, Kind.NOTE).stream().map(Long::valueOf).toList());
   }
 
-  private static Note lock(TypedQuery<Note> query) {
-    Note note = query.setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();
-    if (note == null) throw NoteError.NOT_FOUND.exception();
-    return note;
+  private static Optional<Note> lock(TypedQuery<Note> query) {
+    return Optional.ofNullable(
+        query.setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull());
   }
 
-  Note lockRoot(long id) {
+  Optional<Note> lockRoot(long id) {
     return lock(
         em.createQuery(
                 """
@@ -59,18 +60,28 @@ class NoteQuery {
             .setParameter("id", id));
   }
 
-  Note lockReply(long id, long root) {
+  Optional<Note> lockTarget(Note root, long id) {
+    if (id == root.id()) return Optional.of(root);
     return lock(
         em.createQuery("select n from Note n where n.id = :id and n.parentId = :root", Note.class)
             .setParameter("id", id)
-            .setParameter("root", root));
+            .setParameter("root", root.id()));
+  }
+
+  Note lockVisible(Viewer viewer, long id, boolean reporting) {
+    var root = lockRoot(id).orElseThrow(NoteError.NOT_FOUND::exception);
+    var target = lockTarget(root, id).orElseThrow(NoteError.NOT_FOUND::exception);
+    var hidden = reporting ? new Hidden(blocks.hiddenBy(viewer), List.of()) : hidden(viewer);
+    hidden.requireVisible(root);
+    if (id != root.id()) hidden.requireVisible(target);
+    return target;
   }
 
   private <T> TypedQuery<T> visible(
       Hidden hidden, String select, String conditions, Class<T> type) {
     return em.createQuery(
             select
-                + " from Note n where n.deviceId not in :blocked and n.id not in :reported and "
+                + " from Note n where n.moderationHidden = false and n.deviceId not in :blocked and n.id not in :reported and "
                 + conditions,
             type)
         .setParameter("blocked", hidden.authors())
