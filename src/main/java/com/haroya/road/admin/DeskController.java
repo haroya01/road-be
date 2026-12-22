@@ -2,6 +2,7 @@ package com.haroya.road.admin;
 
 import com.haroya.road.common.Tally;
 import com.haroya.road.device.api.Accounts;
+import com.haroya.road.odpt.api.FeedAccess;
 import com.haroya.road.odpt.api.FeedReport;
 import com.haroya.road.riders.api.Recordings;
 import com.haroya.road.riders.api.Timetables;
@@ -40,6 +41,7 @@ class DeskController {
       Map.of("early", "새벽", "morning", "아침", "day", "낮", "evening", "저녁", "night", "밤");
   private final ServerState server;
   private final FeedReport feeds;
+  private final FeedAccess access;
   private final Timetables timetables;
   private final Recordings recordings;
   private final Accounts accounts;
@@ -49,6 +51,7 @@ class DeskController {
   DeskController(
       ServerState server,
       FeedReport feeds,
+      FeedAccess access,
       Timetables timetables,
       Recordings recordings,
       Accounts accounts,
@@ -56,6 +59,7 @@ class DeskController {
       Clock clock) {
     this.server = server;
     this.feeds = feeds;
+    this.access = access;
     this.timetables = timetables;
     this.recordings = recordings;
     this.accounts = accounts;
@@ -147,6 +151,7 @@ class DeskController {
     model.addAttribute("labels", labels);
     model.addAttribute("server", state);
     model.addAttribute("feeds", reports);
+    model.addAttribute("access", access.count());
     model.addAttribute("problems", problems(state, reports, labels, now));
     model.addAttribute(
         "rows",

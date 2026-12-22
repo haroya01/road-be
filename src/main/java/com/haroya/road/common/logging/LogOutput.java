@@ -71,6 +71,7 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
           "observed_ticket",
           "observed_limit",
           "observed_piece",
+          "feed_pass",
           "station",
           "stations",
           "since",

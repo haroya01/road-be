@@ -213,7 +213,13 @@ class PeopleTest extends AdminWebTest {
     var rider = person("deskrider");
     assertThat(browser.exchange("/admin/people", null, 200)).contains(">deskrider</a>");
     assertThat(browser.exchange("/admin/stats", null, 200))
-        .contains("켜진 지", "24시간 서버 오류", "공공데이터", "href=\"/admin/cases\"");
+        .contains(
+            "켜진 지",
+            "24시간 서버 오류",
+            "공공데이터",
+            "확인 없이 옴",
+            "지금은 확인되지 않은 요청에도 답합니다",
+            "href=\"/admin/cases\"");
     assertThat(browser.exchange("/admin/timetables", null, 200)).contains("아직 모인 기록이 없습니다");
     jdbc.update(
         "insert into survey_rides values(uuid_to_bin(?),uuid_to_bin(?),'8bc738b932','2026-12-21','weekday','急行','rider')",
