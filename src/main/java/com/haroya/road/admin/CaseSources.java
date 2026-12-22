@@ -9,6 +9,7 @@ import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.note.api.CardReview;
 import java.time.Clock;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -117,6 +118,16 @@ class CaseSources {
   private Source note(NoteReview.Detail detail) {
     String scope = (detail.reply() ? "답글" : "원글") + (detail.hidden() ? " · 숨김" : " · 공개");
     return new Source(scope, detail.body(), 0, detail.hidden(), Availability.AVAILABLE);
+  }
+
+  Optional<UUID> author(Kind kind, String target) {
+    return switch (kind) {
+      case PROFILE -> Optional.empty();
+      case COMMUNITY -> posts.author(id(target));
+      case FLAG -> flags.author(id(target));
+      case CARD -> cards.author(id(target));
+      case NOTE -> notes.author(id(target));
+    };
   }
 
   void setHidden(Kind kind, String target, boolean hidden) {

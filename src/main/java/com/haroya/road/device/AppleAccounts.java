@@ -8,6 +8,7 @@ import jakarta.persistence.LockModeType;
 import java.time.Clock;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.*;
 
@@ -42,6 +43,8 @@ class AppleAccounts implements AppleErasure {
     em.persist(grant.receipt);
     UUID token = UUID.randomUUID();
     if (account.device == null) {
+      if (em.find(AppleBan.class, grant.subject) != null)
+        throw new ApiException(HttpStatus.FORBIDDEN, "suspended");
       account.ticketHash = DeviceHashes.tokenHash(token);
       account.expiresAt = now() + 600;
       em.persist(account);

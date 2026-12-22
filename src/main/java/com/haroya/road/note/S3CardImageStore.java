@@ -1,5 +1,6 @@
 package com.haroya.road.note;
 
+import com.haroya.road.device.api.Suspensions;
 import com.haroya.road.storage.api.PhotoIndex;
 import com.haroya.road.storage.api.PhotoObjects;
 import jakarta.persistence.Column;
@@ -27,12 +28,15 @@ class S3CardImageStore implements CardImageStore, PhotoIndex {
 
   private final Clock clock;
   private final Duration ttl;
+  private final Suspensions suspensions;
 
   S3CardImageStore(
       EntityManager em,
       PhotoObjects objects,
       Clock clock,
-      @Value("${note.image-url-ttl}") Duration ttl) {
+      @Value("${note.image-url-ttl}") Duration ttl,
+      Suspensions suspensions) {
+    this.suspensions = suspensions;
     this.objects = objects;
     this.clock = clock;
     if (ttl.toSeconds() < 1 || ttl.compareTo(Duration.ofDays(7)) > 0)
@@ -56,13 +60,14 @@ class S3CardImageStore implements CardImageStore, PhotoIndex {
                     """
                 select i.objectKey from StoredImage i join Card c on c.id=i.cardId
                 where i.cardId=:id and i.role=:role and i.position=:position
-                  and c.publishAt<=:now and c.moderationHidden=false
+                  and c.publishAt<=:now and c.moderationHidden=false and c.author not in :suspended
                   and (i.role<>'back' or (c.showPhotos=true and i.position>=0 and i.position<c.backPhotoCount))
                 """,
                     String.class)
                 .setParameter("id", cardId)
                 .setParameter("role", role)
                 .setParameter("position", position)
+                .setParameter("suspended", suspensions.all())
                 .setParameter("now", LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))
                 .getSingleResultOrNull())
         .map(key -> objects.presign(key, ttl));

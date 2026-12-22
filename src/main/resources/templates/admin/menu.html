@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<body>
+<nav class="menu" aria-label="관리" th:fragment="menu(here)">
+  <a href="/admin/cases" th:classappend="${here == 'cases'} ? 'active'">신고</a>
+  <a href="/admin/people" th:classappend="${here == 'people'} ? 'active'">사람</a>
+  <a href="/admin/notices" th:classappend="${here == 'notices'} ? 'active'">알림</a>
+  <a href="/admin/stats" th:classappend="${here == 'stats'} ? 'active'">현황</a>
+</nav>
+</body>
+</html>

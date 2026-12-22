@@ -49,6 +49,7 @@
     <button class="plain">근거 사진 보기 <span th:if="${photos > 1}" th:text="${position + 1}"></span>· 열람 기록</button>
   </form>
   <h2 th:text="${source.scope}"></h2>
+  <a class="more" th:unless="${archived}" th:href="|${path}/author|">작성자 보기</a>
   <a class="more" th:if="${round != latest}" th:href="${path}">현재 회차에서 결정하기</a>
   <form class="decision" th:if="${round == latest}" th:each="choice : ${choices}" th:with="action=${choice.name()}" method="post" th:attr="action=|${path}/decision|">
     <input type="hidden" name="_csrf" th:value="${_csrf.token}">

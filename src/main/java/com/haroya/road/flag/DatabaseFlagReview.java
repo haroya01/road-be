@@ -4,6 +4,7 @@ import com.haroya.road.flag.api.FlagReview;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +42,15 @@ class DatabaseFlagReview implements FlagReview {
                 "select f.moderationHidden from PeopleFlag f where f.id=:flag", Boolean.class)
             .setParameter("flag", flag)
             .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+            .getSingleResultOrNull());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<UUID> author(long flag) {
+    return Optional.ofNullable(
+        em.createQuery("select f.author from PeopleFlag f where f.id=:flag", UUID.class)
+            .setParameter("flag", flag)
             .getSingleResultOrNull());
   }
 

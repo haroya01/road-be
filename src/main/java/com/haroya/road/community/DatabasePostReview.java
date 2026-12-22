@@ -3,6 +3,7 @@ package com.haroya.road.community;
 import com.haroya.road.community.CommunityPostRepository.Review;
 import com.haroya.road.community.api.PostReview;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,12 @@ class DatabasePostReview implements PostReview {
   public Optional<Detail> lock(long id) {
     posts.lockParent(id);
     return posts.findLockedReviewById(id).map(Review::detail);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<UUID> author(long id) {
+    return posts.author(id);
   }
 
   @Override

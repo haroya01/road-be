@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>현황</title>
+  <link rel="stylesheet" href="/admin/assets/auth.css">
+</head>
+<body class="cases">
+<main>
+  <nav th:replace="~{admin/menu :: menu('stats')}"></nav>
+  <h1>현황</h1>
+  <table>
+    <thead><tr><th></th><th>전체</th><th>오늘</th><th>7일</th></tr></thead>
+    <tbody>
+      <tr th:each="row : ${rows}">
+        <th th:text="${row.label}"></th>
+        <td th:text="${#numbers.formatInteger(row.counts.total,1,'COMMA')}"></td>
+        <td th:text="${#numbers.formatInteger(row.counts.today,1,'COMMA')}"></td>
+        <td th:text="${#numbers.formatInteger(row.counts.week,1,'COMMA')}"></td>
+      </tr>
+    </tbody>
+  </table>
+  <p>탈퇴한 사람과 지운 글은 빠집니다. 공유한 카드는 공개일로 셉니다.</p>
+  <h2>날짜별 가입</h2>
+  <table class="days">
+    <tbody>
+      <tr th:each="day : ${days}">
+        <th th:text="${#temporals.format(day.date,'M.d')}"></th>
+        <td><progress th:value="${day.count}" th:max="${most}"></progress></td>
+        <td th:text="${day.count}"></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

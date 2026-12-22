@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +37,12 @@ class DatabaseCardReview implements CardReview {
   @Override
   public Optional<byte[]> photo(long id, int position) {
     return images.forReview(id, position);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<UUID> author(long id) {
+    return cards.findAuthor(id);
   }
 
   @Override

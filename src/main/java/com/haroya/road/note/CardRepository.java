@@ -26,6 +26,9 @@ interface CardRepository extends JpaRepository<Card, Long> {
 
   Optional<Detail> findDetailByIdAndPublishAtLessThanEqual(long id, LocalDateTime now);
 
+  @Query("select c.author from Card c where c.id=:id")
+  Optional<UUID> findAuthor(long id);
+
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select c.moderationHidden from Card c where c.id=:id")
   Optional<Boolean> lockHidden(long id);

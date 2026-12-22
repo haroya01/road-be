@@ -8,10 +8,8 @@
 </head>
 <body class="cases">
 <main>
-  <header>
-    <h1>알림</h1>
-    <a href="/admin/cases">신고함</a>
-  </header>
+  <nav th:replace="~{admin/menu :: menu('notices')}"></nav>
+  <h1>알림</h1>
   <section class="totals notice">
     <strong th:text="|받을 폰 ${subscribers}대|"></strong>
     <small th:text="${ready} ? '애플 푸시 키 있음' : '애플 푸시 키 없음 · 써 둘 수는 있고 보낼 수는 없습니다'"></small>

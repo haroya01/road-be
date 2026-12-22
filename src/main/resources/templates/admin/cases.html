@@ -8,9 +8,9 @@
 </head>
 <body class="cases">
 <main>
+  <nav th:replace="~{admin/menu :: menu('cases')}"></nav>
   <header>
     <h1>신고함</h1>
-    <a href="/admin/notices">알림 보내기</a>
     <form method="post" action="/admin/logout">
       <input type="hidden" name="_csrf" th:value="${_csrf.token}">
       <button class="plain">로그아웃</button>

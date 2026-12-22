@@ -588,7 +588,7 @@ class AppleSignInTest {
     try (var output = new RequestOutput()) {
       var response = post(LOGIN, input);
       var event = output.find(response.getHeaders().get("X-Request-Id"), 200);
-      assertThat(event.get("sql_count").asInt()).isEqualTo(3);
+      assertThat(event.get("sql_count").asInt()).isEqualTo(4);
       String ticket = response.getBody().get("signupToken").asString();
       input.values().forEach(output::excludes);
       output.excludes(subject);

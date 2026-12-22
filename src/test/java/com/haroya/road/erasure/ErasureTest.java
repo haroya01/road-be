@@ -62,6 +62,7 @@ class ErasureTest {
           "flag_receipts.viewer",
           "sightings.device_id",
           "push_devices.device",
+          "suspensions.device",
           "blocks.blocker",
           "blocks.blocked");
   static final List<String> ANONYMOUS = List.of("reports.reporter", "ranking_reports.reporter");
@@ -122,6 +123,12 @@ class ErasureTest {
                 "select column_name from information_schema.columns where table_schema=database() and table_name='apple_receipts'",
                 String.class))
         .containsExactlyInAnyOrder("event_hash", "expires_at");
+    assertThat(
+            jdbc.queryForList(
+                "select column_name from information_schema.columns where table_schema=database() and table_name='apple_bans'",
+                String.class))
+        .containsExactlyInAnyOrder("subject_hash", "created_at");
+    tables.add("apple_bans");
     tables.add("apple_receipts");
     tables.add("apple_revocations");
     tables.addAll(INDIRECT);
