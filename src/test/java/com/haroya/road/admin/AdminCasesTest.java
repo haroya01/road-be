@@ -764,7 +764,10 @@ class AdminCasesTest extends AdminWebTest {
     object = "cards/" + id + "/back-0.jpg";
     objects.put(object, "archived".getBytes(java.nio.charset.StandardCharsets.UTF_8));
     String front = "cards/" + id + "/front-0.jpg";
-    jdbc.update("insert into card_images values(?,'front',0,?)", id, front);
+    jdbc.update(
+        "insert into card_images(card_id,role,position,object_key) values(?,'front',0,?)",
+        id,
+        front);
     objects.put(front, "front".getBytes(java.nio.charset.StandardCharsets.UTF_8));
     try {
       var live = get(path + "?open=true");

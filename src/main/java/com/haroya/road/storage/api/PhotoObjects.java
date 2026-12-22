@@ -10,6 +10,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public interface PhotoObjects {
   void put(String key, byte[] jpeg);
 
+  void copy(String from, String to);
+
   Optional<byte[]> get(String key);
 
   boolean delete(String key);
