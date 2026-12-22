@@ -5,6 +5,7 @@ import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.flag.api.FlagReview;
 import com.haroya.road.moderation.api.CaseQuery.Summary;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
+import com.haroya.road.note.api.CardReview;
 import java.time.Clock;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -36,12 +37,15 @@ class CaseSources {
   private final ProfileReview profiles;
   private final PostReview posts;
   private final FlagReview flags;
+  private final CardReview cards;
   private final Clock clock;
 
-  CaseSources(ProfileReview profiles, PostReview posts, FlagReview flags, Clock clock) {
+  CaseSources(
+      ProfileReview profiles, PostReview posts, FlagReview flags, CardReview cards, Clock clock) {
     this.profiles = profiles;
     this.posts = posts;
     this.flags = flags;
+    this.cards = cards;
     this.clock = clock;
   }
 
@@ -76,21 +80,31 @@ class CaseSources {
                   ? flags.lock(id(target)).map(h -> flag(null, false, h))
                   : flags
                       .inspect(id(target))
-                      .map(
-                          f ->
-                              flag(
-                                  f.body() == null ? f.title() : f.title() + "\n" + f.body(),
-                                  f.hasPhoto(),
-                                  f.hidden()));
-          case NOTE, CARD ->
+                      .map(f -> flag(content(f.title(), f.body()), f.hasPhoto(), f.hidden()));
+          case CARD ->
+              lock
+                  ? cards.lock(id(target)).map(h -> card(null, h))
+                  : cards
+                      .inspect(id(target))
+                      .map(c -> card(content(c.setLabel(), c.message()), c.moderationHidden()));
+          case NOTE ->
               Optional.of(
                   new Source("조회 전용 · 조치 미지원", null, false, false, Availability.UNSUPPORTED));
         };
     return source.orElseGet(() -> new Source("대상 없음", null, false, false, Availability.GONE));
   }
 
+  private String content(String title, String body) {
+    return body == null ? title : title + "\n" + body;
+  }
+
   private Source flag(String content, boolean photo, boolean hidden) {
     return new Source("사람 깃발과 사진 · 개인 숨김 유지", content, photo, hidden, Availability.AVAILABLE);
+  }
+
+  private Source card(String content, boolean hidden) {
+    return new Source(
+        hidden ? "카드 · 숨김" : "카드 · 공개", content, false, hidden, Availability.AVAILABLE);
   }
 
   void setHidden(Kind kind, String target, boolean hidden) {
@@ -98,7 +112,8 @@ class CaseSources {
       case PROFILE -> profiles.setHidden(target, hidden);
       case COMMUNITY -> posts.setHidden(id(target), hidden);
       case FLAG -> flags.setHidden(id(target), hidden);
-      case NOTE, CARD -> throw new AdminCases.Conflict();
+      case CARD -> cards.setHidden(id(target), hidden);
+      case NOTE -> throw new AdminCases.Conflict();
     }
   }
 
