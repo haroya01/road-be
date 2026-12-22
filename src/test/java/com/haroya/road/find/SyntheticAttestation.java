@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
+import java.security.Signature;
 import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
@@ -141,5 +142,26 @@ final class SyntheticAttestation {
             Map.of("fmt", "apple-appattest", "attStmt", statement, "authData", auth));
     return Map.of(
         "keyId", encode(id), "challenge", encode(challenge), "attestation", encode(object));
+  }
+
+  static byte[] assertion(
+      KeyPair device, String app, int flags, int count, byte[] tail, byte[] payload)
+      throws Exception {
+    byte[] auth =
+        ByteBuffer.allocate(37 + tail.length)
+            .put(hash(app.getBytes(UTF_8)))
+            .put((byte) flags)
+            .putInt(count)
+            .put(tail)
+            .array();
+    var signer = Signature.getInstance("SHA256withECDSA");
+    signer.initSign(device.getPrivate());
+    signer.update(hash(ByteBuffer.allocate(auth.length + 32).put(auth).put(hash(payload)).array()));
+    return CBOR.writeValueAsBytes(Map.of("signature", signer.sign(), "authenticatorData", auth));
+  }
+
+  static byte[] extensions() {
+    return CBOR.writeValueAsBytes(
+        Map.of("apple_validation_category_01", 2, "apple_bundle_version_01", "41"));
   }
 }

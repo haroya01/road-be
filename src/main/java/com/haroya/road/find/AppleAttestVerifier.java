@@ -3,19 +3,24 @@ package com.haroya.road.find;
 import com.webauthn4j.anchor.KeyStoreTrustAnchorRepository;
 import com.webauthn4j.appattest.DeviceCheckManager;
 import com.webauthn4j.appattest.authenticator.DCAppleDeviceImpl;
+import com.webauthn4j.appattest.data.DCAssertion;
+import com.webauthn4j.appattest.data.DCAssertionData;
 import com.webauthn4j.appattest.data.DCAssertionParameters;
-import com.webauthn4j.appattest.data.DCAssertionRequest;
 import com.webauthn4j.appattest.data.DCAttestationParameters;
 import com.webauthn4j.appattest.data.DCAttestationRequest;
 import com.webauthn4j.appattest.data.attestation.statement.AppleAppAttestAttestationStatement;
 import com.webauthn4j.appattest.server.DCServerProperty;
+import com.webauthn4j.converter.util.ObjectConverter;
 import com.webauthn4j.data.attestation.authenticator.AAGUID;
 import com.webauthn4j.data.attestation.authenticator.AttestedCredentialData;
+import com.webauthn4j.data.attestation.authenticator.AuthenticatorData;
 import com.webauthn4j.data.attestation.authenticator.EC2COSEKey;
 import com.webauthn4j.data.attestation.statement.COSEAlgorithmIdentifier;
 import com.webauthn4j.data.client.challenge.DefaultChallenge;
+import com.webauthn4j.data.extension.authenticator.AuthenticationExtensionAuthenticatorOutput;
 import com.webauthn4j.verifier.attestation.trustworthiness.certpath.DefaultCertPathTrustworthinessVerifier;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.KeyStore;
@@ -27,6 +32,7 @@ final class AppleAttestVerifier implements AttestationVerifier {
   private final String appId;
   private final String environment;
   private final DeviceCheckManager manager;
+  private final ObjectConverter objects = new ObjectConverter();
 
   AppleAttestVerifier(String appId, String environment, X509Certificate root)
       throws GeneralSecurityException, IOException {
@@ -82,13 +88,28 @@ final class AppleAttestVerifier implements AttestationVerifier {
               AAGUID.NULL, key.keyId, EC2COSEKey.create(publicKey, COSEAlgorithmIdentifier.ES256));
       var device = new DCAppleDeviceImpl(credential, null, counter, null);
       var server = new DCServerProperty(appId, new DefaultChallenge(challenge));
-      var request = new DCAssertionRequest(key.keyId, assertion, AttestChallenge.digest(payload));
+      var data = read(key.keyId, assertion, AttestChallenge.digest(payload));
       return manager
-          .validate(request, new DCAssertionParameters(server, device))
+          .validate(data, new DCAssertionParameters(server, device))
           .getAuthenticatorData()
           .getSignCount();
     } catch (GeneralSecurityException | RuntimeException e) {
       throw AttestInput.ASSERTION.invalid();
     }
+  }
+
+  private DCAssertionData read(byte[] keyId, byte[] assertion, byte[] clientDataHash) {
+    var parsed = objects.getCborMapper().readValue(assertion, DCAssertion.class);
+    byte[] raw = parsed.getAuthenticatorData();
+    var fixed = ByteBuffer.wrap(raw);
+    byte[] app = new byte[32];
+    fixed.get(app);
+    byte flags = fixed.get();
+    long count = Integer.toUnsignedLong(fixed.getInt());
+    if (fixed.hasRemaining() != AuthenticatorData.checkFlagED(flags))
+      throw AttestInput.ASSERTION.invalid();
+    var fields =
+        new AuthenticatorData<AuthenticationExtensionAuthenticatorOutput>(app, flags, count);
+    return new DCAssertionData(keyId, fields, raw, clientDataHash, parsed.getSignature());
   }
 }
