@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -145,6 +146,14 @@ final class OdptRelay {
         clock.instant(),
         policy.once(),
         batches.missing());
+  }
+
+  Map<Operator, TrainBoard.Batch> batches(Set<String> requested) {
+    var found = new LinkedHashMap<Operator, TrainBoard.Batch>();
+    fetch(FeedType.TRAINS, op -> requested.contains(op.id()), this::trains)
+        .data()
+        .forEach((feed, batch) -> found.put(feed.operator(), batch));
+    return found;
   }
 
   private TrainBoard.Batch trains(Feed feed) {

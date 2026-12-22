@@ -95,6 +95,7 @@ class ErasureTest {
           "finds",
           "odpt_feeds",
           "odpt_delays",
+          "odpt_delay_steps",
           "odpt_station_imports",
           "odpt_station_info");
 
