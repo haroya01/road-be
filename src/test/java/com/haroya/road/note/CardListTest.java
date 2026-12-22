@@ -43,6 +43,8 @@ import tools.jackson.databind.json.JsonMapper;
 class CardListTest {
   private static final Instant NOW = Instant.parse("2027-01-01T00:00:00.123Z");
   private static final String STATION = "/stations/s000001/cards";
+  private static final String NEW = "/cards/stories?sort=new";
+  private static final String POPULAR = "/cards/stories?sort=popular";
   @Autowired JdbcTemplate jdbc;
   @Autowired TestClock clock;
   @Autowired QueryContracts contracts;
@@ -171,7 +173,7 @@ class CardListTest {
     like(reader, id);
     like(register("other"), id);
     int reads = s3.reads();
-    for (String path : List.of(STATION, writer.cards())) {
+    for (String path : List.of(STATION, writer.cards(), NEW, POPULAR)) {
       assertThat(page(get(reader, path), id).path("items").get(0))
           .isEqualTo(
               json.readTree(
@@ -202,7 +204,7 @@ class CardListTest {
   }
 
   @Test
-  void exclusionsPrecedeBothLimitsAndStationTotal() throws Exception {
+  void exclusionsPrecedePageLimitsAndStationTotal() throws Exception {
     var blocked = register("blocked");
     client
         .put()
@@ -242,9 +244,121 @@ class CardListTest {
             profileIds.toArray(Long[]::new));
     assertThat(person.path("nextCursor").isNull()).isTrue();
     page(get(reader, blocked.cards()));
+    for (String sort : List.of("new", "popular")) {
+      var response =
+          contracts
+              .capture("note-stories-" + sort, () -> get(reader, "/cards/stories?sort=" + sort))
+              .value();
+      var expected = new ArrayList<>(profileIds);
+      if (sort.equals("popular")) expected.addFirst(expected.remove(1));
+      var stories = page(response, expected.toArray(Long[]::new));
+      assertThat(stories.has("total")).isFalse();
+      assertThat(stories.path("nextCursor").isNull()).isTrue();
+    }
     assertThat(get(null, STATION).getBody().path("total").asInt()).isEqualTo(14);
     jdbc.update("update cards set moderation_hidden=false where id=?", hidden);
     assertThat(get(reader, STATION).getBody().path("total").asInt()).isEqualTo(13);
+    assertThat(get(reader, NEW).getBody().at("/items/0/id").asLong()).isEqualTo(hidden);
+    assertThat(get(reader, POPULAR).getBody().at("/items/1/id").asLong()).isEqualTo(hidden);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {NEW, POPULAR})
+  void storiesSwitchDaysAtTokyoMidnightAndIncludeOnlyPublishedCards(String path) {
+    Instant midnight = Instant.parse("2026-12-31T15:00:00Z");
+    long yesterday = card(writer, "station", "s000001", midnight.minusMillis(1));
+    long month = card(writer, "month", null, midnight);
+    long trip = card(writer, "trip", null, midnight.plusMillis(1));
+    long mine = card(reader, "line", null, midnight);
+    clock.set(midnight.minusMillis(1));
+    page(get(reader, path), yesterday);
+    clock.set(midnight);
+    page(get(reader, path), month);
+    page(get(null, path), mine, month);
+    clock.set(midnight.plusMillis(1));
+    page(get(reader, path), trip, month);
+    clock.set(midnight.plusSeconds(86400));
+    assertThat(page(get(reader, path)).path("nextCursor").isNull()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {NEW, POPULAR})
+  void storyCursorsAdvanceAcrossTiesAndExpireAtMidnight(String path) {
+    var ids = new ArrayList<Long>();
+    for (int i = 0; i < 25; i++) ids.addFirst(card(writer));
+    ids.forEach(id -> like(reader, id));
+    var first = page(get(reader, path), ids.subList(0, 12).toArray(Long[]::new));
+    String cursor = first.path("nextCursor").asString();
+    jdbc.update("delete from cards where id=?", ids.get(11));
+    var second =
+        page(get(reader, path + "&cursor=" + cursor), ids.subList(12, 24).toArray(Long[]::new));
+    String next = second.path("nextCursor").asString();
+    assertThat(next).isNotEmpty().isNotEqualTo(cursor);
+    assertThat(
+            page(get(reader, path + "&cursor=" + next), ids.getLast()).path("nextCursor").isNull())
+        .isTrue();
+    clock.set(NOW.plusSeconds(86400));
+    long tomorrow = card(writer, "day", null, NOW.plusSeconds(86400));
+    page(get(reader, path), tomorrow);
+    assertThat(page(get(reader, path + "&cursor=" + cursor)).path("nextCursor").isNull()).isTrue();
+  }
+
+  @Test
+  void popularSeeksFromReturnedCountEvenWhenTheBoundaryLosesItsLike() throws Exception {
+    long tail = card(writer);
+    long boundary = card(writer);
+    like(reader, boundary);
+    var ids = new ArrayList<Long>();
+    ids.add(boundary);
+    for (int i = 0; i < 11; i++) {
+      long id = card(writer);
+      ids.addFirst(id);
+      like(reader, id);
+    }
+    long older = card(writer, "winter", null, NOW.minusMillis(1));
+    var write = new TransactionTemplate(transactions.getTransactionManager());
+    write.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    doAnswer(
+            invocation -> {
+              write.executeWithoutResult(
+                  status -> jdbc.update("delete from card_likes where card_id=?", boundary));
+              return invocation.callRealMethod();
+            })
+        .doCallRealMethod()
+        .when(directory)
+        .findAll(any());
+    var first = page(get(reader, POPULAR), ids.toArray(Long[]::new));
+    String cursor = first.path("nextCursor").asString();
+    assertThat(first.at("/items/11/likeCount").asInt()).isOne();
+    like(register("another"), tail);
+    var second = page(get(reader, POPULAR + "&cursor=" + cursor), tail, older);
+    assertThat(second.at("/items/0/likeCount").asInt()).isOne();
+    assertThat(second.path("nextCursor").isNull()).isTrue();
+    page(get(reader, NEW), ids.toArray(Long[]::new));
+    page(get(reader, "/cards/stories"), ids.toArray(Long[]::new));
+  }
+
+  @Test
+  void storiesRejectUnknownSortAndMismatchedOrMalformedCursors() {
+    long oldest = card(writer);
+    for (int i = 0; i < 12; i++) card(writer);
+    String popular = get(reader, POPULAR).getBody().path("nextCursor").asString();
+    page(get(reader, POPULAR + "&cursor=" + popular), oldest);
+    String newest = get(reader, NEW).getBody().path("nextCursor").asString();
+    for (String path :
+        List.of(
+            "/cards/stories?sort=other",
+            NEW + "&cursor=" + popular,
+            POPULAR + "&cursor=" + newest,
+            POPULAR + "&cursor=",
+            POPULAR + "&cursor=-1." + newest,
+            POPULAR + "&cursor=00." + newest,
+            POPULAR + "&cursor=9223372036854775808." + newest,
+            NEW + "&cursor=broken")) {
+      var response = get(reader, path);
+      assertThat(response.getStatusCode().value()).isEqualTo(400);
+      assertThat(response.getBody().path("error").asString()).isEqualTo("invalid_card");
+    }
   }
 
   @Test
