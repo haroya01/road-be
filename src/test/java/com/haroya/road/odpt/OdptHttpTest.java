@@ -48,17 +48,16 @@ class OdptHttpTest {
 
   @Test
   void appRequestsShareStationIndex(
-      @LocalServerPort int port, @Autowired QueryContracts contracts, @Autowired TestClock time)
+      @LocalServerPort int port,
+      @Autowired QueryContracts contracts,
+      @Autowired TestClock time,
+      @Autowired OdptRelay relay)
       throws Exception {
     var app = RestClient.create("http://localhost:" + port + "/api/odpt");
     time.set(OdptRelayTest.NOW);
     server.body = OdptRelayTest.TRAIN;
-    var trains =
-        contracts
-            .capture(
-                "odpt-lines-refresh",
-                () -> app.get().uri("/trains").retrieve().toEntity(JsonNode.class))
-            .value();
+    contracts.capture("odpt-lines-refresh", relay::trains);
+    var trains = app.get().uri("/trains").retrieve().toEntity(JsonNode.class);
     assertThat(trains.getHeaders().getCacheControl()).isEqualTo("no-store");
     assertThat(trains.getBody().path("asOf").asString()).isEqualTo(OdptRelayTest.NOW.toString());
     assertThat(trains.getBody().at("/items/0/line").asString()).isEqualTo("8bc738b932");
@@ -66,12 +65,8 @@ class OdptHttpTest {
         """
       [{"odpt:railway":"odpt.Railway:Toei.Shinjuku","odpt:trainInformationText":{"ja":"試験"}}]
       """;
-    var notices =
-        contracts
-            .capture(
-                "odpt-feed-refresh",
-                () -> app.get().uri("/notices").retrieve().body(JsonNode.class))
-            .value();
+    contracts.capture("odpt-feed-refresh", relay::notices);
+    var notices = app.get().uri("/notices").retrieve().body(JsonNode.class);
     assertThat(notices.at("/items/0/text").asString()).isEqualTo("試験");
     var lines = RestClient.create("http://localhost:" + port + "/api/lines");
     var status =
@@ -110,6 +105,7 @@ class OdptHttpTest {
     server.status = 403;
     var file = dir.resolve("challenge");
     Files.writeString(file, OdptRelayTest.randomKey());
+    time.set(time.instant().plusSeconds(6));
     var partial = app.get().uri("/trains").retrieve().toEntity(JsonNode.class);
     assertThat(partial.getStatusCode().value()).isEqualTo(200);
     assertThat(partial.getBody().path("complete").asBoolean()).isTrue();
@@ -121,6 +117,7 @@ class OdptHttpTest {
         .isOne();
     assertThat(server.callsFor("Keio")).isOne();
     Files.writeString(file, OdptRelayTest.randomKey());
+    time.set(time.instant().plusSeconds(6));
     var restored = app.get().uri("/trains").retrieve().body(JsonNode.class);
     assertThat(restored.at("/items/1/operator").asString()).isEqualTo("Keio");
     assertThat(restored.path("source").asString()).contains("京王電鉄");
