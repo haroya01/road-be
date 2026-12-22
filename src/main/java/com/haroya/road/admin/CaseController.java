@@ -133,10 +133,12 @@ class CaseController {
       @RequestParam(defaultValue = "0") long after,
       @RequestParam(defaultValue = "false") boolean open,
       Model model) {
-    var detail = service.detail(number, round, after);
+    var detail = service.detail(number, round, after, open);
     var item = detail.item();
     model.addAttribute("item", item);
-    model.addAttribute("source", detail.source());
+    model.addAttribute("source", detail.material().source());
+    model.addAttribute("archived", detail.material().archived());
+    model.addAttribute("photos", detail.material().photos());
     model.addAttribute("history", detail.history());
     model.addAttribute("round", detail.round());
     model.addAttribute("latest", item.latestRound());
@@ -145,7 +147,7 @@ class CaseController {
     var choices = Arrays.stream(Decision.values()).filter(detail::allowed).toList();
     model.addAttribute("choices", choices);
     if (!choices.isEmpty() && detail.round() == item.latestRound())
-      model.addAttribute("operation", session.issueForm(detail.source().review(item)));
+      model.addAttribute("operation", session.issueForm(detail.material().source().review(item)));
     return "admin/case";
   }
 
@@ -168,15 +170,16 @@ class CaseController {
       @RequestAttribute(AdminSessions.ATTRIBUTE) AdminSession session,
       @PathVariable UUID number,
       @RequestParam UUID caseNumber,
+      @RequestParam(defaultValue = "0") int position,
       @RequestParam long version,
       HttpServletRequest request) {
-    checkFields(request, Set.of("_csrf", "caseNumber", "version"));
+    checkFields(request, Set.of("_csrf", "caseNumber", "version", "position"));
     if (!caseNumber.equals(number)) throw new AdminCases.Missing();
     if (!photos.tryAcquire()) return ResponseEntity.status(429).build();
     try {
       return ResponseEntity.ok()
           .contentType(MediaType.IMAGE_JPEG)
-          .body(service.photo(session, number, version));
+          .body(service.photo(session, number, version, position));
     } finally {
       photos.release();
     }

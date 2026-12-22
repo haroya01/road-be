@@ -3,6 +3,7 @@ package com.haroya.road.record;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.haroya.road.common.ApiException;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.record.api.PublicRecords;
 import com.haroya.road.support.IntegrationTest;
@@ -29,7 +30,6 @@ import org.springframework.aop.AfterReturningAdvice;
 import org.springframework.aop.framework.Advised;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -322,9 +322,11 @@ class RecordApiTest {
   }
 
   @Test
-  void missingParentIsNotMistakenForAConcurrentInsert(@Autowired Records records) {
+  void erasedDeviceIsRejectedBeforeInsert(@Autowired Records records) {
     assertThatThrownBy(() -> records.replace(UUID.randomUUID(), JSON.readTree(EMPTY)))
-        .isInstanceOf(DataIntegrityViolationException.class);
+        .isInstanceOfSatisfying(
+            ApiException.class, e -> assertThat(e.status().value()).isEqualTo(401))
+        .hasMessage("unauthorized");
   }
 
   private long count() {

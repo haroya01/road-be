@@ -2,10 +2,10 @@
 @junit | flag-access-unknown | 1 | 0 | 0 | 0 | 1
 @junit | flag-photo | 3 | 0 | 0 | 0 | 3
 @junit | flag-photo-blocked | 3 | 0 | 0 | 0 | 3
-@junit | flag-hide-missing | 3 | 0 | 0 | 0 | 3
-@junit | flag-hide | 2 | 0 | 1 | 0 | 3
-@junit | flag-hide-repeat | 2 | 0 | 0 | 0 | 2
-@junit | flag-hide-report | 5 | 2 | 1 | 0 | 8
-@junit | flag-hide-report-repeat | 4 | 0 | 0 | 0 | 4
-@junit | flag-report-missing | 2 | 0 | 0 | 0 | 2
-@junit | flag-hide-fourth | 5 | 1 | 3 | 0 | 9
+@junit | flag-hide-missing | 4 | 0 | 0 | 0 | 4
+@junit | flag-hide | 3 | 0 | 1 | 0 | 4
+@junit | flag-hide-repeat | 3 | 0 | 0 | 0 | 3
+@junit | flag-hide-report | 6 | 2 | 1 | 0 | 9
+@junit | flag-hide-report-repeat | 5 | 0 | 0 | 0 | 5
+@junit | flag-report-missing | 3 | 0 | 0 | 0 | 3
+@junit | flag-hide-fourth | 6 | 1 | 3 | 0 | 10

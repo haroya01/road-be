@@ -1,5 +1,6 @@
 package com.haroya.road.flag;
 
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
 import java.io.IOException;
@@ -20,13 +21,16 @@ class FlagDays {
   private final BlockList blocks;
   private final FlagOpenings openings;
   private final TransactionTemplate transaction;
+  private final DeviceLifecycle lifecycle;
 
   FlagDays(
+      DeviceLifecycle lifecycle,
       FlagDayRepository repository,
       BlockList blocks,
       FlagOpenings openings,
       PlatformTransactionManager manager)
       throws IOException {
+    this.lifecycle = lifecycle;
     this.repository = repository;
     this.blocks = blocks;
     this.openings = openings;
@@ -54,6 +58,7 @@ class FlagDays {
   private void distributeAndOpen(Viewer viewer, Instant now, List<Alight> history) {
     long day = FlagHandout.dayOf(now);
     var id = viewer.id();
+    lifecycle.requireActive(id);
     boolean claimed = claimDay(id, day);
     var blocked = blocks.hiddenBy(viewer);
     if (claimed) {

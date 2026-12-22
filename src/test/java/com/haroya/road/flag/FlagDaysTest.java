@@ -346,7 +346,7 @@ class FlagDaysTest {
           distribute(NOW.plusMillis(1));
           return null;
         });
-    String sql = measured.queries().get(4).sql();
+    String sql = measured.queries().get(5).sql();
     var id = viewer.id();
     var binary =
         ByteBuffer.allocate(16)

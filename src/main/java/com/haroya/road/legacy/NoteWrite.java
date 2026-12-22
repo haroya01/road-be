@@ -2,6 +2,7 @@ package com.haroya.road.legacy;
 
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceDirectory;
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.TextPolicy;
@@ -25,13 +26,16 @@ class NoteWrite {
   private final EntityManager em;
   private final DeviceDirectory devices;
   private final Clock clock;
+  private final DeviceLifecycle lifecycle;
 
   NoteWrite(
+      DeviceLifecycle lifecycle,
       NoteQuery query,
       EntityManager em,
       DeviceDirectory devices,
       Clock clock,
       ReportIntake reports) {
+    this.lifecycle = lifecycle;
     this.reports = reports;
     this.query = query;
     this.em = em;
@@ -49,6 +53,7 @@ class NoteWrite {
   void report(CurrentDevice device, long id, JsonNode reason) {
     if (!reason.isString() || !REASONS.contains(reason.stringValue()))
       throw NoteError.REPORT_REASON.exception();
+    lifecycle.requireActive(device.id());
     var target = query.lockVisible(new Viewer(device.id(), device.mark()), id, true);
     if (target.deviceId().equals(device.id())) throw NoteError.REPORT_TARGET.exception();
     if (reports.accept(
@@ -57,6 +62,7 @@ class NoteWrite {
   }
 
   Note.Item reply(CurrentDevice device, long id, JsonNode body) {
+    lifecycle.requireActive(device.id());
     Note root = query.lockRoot(id).orElseThrow(NoteError.NOT_FOUND::exception);
     if (root.id() != id) throw NoteError.NOT_FOUND.exception();
     query.hidden(new Viewer(device.id(), device.mark())).requireVisible(root);
@@ -75,6 +81,7 @@ class NoteWrite {
   record LikeState(long id, long likes, boolean liked) {}
 
   LikeState setLiked(CurrentDevice device, long id, boolean on) {
+    lifecycle.requireActive(device.id());
     query.lockVisible(new Viewer(device.id(), device.mark()), id, false);
     em.createQuery(
             on

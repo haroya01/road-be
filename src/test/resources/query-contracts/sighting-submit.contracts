@@ -1,7 +1,7 @@
 @junit | sighting-submit-anonymous | 0 | 0 | 0 | 0 | 0
 @junit | sighting-submit-oversize | 0 | 0 | 0 | 0 | 0
 @junit | sighting-submit-invalid | 1 | 0 | 0 | 0 | 1
-@junit | sighting-submit-first | 2 | 2 | 0 | 0 | 4
-@junit | sighting-submit-next | 3 | 2 | 0 | 0 | 5
-@junit | sighting-submit-duplicate | 3 | 0 | 0 | 0 | 3
-@junit | sighting-submit-limit | 3 | 0 | 0 | 0 | 3
+@junit | sighting-submit-first | 3 | 2 | 0 | 0 | 5
+@junit | sighting-submit-next | 4 | 2 | 0 | 0 | 6
+@junit | sighting-submit-duplicate | 4 | 0 | 0 | 0 | 4
+@junit | sighting-submit-limit | 4 | 0 | 0 | 0 | 4

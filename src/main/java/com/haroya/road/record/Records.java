@@ -1,5 +1,6 @@
 package com.haroya.road.record;
 
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.record.api.RecordWithdrawn;
 import java.time.Clock;
 import java.time.Duration;
@@ -23,12 +24,15 @@ class Records {
   private final ObjectMapper mapper;
   private final Clock clock;
   private final ApplicationEventPublisher events;
+  private final DeviceLifecycle lifecycle;
 
   Records(
+      DeviceLifecycle lifecycle,
       RecordRepository repository,
       ObjectMapper mapper,
       Clock clock,
       ApplicationEventPublisher events) {
+    this.lifecycle = lifecycle;
     this.repository = repository;
     this.mapper = mapper;
     this.clock = clock;
@@ -45,6 +49,7 @@ class Records {
     String visited = mapper.writeValueAsString(snapshot.visited());
     String journeys = mapper.writeValueAsString(snapshot.journeys());
     LocalDateTime updatedAt = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
+    lifecycle.requireActive(device);
     var revision = repository.revisionOf(device);
     if (revision.isEmpty()) {
       insert(new DeviceRecord(device, ridden, visited, journeys, updatedAt));
@@ -72,6 +77,7 @@ class Records {
 
   @Transactional
   void withdraw(UUID device) {
+    lifecycle.requireActive(device);
     if (repository.withdraw(device) == 1) {
       events.publishEvent(new RecordWithdrawn(device));
     }

@@ -1,4 +1,4 @@
-@junit | note-withdraw-present | 3 | 0 | 0 | 1 | 4
-@junit | note-withdraw-other | 2 | 0 | 0 | 0 | 2
-@junit | note-withdraw-absent | 2 | 0 | 0 | 0 | 2
+@junit | note-withdraw-present | 4 | 0 | 0 | 1 | 5
+@junit | note-withdraw-other | 3 | 0 | 0 | 0 | 3
+@junit | note-withdraw-absent | 3 | 0 | 0 | 0 | 3
 @junit | note-withdraw-anonymous | 0 | 0 | 0 | 0 | 0

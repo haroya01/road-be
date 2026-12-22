@@ -24,7 +24,7 @@ class Report {
   private Long id;
 
   @JdbcTypeCode(SqlTypes.BINARY)
-  @Column(nullable = false, length = 16)
+  @Column(length = 16)
   private UUID reporter;
 
   @Column(nullable = false, length = 16)
