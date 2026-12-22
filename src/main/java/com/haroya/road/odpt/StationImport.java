@@ -34,7 +34,7 @@ class StationImport {
   }
 
   @Transactional(rollbackFor = IOException.class)
-  public void load(Path dir, String id) throws IOException {
+  public void load(Path dir, String id, Map<String, Instant> fetched) throws IOException {
     var run = em.find(StationRun.class, id, LockModeType.PESSIMISTIC_WRITE);
     if (run == null) throw new IllegalArgumentException();
     var operator = Operator.select(mapper, id, "").getFirst();
@@ -48,6 +48,9 @@ class StationImport {
     batch.validate();
     batch.delete(List.copyOf(batch.old.keySet()));
     run.changed = batch.changed + batch.old.size();
+    run.stationsFetchedAt = fetched.get("Station");
+    run.surveysFetchedAt = fetched.get("PassengerSurvey");
+    run.timetablesFetchedAt = fetched.get("StationTimetable");
     em.merge(run);
     em.flush();
     check(run.challenge);

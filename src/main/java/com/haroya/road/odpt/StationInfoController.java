@@ -2,7 +2,6 @@ package com.haroya.road.odpt;
 
 import com.haroya.road.odpt.StationData.Departure;
 import com.haroya.road.odpt.StationData.Exits;
-import com.haroya.road.odpt.StationData.Source;
 import com.haroya.road.odpt.StationData.Survey;
 import com.haroya.road.odpt.StationData.Timetable;
 import jakarta.persistence.EntityManager;
@@ -74,6 +73,12 @@ class StationInfoController {
     end = FeedTime.earlier(END, policy.challengeEnd());
   }
 
+  record Source(String credit, String terms, Instant updated, LocalDate issued, Instant fetchedAt) {
+    Source(StationData.Source file, Instant fetchedAt) {
+      this(file.credit(), file.terms(), file.updated(), file.issued(), fetchedAt);
+    }
+  }
+
   record Passenger(
       String operator,
       Source source,
@@ -93,6 +98,8 @@ class StationInfoController {
       Departure last,
       List<Departure> next) {}
 
+  record Exit(String operator, Source source, List<String> codes) {}
+
   record Info(
       LocalDate serviceDate,
       String calendar,
@@ -101,7 +108,7 @@ class StationInfoController {
       Instant validUntil,
       List<Passenger> passengers,
       List<Board> timetables,
-      List<Exits> exits) {}
+      List<Exit> exits) {}
 
   @GetMapping("/api/stations/{id}/info")
   ResponseEntity<Info> info(@PathVariable String id) {
@@ -119,38 +126,44 @@ class StationInfoController {
     int minute = local.getHour() * 60 + local.getMinute() + (local.getHour() < 3 ? 1440 : 0);
     var passengers = new ArrayList<Passenger>();
     var boards = new ArrayList<Board>();
-    var exits = new ArrayList<Exits>();
+    var exits = new ArrayList<Exit>();
     var rows =
         em.createQuery(
-                "select d from StationData d join StationRun r on d.operatorId=r.operatorId where d.stationId=:id and d.serviceDay in ('Survey','Exits',:day,:separate) and (r.challenge=false or :active=true) order by d.operatorId, d.code",
-                StationData.class)
+                "select d, r from StationData d join StationRun r on d.operatorId=r.operatorId where d.stationId=:id and d.serviceDay in ('Survey','Exits',:day,:separate) and (r.challenge=false or :active=true) order by d.operatorId, d.code",
+                Object[].class)
             .setParameter("active", now.isBefore(end))
             .setParameter("id", id)
             .setParameter("day", calendar)
             .setParameter("separate", separate)
             .getResultList();
-    for (var row : rows) {
+    for (var pair : rows) {
+      var row = (StationData) pair[0];
+      var run = (StationRun) pair[1];
       switch (row.serviceDay) {
         case "Survey" -> {
           var s = mapper.readValue(row.payload, Survey.class);
           passengers.add(
               new Passenger(
                   s.operator(),
-                  s.source(),
+                  new Source(s.source(), run.surveysFetchedAt),
                   s.railways(),
                   s.year(),
                   s.journeys(),
                   s.includeAlighting(),
                   local.getYear() - s.year() > 5));
         }
-        case "Exits" -> exits.add(mapper.readValue(row.payload, Exits.class));
+        case "Exits" -> {
+          var e = mapper.readValue(row.payload, Exits.class);
+          exits.add(
+              new Exit(e.operator(), new Source(e.source(), run.stationsFetchedAt), e.codes()));
+        }
         default -> {
           var t = mapper.readValue(row.payload, Timetable.class);
           var trains = t.departures();
           boards.add(
               new Board(
                   t.operator(),
-                  t.source(),
+                  new Source(t.source(), run.timetablesFetchedAt),
                   t.line(),
                   t.railway(),
                   t.direction(),
