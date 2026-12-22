@@ -359,6 +359,8 @@ class FlagSyncTest {
 
   @Test
   void firstDayAndSimultaneousOpeningsCommitOnlyOnce() throws Exception {
+    plant(FAR);
+    plant("s005096");
     plant(HOME);
     var barrier = new CyclicBarrier(2);
     doAnswer(
@@ -388,8 +390,10 @@ class FlagSyncTest {
       var b = pool.submit(() -> sync(reader, event(HOME, time)));
       var first = a.get(20, TimeUnit.SECONDS);
       assertThat(b.get(20, TimeUnit.SECONDS)).isEqualTo(first);
-      assertThat(first.path("received").size()).isOne();
-      assertThat(first.at("/received/0").has("content")).isEqualTo(time > TIME);
+      assertThat(first.path("received").size()).isEqualTo(3);
+      for (var item : first.path("received"))
+        assertThat(item.has("content"))
+            .isEqualTo(time > TIME && item.path("station").asString().equals(HOME));
     }
   }
 

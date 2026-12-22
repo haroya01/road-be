@@ -113,7 +113,7 @@ class FlagDaysTest {
 
   @ParameterizedTest
   @ValueSource(ints = {0, 1, 2, 3})
-  void fixesEvenEmptyDaysAndLeavesMissingSlotsEmpty(int size) {
+  void fillsOnlyMissingSlotsLaterTheSameDay(int size) {
     var stations = List.of(FAR, HOME, NEXT);
     for (String stop : stations.subList(0, size)) plant(author, stop);
     distribute(NOW);
@@ -127,9 +127,48 @@ class FlagDaysTest {
       assertThat(receipt.expires).isEqualTo(DAY + (receipt.slot.equals("F") ? 30 : 7));
     }
     for (String stop : stations) plant(author, stop);
-    distribute(NOW.plusSeconds(5));
     distribute(NOW.minusMillis(124));
     assertThat(receipts(viewer)).isEqualTo(first);
+    distribute(NOW.plusSeconds(5));
+    var filled = receipts(viewer);
+    assertThat(filled)
+        .containsAll(first)
+        .extracting(Receipt::slot)
+        .containsExactly("F", "N1", "N2");
+    for (String stop : stations) plant(author, stop);
+    distribute(NOW.plusSeconds(10));
+    assertThat(receipts(viewer)).isEqualTo(filled);
+  }
+
+  @Test
+  void hiddenOrBlockedFlagsKeepTheirSlots() {
+    long hidden = plant(author, HOME);
+    distribute(NOW);
+    jdbc.update("update flag_receipts set hidden=true where flag=?", hidden);
+    jdbc.update("update people_flags set moderation_hidden=true where id=?", hidden);
+    plant(author, NEXT);
+    plant(author, HOME);
+    distribute(NOW.plusSeconds(1));
+    distribute(NOW.plusSeconds(2));
+    assertThat(receipts(viewer)).extracting(Receipt::slot).containsExactly("N1", "N2");
+    assertThat(receipts(viewer)).extracting(Receipt::flag).contains(hidden);
+  }
+
+  @Test
+  void simultaneousRefillsFillEachSlotOnce() throws Exception {
+    distribute(NOW);
+    for (String stop : List.of(HOME, NEXT, FAR, HOME, NEXT, FAR)) plant(author, stop);
+    var barrier = new CyclicBarrier(2);
+    doAnswer(
+            call -> {
+              barrier.await(10, TimeUnit.SECONDS);
+              return call.callRealMethod();
+            })
+        .when(repository)
+        .lockDay(any(), anyLong());
+    race(NOW.plusSeconds(1));
+    verify(repository, times(2)).lockDay(viewer.id(), DAY);
+    assertThat(receipts(viewer)).extracting(Receipt::slot).containsExactly("F", "N1", "N2");
   }
 
   @Test
@@ -154,7 +193,7 @@ class FlagDaysTest {
   }
 
   @Test
-  void rejectsSelfAndFreshlyBlockedAuthorsAndDoesNotRefillAfterUnblocking() {
+  void rejectsSelfAndFreshlyBlockedAuthorsAndFillsAfterUnblocking() {
     plant(viewer, HOME);
     plant(author, NEXT);
     var block =
@@ -175,13 +214,11 @@ class FlagDaysTest {
           .toBodilessEntity();
     }
     distribute(NOW);
-    assertThat(receipts(viewer)).isEmpty();
-    distribute(NOW.plus(1, ChronoUnit.DAYS));
     assertThat(receipts(viewer)).hasSize(1);
   }
 
   @Test
-  void skipsHiddenFlagsBeforeTheStationLimitAndDoesNotRefillOnRestore() {
+  void skipsHiddenFlagsBeforeTheStationLimitAndFillsOnRestore() {
     long eligible = plant(author, HOME);
     for (int i = 0; i < 32; i++) plant(author, HOME);
     long distant = plant(author, FAR);
@@ -193,9 +230,9 @@ class FlagDaysTest {
     assertThat(receipts(viewer)).extracting(Receipt::flag).containsExactly(eligible);
     jdbc.update("update people_flags set moderation_hidden=false where id=?", distant);
     distribute(NOW.plusSeconds(1));
-    assertThat(receipts(viewer)).hasSize(1);
-    distribute(NOW.plus(1, ChronoUnit.DAYS));
-    assertThat(receipts(viewer)).extracting(Receipt::flag).containsExactly(eligible, distant);
+    assertThat(receipts(viewer))
+        .extracting(Receipt::flag)
+        .containsExactlyInAnyOrder(eligible, distant);
   }
 
   @Test
