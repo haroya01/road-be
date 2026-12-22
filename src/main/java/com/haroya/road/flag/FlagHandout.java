@@ -71,7 +71,7 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
     var valid = accepted(now, history);
     return new Result(
         Validation.VALID,
-        valid.isEmpty() ? List.of() : pick(dayOf(now), recipient, valid, candidates));
+        valid.isEmpty() ? List.of() : pick(dayOf(now), recipient, valid, candidates, Map.of()));
   }
 
   static long dayOf(Instant now) {
@@ -87,7 +87,12 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
         .toList();
   }
 
-  List<Pick> pick(long day, Recipient recipient, List<Alight> history, List<Candidate> candidates) {
+  List<Pick> pick(
+      long day,
+      Recipient recipient,
+      List<Alight> history,
+      List<Candidate> candidates,
+      Map<Slot, String> taken) {
     var origins =
         history.stream()
             .sorted(Comparator.comparingLong(Alight::time).reversed())
@@ -99,7 +104,11 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
     var pool = eligible(recipient, candidates, day, origins);
     var picks = new ArrayList<Pick>();
     var chosen = new ArrayList<Station>();
+    for (String station : taken.values()) {
+      if (stations.containsKey(station)) chosen.add(stations.get(station));
+    }
     for (Slot slot : Slot.values()) {
+      if (taken.containsKey(slot)) continue;
       Option next = farthest(pool, slot, chosen);
       if (next != null) {
         picks.add(new Pick(next.id, slot, slot.expiresOn(day)));

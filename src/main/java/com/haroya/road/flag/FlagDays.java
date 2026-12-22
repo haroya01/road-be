@@ -2,10 +2,12 @@ package com.haroya.road.flag;
 
 import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
+import com.haroya.road.flag.FlagHandout.Slot;
 import com.haroya.road.moderation.api.BlockList;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -16,6 +18,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 class FlagDays {
+  private static final Map<Slot, String> FULL = Map.of(Slot.N1, "", Slot.N2, "", Slot.F, "");
+
   private final FlagHandout handout;
   private final FlagDayRepository repository;
   private final BlockList blocks;
@@ -58,16 +62,22 @@ class FlagDays {
     long day = FlagHandout.dayOf(now);
     var id = viewer.id();
     lifecycle.requireActive(id);
-    boolean claimed = claimDay(id, day);
+    var taken = claimDay(id, day) ? Map.<Slot, String>of() : lockVacancies(id, day);
     var blocked = blocks.hiddenBy(viewer);
-    if (claimed) {
+    if (taken.size() < Slot.values().length) {
       var recipient = repository.recipient(id, day, blocked);
       var candidates = repository.candidates(recipient);
-      for (var pick : handout.pick(day, recipient, history, candidates)) {
+      for (var pick : handout.pick(day, recipient, history, candidates, taken)) {
         repository.save(id, day, now.toEpochMilli(), pick);
       }
     }
     openings.apply(id, day, blocked, history);
+  }
+
+  private Map<Slot, String> lockVacancies(UUID id, long day) {
+    var taken = repository.taken(id, day);
+    if (taken.size() == Slot.values().length) return taken;
+    return repository.lockDay(id, day) ? repository.taken(id, day) : FULL;
   }
 
   private boolean claimDay(UUID id, long day) {
