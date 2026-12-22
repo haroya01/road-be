@@ -1,6 +1,7 @@
 package com.haroya.road.legacy;
 
 import com.haroya.road.device.api.DeviceDirectory.Author;
+import com.haroya.road.legacy.api.NoteReview;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -39,7 +40,21 @@ class Note {
 
   private Instant createdAt;
 
+  private boolean moderationHidden;
+
   protected Note() {}
+
+  void requirePublic() {
+    if (moderationHidden) throw NoteError.NOT_FOUND.exception();
+  }
+
+  void setHidden(boolean hidden) {
+    moderationHidden = hidden;
+  }
+
+  NoteReview.Detail detail() {
+    return new NoteReview.Detail(body, parentId != null, moderationHidden);
+  }
 
   Note reply(UUID author, String text, Instant now) {
     var reply = new Note();
