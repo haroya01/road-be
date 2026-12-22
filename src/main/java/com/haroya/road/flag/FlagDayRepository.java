@@ -3,10 +3,13 @@ package com.haroya.road.flag;
 import com.haroya.road.flag.FlagHandout.Candidate;
 import com.haroya.road.flag.FlagHandout.Recipient;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -35,6 +38,34 @@ class FlagDayRepository {
             .setParameter("day", day)
             .executeUpdate()
         == 1;
+  }
+
+  boolean lockDay(UUID viewer, long day) {
+    return em.createQuery(
+                "select d.viewer from FlagDay d where d.viewer=:viewer and d.lastDay=:day",
+                UUID.class)
+            .setParameter("viewer", viewer)
+            .setParameter("day", day)
+            .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+            .getSingleResultOrNull()
+        != null;
+  }
+
+  private record Taken(FlagHandout.Slot slot, String station) {}
+
+  Map<FlagHandout.Slot, String> taken(UUID viewer, long day) {
+    return em
+        .createQuery(
+            """
+      select r.slot,f.station from FlagReceipt r join PeopleFlag f on f.id=r.flag
+      where r.viewer=:viewer and r.day=:day
+      """,
+            Taken.class)
+        .setParameter("viewer", viewer)
+        .setParameter("day", day)
+        .getResultList()
+        .stream()
+        .collect(Collectors.toMap(Taken::slot, Taken::station));
   }
 
   private record Previous(long flag, String station, long expiresDay, Long openedDay) {}
