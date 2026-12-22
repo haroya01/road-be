@@ -1,0 +1,124 @@
+x-defaults: &defaults
+  platform: linux/arm64
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  db:
+    <<: *defaults
+    image: mysql:8.4
+    mem_limit: 576m
+    memswap_limit: 576m
+    stop_grace_period: 90s
+    networks: [database]
+    environment:
+      MYSQL_DATABASE: road
+      MYSQL_USER: road
+      MYSQL_PASSWORD_FILE: /run/secrets/password
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/root
+      MYSQL_ROOT_HOST: localhost
+    volumes:
+      - ${STATE:?}/mysql:/var/lib/mysql
+      - ${STATE}/secrets/root:/run/secrets/root:ro
+      - ${STATE}/secrets/DB_PASSWORD:/run/secrets/password:ro
+    command:
+      - --innodb-buffer-pool-size=128M
+      - --max-connections=25
+      - --performance-schema=OFF
+      - --table-open-cache=256
+      - --temptable-max-ram=32M
+      - --mysqlx=OFF
+      - --binlog-expire-logs-seconds=172800
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$(cat /run/secrets/password) mysql -h127.0.0.1 -uroad road -e 'SELECT 1' >/dev/null"]
+      interval: 10s
+      start_interval: 2s
+      start_period: 90s
+      timeout: 5s
+      retries: 5
+
+  app:
+    <<: *defaults
+    image: ${IMAGE:?}
+    mem_limit: 832m
+    memswap_limit: 832m
+    stop_grace_period: 50s
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [edge, database]
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/,configtree:/run/odpt/
+      ODPT_CHALLENGE_TOKEN_FILE: /run/odpt/challenge
+      APP_ATTEST_APP_ID: ${APP_ATTEST_APP_ID:?}
+      APP_ATTEST_ENVIRONMENT: ${APP_ATTEST_ENVIRONMENT:?}
+      DB_URL: jdbc:mysql://db:3306/road?sslMode=REQUIRED
+      SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: 6
+      SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: 1
+      SERVER_TOMCAT_THREADS_MAX: 24
+      SERVER_TOMCAT_THREADS_MINSPARE: 3
+      SERVER_SHUTDOWN: graceful
+      ROAD_API_HOST: api.${DOMAIN:?}
+      ROAD_ADMIN_ENABLED: "true"
+      ROAD_ADMIN_HOST: admin.${DOMAIN}
+      S3_BUCKET: ${S3_BUCKET:?}
+      S3_REGION: ${S3_REGION:?}
+      AWS_EC2_METADATA_V1_DISABLED: "true"
+    volumes:
+      - ${STATE}/secrets/pepper:/run/secrets/pepper:ro
+      - ${STATE}/secrets/DB_PASSWORD:/run/secrets/DB_PASSWORD:ro
+      - ${STATE}/odpt:/run/odpt:ro
+      - ${STATE}/approvals:/run/road-admin
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -H \"Host: $$ROAD_API_HOST\" http://127.0.0.1:8080/actuator/health >/dev/null"]
+      interval: 10s
+      start_interval: 2s
+      start_period: 90s
+      retries: 4
+      timeout: 5s
+
+  proxy:
+    <<: *defaults
+    image: caddy:2.11.9-alpine
+    mem_limit: 96m
+    memswap_limit: 96m
+    stop_grace_period: 25s
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      edge:
+        mac_address: "02:00:00:00:01:37"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "127.0.0.1:8443:8443"
+    environment:
+      DOMAIN: ${DOMAIN}
+      CONTACT: ${CONTACT:?}
+      GOMEMLIMIT: 64MiB
+    volumes:
+      - ./site:/srv/site:ro
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${STATE}/caddy:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      start_period: 10s
+      start_interval: 2s
+      timeout: 3s
+      retries: 3
+
+networks:
+  edge:
+    driver_opts:
+      com.docker.network.bridge.name: road-edge
+  database:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: road-db

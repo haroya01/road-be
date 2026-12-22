@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+target=${1:?}
+[[ ! -e $target ]] || exit 1
+work=$(mktemp -d "${STATE:?}/backup.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+docker compose exec -T db sh -ec '
+  export MYSQL_PWD="$(cat /run/secrets/password)"
+  exec mysqldump -uroad --single-transaction --quick --no-tablespaces \
+    --set-gtid-purged=OFF --hex-blob --skip-add-drop-table road
+' | gzip > "$work/road.sql.gz"
+cp "$STATE/secrets/pepper" "$work/pepper"
+COPYFILE_DISABLE=1 tar -C "$work" -cf "$work/archive" road.sql.gz pepper
+mv "$work/archive" "$target"
