@@ -206,7 +206,11 @@ record TrainBoard(
             op, links, railway, row.path("odpt:fromStation").asString(""), end.asString(""));
     if (route.failure() != null) return route.failure();
     var date = stamp.atZone(ZoneId.of("Asia/Tokyo")).minusHours(3).toLocalDate();
-    int seconds = row.path("odpt:delay").asInt(-1);
+    var reportedDelay = row.path("odpt:delay");
+    int seconds =
+        reportedDelay.isIntegralNumber() && reportedDelay.canConvertToInt()
+            ? reportedDelay.asInt()
+            : -1;
     Integer delay = seconds >= 0 && seconds <= 86400 ? seconds : null;
     String type = row.path("odpt:trainType").asString("");
     var destination = row.path("odpt:destinationStation");

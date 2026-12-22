@@ -1,0 +1,6 @@
+@junit | odpt-lines-missing | 0 | 0 | 0 | 0 | 0
+@junit | odpt-lines-status | 0 | 0 | 0 | 0 | 0
+@junit | odpt-lines-empty | 1 | 0 | 0 | 0 | 1
+@junit | odpt-lines-day | 1 | 0 | 0 | 0 | 1
+@junit | odpt-lines-write | 0 | 1 | 0 | 0 | 1
+@junit | odpt-lines-refresh | 1 | 2 | 0 | 0 | 3

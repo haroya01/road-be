@@ -329,4 +329,12 @@ class FeedAccuracyTest {
           .isEqualTo(NOW.plusSeconds(80).toString());
     }
   }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"180.5", "\"180\"", "86401", "-1", "4294967296"})
+  void delayMustBeIntegerSeconds(String value) throws IOException {
+    String name = "Toei.Shinjuku";
+    var result = board("Toei", track(name, "篠崎", "瑞江"), train(name, ",\"odpt:delay\":" + value));
+    assertThat(result.items().getFirst().delaySeconds()).isNull();
+  }
 }

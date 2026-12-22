@@ -56,7 +56,7 @@ class OdptHttpTest {
     var trains =
         contracts
             .capture(
-                "odpt-feed-refresh",
+                "odpt-lines-refresh",
                 () -> app.get().uri("/trains").retrieve().toEntity(JsonNode.class))
             .value();
     assertThat(trains.getHeaders().getCacheControl()).isEqualTo("no-store");
@@ -73,6 +73,24 @@ class OdptHttpTest {
                 () -> app.get().uri("/notices").retrieve().body(JsonNode.class))
             .value();
     assertThat(notices.at("/items/0/text").asString()).isEqualTo("試験");
+    var lines = RestClient.create("http://localhost:" + port + "/api/lines");
+    var status =
+        contracts
+            .capture(
+                "odpt-lines-status",
+                () -> lines.get().uri("/status").retrieve().toEntity(JsonNode.class))
+            .value()
+            .getBody();
+    assertThat(status.path("items").values())
+        .anySatisfy(
+            item -> {
+              assertThat(item.path("line").asString()).isEqualTo("8bc738b932");
+              assertThat(item.at("/official/0/text").asString()).isEqualTo("試験");
+              assertThat(item.at("/estimates/0/estimated").asBoolean()).isTrue();
+              assertThat(item.at("/estimates/0/reason").asString()).isEqualTo("tooFewTrains");
+              assertThat(item.at("/estimates/0/medianSeconds").isNull()).isTrue();
+            });
+    assertThat(server.count("TrainInformation")).isOne();
     server.body =
         """
       [{"odpt:fromStation":"odpt.Station:Toei.Shinjuku.A","odpt:toStation":"odpt.Station:Toei.Shinjuku.B",
