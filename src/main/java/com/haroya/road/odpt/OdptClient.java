@@ -39,10 +39,11 @@ final class OdptClient {
 
   private List<JsonNode> get(Feed feed, String kind, String from, String to) {
     var op = feed.operator();
+    String provider = "odpt.Operator:" + op.provider(kind);
     var url =
         UriComponentsBuilder.fromUriString(op.challenge() ? challenge : standard)
             .path("/odpt:" + kind)
-            .queryParam("odpt:operator", "odpt.Operator:" + op.id());
+            .queryParam("odpt:operator", provider);
     if (from != null) url.queryParam("odpt:fromStation", from).queryParam("odpt:toStation", to);
     if (!feed.available()) throw UNAVAILABLE.exception();
     String token = feed.token();
@@ -76,9 +77,7 @@ final class OdptClient {
                 for (JsonNode row : json) {
                   if (!row.isObject() || row.toString().contains(token))
                     throw UNAVAILABLE.exception();
-                  if (row.path("odpt:operator")
-                      .asString("odpt.Operator:" + op.id())
-                      .equals("odpt.Operator:" + op.id())) rows.add(row);
+                  if (row.path("odpt:operator").asString(provider).equals(provider)) rows.add(row);
                 }
                 return rows;
               });

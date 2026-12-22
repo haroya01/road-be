@@ -85,18 +85,18 @@ class OdptRelayTest {
   void stop() {
     server.close();
     jdbc.update(
-        "delete from odpt_feeds where operator_id in ('Toei','Keio','Tobu','JR-East','TokyoMetro','YokohamaMunicipal')");
+        "delete from odpt_feeds where operator_id in ('Toei','Keio','Tobu','JR-East','TokyoMetro','YokohamaMunicipal','Keikyu','Seibu')");
   }
 
   @Test
-  void trainBoardMatchesRideDecoderAndExpiresAtThirtySeconds() {
+  void trainBoardMatchesRideDecoderAndRefreshesAtSixtySeconds() {
     assertThat(server.requests).isEmpty();
     server.body = TRAIN;
     JsonNode board = mapper.valueToTree(relay.trains());
     assertThat(board.path("schemaVersion").asInt()).isEqualTo(2);
     assertThat(board.path("scope").asString()).isEqualTo("all");
     assertThat(board.path("complete").asBoolean()).isTrue();
-    assertThat(board.path("effectiveIntervalSec").asInt()).isEqualTo(30);
+    assertThat(board.path("effectiveIntervalSec").asInt()).isEqualTo(60);
     assertThat(board.path("asOf").asString()).isEqualTo(NOW.toString());
     assertThat(board.at("/allowedLines/0").asString()).isEqualTo("8bc738b932");
     assertThat(board.path("source").asString()).contains("東京都交通局", "CC BY 4.0", "ODPT");
@@ -108,12 +108,14 @@ class OdptRelayTest {
        "destination":"s003667","kind":"各停","operator":"Toei","sourceKind":"odptTrain",
        "serviceDay":"2026-12-21","positionAt":"2026-12-21T17:59:59Z","positionKind":"between",
        "delaySeconds":0,"delayScope":"run","delayAt":"2026-12-21T17:59:59Z",
-       "validUntil":"2026-12-21T18:00:59Z","dc:date":"2026-12-21T17:59:59Z","delay":0}
+       "validUntil":"2026-12-21T18:01:59Z","dc:date":"2026-12-21T17:59:59Z","delay":0,
+       "railway":"odpt.Railway:Toei.Shinjuku","railDirection":null,"viaRailway":[],
+       "carComposition":null,"trainType":"odpt.TrainType:Toei.Local","providerValidUntil":null}
       """));
-    time.set(NOW.plusMillis(29999));
+    time.set(NOW.plusMillis(59999));
     relay.trains();
     assertThat(server.count("Train")).isOne();
-    time.set(NOW.plusSeconds(30));
+    time.set(NOW.plusSeconds(60));
     relay.trains();
     assertThat(server.count("Train")).isEqualTo(2);
     assertThat(server.count("Railway")).isOne();
@@ -128,6 +130,71 @@ class OdptRelayTest {
   }
 
   @Test
+  void reportsArrivingFortyThreeSecondsLateStayVisibleForFiveMinutes() throws IOException {
+    var jr = create(new OdptTokens("", key, ""), "JR-East", 3000);
+    server.railway =
+        server
+            .railway
+            .replace("Toei.Shinjuku", "JR-East.SobuRapid")
+            .replace("odpt.Operator:Toei", "odpt.Operator:JR-East")
+            .replace("篠崎", "津田沼")
+            .replace("瑞江", "稲毛");
+    for (int second = 0; second < 300; second++) {
+      var fetched = NOW.plusSeconds(second / 60 * 60);
+      var reported = fetched.minusSeconds(43);
+      time.set(NOW.plusSeconds(second));
+      if (second % 60 == 0) {
+        server.body =
+            TRAIN
+                .replace("Toei.Shinjuku", "JR-East.SobuRapid")
+                .replace("2026-12-22T02:59:59+0900", reported.toString())
+                .replace("\"odpt:delay\":0", "\"dct:valid\":\"" + reported.plusSeconds(300) + "\"");
+      }
+      var board = jr.trains();
+      assertThat(board.items()).as("second %d", second).hasSize(1);
+      assertThat(board.items().getFirst().positionAt()).isEqualTo(reported);
+    }
+    assertThat(server.count("Train")).isEqualTo(5);
+    time.set(NOW.plusSeconds(360));
+    assertThat(server.count("Train")).isEqualTo(5);
+  }
+
+  @Test
+  void nextUpdateIsFixedOnCacheHitsAndAdvancesOnlyWhenFetched() {
+    server.body = TRAIN;
+    var first = mapper.valueToTree(relay.trains()).path("nextUpdateAt").asString();
+    assertThat(first).isEqualTo(NOW.plusSeconds(60).toString());
+    time.set(NOW.plusSeconds(59));
+    assertThat(mapper.valueToTree(relay.trains()).path("nextUpdateAt").asString()).isEqualTo(first);
+    time.set(NOW.plusSeconds(75));
+    assertThat(server.count("Train")).isOne();
+    assertThat(mapper.valueToTree(relay.trains()).path("nextUpdateAt").asString())
+        .isEqualTo(NOW.plusSeconds(135).toString());
+  }
+
+  @Test
+  void noticesAdvertiseRefreshEvenWhenAllItemsHaveExpired() throws IOException {
+    var both = create(new OdptTokens(key, "", ""), "YokohamaMunicipal,Toei", 3000);
+    server.body =
+        """
+       [{"odpt:operator":"odpt.Operator:YokohamaMunicipal","odpt:trainInformationText":{"ja":"試験"},
+       "dct:valid":"2026-12-21T18:00:00Z","odpt:frequency":240},
+       {"odpt:operator":"odpt.Operator:Toei","odpt:trainInformationText":{"ja":"試験"},
+       "dct:valid":"2026-12-21T18:00:00Z","odpt:frequency":180}]
+       """;
+    var first = both.notices();
+    assertThat(first.items()).hasSize(2);
+    time.set(NOW.plusSeconds(1));
+    var cached = both.notices();
+    assertThat(cached.items()).isEmpty();
+    assertThat(mapper.valueToTree(first).path("nextUpdateAt").asString())
+        .isEqualTo(NOW.plusSeconds(180).toString());
+    assertThat(mapper.valueToTree(cached).path("nextUpdateAt").asString())
+        .isEqualTo(NOW.plusSeconds(180).toString());
+    assertThat(server.count("TrainInformation")).isEqualTo(2);
+  }
+
+  @Test
   void noInventedDelayAndNoUnknownTrack() {
     server.body =
         TRAIN
@@ -136,7 +203,7 @@ class OdptRelayTest {
     JsonNode row = mapper.valueToTree(relay.trains()).at("/items/0");
     assertThat(row.path("positionKind").asString()).isEqualTo("nearStation");
     assertThat(row.hasNonNull("delaySeconds")).isFalse();
-    time.set(NOW.plusSeconds(30));
+    time.set(NOW.plusSeconds(60));
     server.body = TRAIN.replace("Shinjuku.B", "Shinjuku.C");
     assertThat(relay.trains().items()).isEmpty();
   }
@@ -152,14 +219,74 @@ class OdptRelayTest {
     relay.trains();
     assertThat(server.count("Train")).isOne();
     time.set(NOW.plusSeconds(20));
-    server.body = TRAIN.replace("\"odpt:delay\":0", "\"odpt:frequency\":45");
-    assertThat(relay.trains().effectiveIntervalSec()).isEqualTo(45);
-    time.set(NOW.plusSeconds(64));
+    assertThat(relay.trains().items()).isEmpty();
+    assertThat(server.count("Train")).isOne();
+    time.set(NOW.plusSeconds(60));
+    server.body =
+        TRAIN.replace("02:59:59", "03:00:59").replace("\"odpt:delay\":0", "\"odpt:frequency\":90");
+    assertThat(relay.trains().effectiveIntervalSec()).isEqualTo(90);
+    time.set(NOW.plusSeconds(149));
     relay.trains();
     assertThat(server.count("Train")).isEqualTo(2);
-    time.set(NOW.plusSeconds(65));
+    time.set(NOW.plusSeconds(150));
     relay.trains();
     assertThat(server.count("Train")).isEqualTo(3);
+  }
+
+  @Test
+  void companyNoticesAreNullableAndUnknownLinesStayUnmapped() throws IOException {
+    var both = create(new OdptTokens("", key, ""), "Keikyu,Seibu", 3000);
+    server.body =
+        """
+      [{"odpt:trainInformationText":{"ja":"全線"},"dct:valid":"2026-12-21T18:00:09Z"},
+      {"odpt:railway":"unknown","odpt:trainInformationText":{"ja":"不明"}}]
+      """;
+    var result = both.notices();
+    assertThat(result.items())
+        .hasSize(2)
+        .allSatisfy(
+            item -> {
+              assertThat(item.line()).isNull();
+              assertThat(mapper.valueToTree(item).path("scope").asString()).isEqualTo("operator");
+            });
+    time.set(NOW.plusSeconds(10));
+    assertThat(both.notices().items()).isEmpty();
+    assertThat(server.count("TrainInformation")).isEqualTo(2);
+  }
+
+  @Test
+  void jrInformationIsQueriedAndValidatedUnderItsOwnName() throws IOException {
+    var jr = create(new OdptTokens("", key, ""), "JR-East", 3000);
+    server.body =
+        """
+      [{"odpt:operator":"odpt.Operator:jre-is","odpt:railway":"odpt.Railway:JR-East.Joetsu",
+       "odpt:trainInformationText":{"ja":"平常運転"}},
+       {"odpt:operator":"odpt.Operator:jre-is","odpt:railway":"odpt.Railway:JR-East.Joetsu",
+       "odpt:trainInformationText":{"ja":"試験"},"odpt:trainInformationStatus":{"ja":"遅延"},
+       "odpt:trainInformationCause":{"ja":"雨"},"odpt:trainInformationRange":{"ja":"一部"},
+       "odpt:stationFrom":"A","odpt:stationTo":"B","odpt:timeOfOrigin":"2026-12-21T17:00:00Z"},
+       {"odpt:operator":"odpt.Operator:jre-is","odpt:railway":"odpt.Railway:JR-East.Joetsu",
+       "odpt:trainInformationText":{"ja":"試験"},"odpt:trainInformationStatus":{"ja":"運転見合わせ"}},
+       {"odpt:operator":"odpt.Operator:jre-is","odpt:railway":"odpt.Railway:JR-East.Joetsu",
+       "odpt:trainInformationText":{"ja":"試験"},"odpt:trainInformationStatus":{"ja":"お知らせ"}},
+       {"odpt:operator":"odpt.Operator:JR-East","odpt:trainInformationText":{"ja":"無効"}},
+       {"odpt:operator":"odpt.Operator:jre-is","odpt:railway":"odpt.Railway:JR-East.Unknown",
+       "odpt:trainInformationText":{"ja":"不明"}}]
+      """;
+    var result = jr.notices();
+    assertThat(server.callsFor("jre-is")).isOne();
+    assertThat(result.items())
+        .extracting(OdptRelay.Notice::status)
+        .containsExactly(null, "遅延", "運転見合わせ", "お知らせ");
+    assertThat(mapper.valueToTree(result).at("/items/0/category").asString()).isEqualTo("normal");
+    var row = mapper.valueToTree(result).at("/items/1");
+    assertThat(row.path("operator").asString()).isEqualTo("JR-East");
+    assertThat(row.path("line").asString()).isEqualTo("b8fbae068d");
+    assertThat(row.path("cause").asString()).isEqualTo("雨");
+    assertThat(row.path("range").asString()).isEqualTo("一部");
+    assertThat(row.path("stationFrom").asString()).isEqualTo("A");
+    assertThat(row.path("stationTo").asString()).isEqualTo("B");
+    assertThat(row.path("timeOfOrigin").asString()).isEqualTo("2026-12-21T17:00:00Z");
   }
 
   @Test
@@ -175,9 +302,9 @@ class OdptRelayTest {
     assertThat(notice.path("status").asString()).isEqualTo("遅延");
     assertThat(notice.path("dc:date").asString()).isEqualTo(NOW.toString());
     server.status = 500;
-    time.set(NOW.plusSeconds(59));
+    time.set(NOW.plusSeconds(119));
     relay.notices();
-    time.set(NOW.plusSeconds(60));
+    time.set(NOW.plusSeconds(120));
     unavailable(relay::notices);
     assertThat(server.count("TrainInformation")).isEqualTo(2);
   }
@@ -239,7 +366,7 @@ class OdptRelayTest {
   @Test
   void invalidOrReflectedBodyIsNotExposed(CapturedOutput output) {
     for (String bad : new String[] {key, "{}", "[null]", TRAIN.replace("123T", key)}) {
-      time.set(time.instant().plusSeconds(30));
+      time.set(time.instant().plusSeconds(60));
       server.body = bad;
       unavailable(relay::trains);
     }
@@ -383,19 +510,19 @@ class OdptRelayTest {
     enabled.trains();
     enabled.notices();
     assertThat(server.count("Train")).isEqualTo(2);
-    assertThat(server.count("TrainInformation")).isOne();
+    assertThat(server.count("TrainInformation")).isEqualTo(2);
     assertThat(server.requests.stream().allMatch(u -> u.startsWith("/challenge/"))).isTrue();
   }
 
   @Test
   void rejectsExpiredValidityAndInvalidTimestamp() {
     server.body = TRAIN.replace("\"odpt:delay\":0", "\"dc:valid\":\"2026-12-21T17:59:59Z\"");
-    unavailable(relay::trains);
-    time.set(NOW.plusSeconds(30));
-    server.body = TRAIN.replace("2026-12-22T02:59:59+0900", "invalid");
-    unavailable(relay::trains);
+    assertThat(relay.trains().items()).isEmpty();
     time.set(NOW.plusSeconds(60));
-    server.body = TRAIN.replace("02:59:59", "03:00:00");
+    server.body = TRAIN.replace("2026-12-22T02:59:59+0900", "invalid");
+    assertThat(relay.trains().items()).isEmpty();
+    time.set(NOW.plusSeconds(120));
+    server.body = TRAIN.replace("02:59:59", "03:01:00");
     assertThat(relay.trains().items().getFirst().serviceDay()).isEqualTo("2026-12-22");
   }
 
@@ -486,7 +613,8 @@ class OdptRelayTest {
     unavailable(() -> both.fares("s003764", "s003791"));
     server.status = 200;
     server.release.countDown();
-    time.set(NOW.plusSeconds(30));
+    time.set(NOW.plusSeconds(120));
+    server.body = TRAIN.replace("02:59:59", "03:01:59");
     assertThat(both.trains().items())
         .extracting(TrainBoard.Train::operator)
         .containsExactly("Toei", "Keio");
@@ -553,7 +681,7 @@ class OdptRelayTest {
   void oversizedOrTruncatedInputIsUnavailable() {
     server.body = "[" + "{},".repeat(5000) + "{}]";
     unavailable(relay::trains);
-    time.set(NOW.plusSeconds(30));
+    time.set(NOW.plusSeconds(60));
     server.body = "[]{}";
     unavailable(relay::trains);
   }
@@ -561,11 +689,13 @@ class OdptRelayTest {
   @Test
   void usesExplicitValidityWhenFrequencyIsAbsent() {
     server.body = TRAIN.replace("\"odpt:delay\":0", "\"dc:valid\":\"2026-12-21T18:00:49Z\"");
-    assertThat(relay.trains().effectiveIntervalSec()).isEqualTo(50);
+    assertThat(relay.trains().effectiveIntervalSec()).isEqualTo(60);
     time.set(NOW.plusSeconds(49));
     relay.trains();
     assertThat(server.count("Train")).isOne();
     time.set(NOW.plusSeconds(50));
+    assertThat(relay.trains().items()).isEmpty();
+    time.set(NOW.plusSeconds(60));
     server.body = "[]";
     relay.trains();
     assertThat(server.count("Train")).isEqualTo(2);

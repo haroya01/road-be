@@ -37,10 +37,12 @@ class FeedStore {
     var row = em.find(StoredFeed.class, key);
     if (row == null) return null;
     try {
+      var reader = mapper.readerFor(type);
+      if (!key.kind().equals("TRAINS") && !key.kind().equals("NOTICES")) {
+        reader = reader.with(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES);
+      }
       T value =
-          mapper
-              .readerFor(type)
-              .with(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
+          reader
               .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
               .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
               .readValue(row.payload);

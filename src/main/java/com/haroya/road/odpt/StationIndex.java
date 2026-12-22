@@ -68,6 +68,19 @@ final class StationIndex {
       return railways.getOrDefault(railway, List.of());
     }
 
+    String destination(String code) {
+      String id = ids.get(code);
+      if (id != null) return id;
+      int last = code.lastIndexOf('.');
+      if (last < 0 || !code.startsWith("odpt.Station:")) return null;
+      for (var line : lines(code.substring(0, last).replace("odpt.Station:", "odpt.Railway:"))) {
+        String match = line.stops().get(code);
+        if (match != null && id != null && !match.equals(id)) return null;
+        if (match != null) id = match;
+      }
+      return id;
+    }
+
     List<String> codes(String id) {
       return ids.entrySet().stream()
           .filter(e -> e.getValue().equals(id))
@@ -84,26 +97,43 @@ final class StationIndex {
       String railway = row.path("owl:sameAs").asString("");
       if (railway.isBlank()) continue;
       Map<String, String> stops = new HashMap<>();
+      var conflicts = new HashSet<String>();
       for (var stop : row.path("odpt:stationOrder")) {
         String code = stop.path("odpt:station").asString("");
         String title = stop.at("/odpt:stationTitle/ja").asString("");
-        if (!code.isBlank() && !title.isBlank()) stops.put(code, plain(title));
+        if (code.isBlank() || title.isBlank()) continue;
+        String name = plain(title);
+        String last = stops.put(code, name);
+        if (last != null && !last.equals(name)) conflicts.add(code);
       }
-      for (String line : op.lines()) {
-        var names = lines.get(line);
-        Map<String, String> matches = new HashMap<>();
-        stops.forEach(
-            (code, name) -> {
-              if (names.containsKey(name)) matches.put(code, names.get(name));
-            });
-        int count = new HashSet<>(matches.values()).size();
-        if (count < 2
-            || count * 5 < 3 * Math.min(stops.size(), new HashSet<>(names.values()).size()))
-          continue;
-        railways.computeIfAbsent(railway, id -> new ArrayList<>()).add(new Line(line, matches));
-        ids.putAll(matches);
+      for (String line : op.routes(railway)) {
+        var matches = match(stops, lines.get(line));
+        matches.keySet().removeAll(conflicts);
+        if (!matches.isEmpty())
+          railways.computeIfAbsent(railway, id -> new ArrayList<>()).add(new Line(line, matches));
       }
+      if (op.feeds().contains(Operator.FeedType.FARES)) linkFares(op, stops, ids);
     }
     return new Links(railways, ids);
+  }
+
+  private void linkFares(Operator op, Map<String, String> stops, Map<String, String> ids) {
+    for (String line : op.lines()) {
+      var names = lines.get(line);
+      var matches = match(stops, names);
+      int count = new HashSet<>(matches.values()).size();
+      if (count < 2 || count * 5 < 3 * Math.min(stops.size(), new HashSet<>(names.values()).size()))
+        continue;
+      ids.putAll(matches);
+    }
+  }
+
+  private static Map<String, String> match(Map<String, String> stops, Map<String, String> names) {
+    Map<String, String> matches = new HashMap<>();
+    stops.forEach(
+        (code, name) -> {
+          if (names.containsKey(name)) matches.put(code, names.get(name));
+        });
+    return matches;
   }
 }

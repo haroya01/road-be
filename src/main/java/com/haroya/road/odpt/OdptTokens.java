@@ -86,7 +86,7 @@ final class OdptTokens implements com.haroya.road.odpt.api.OdptStatus {
         recheck = false;
         return value;
       } catch (ApiException e) {
-        pauses.put(type, clock.instant().plusSeconds(30));
+        pauses.put(type, clock.instant().plusSeconds(type.minimumSeconds()));
         throw e;
       }
     }

@@ -2,37 +2,87 @@
   {"id": "Toei", "owner": "都営", "credit": "東京都交通局 (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/)", "challenge": false, "feeds": ["TRAINS", "NOTICES", "FARES"],
    "lines": [
      "9e3fb91cbf", "e36bb84da5", "8bc738b932", "3183b49117", "acee07a7d3", "e74241342b"
-   ]},
+   ],
+   "railways": {
+     "Arakawa": ["acee07a7d3"],
+     "Asakusa": ["9e3fb91cbf"],
+     "Mita": ["e36bb84da5"],
+     "NipporiToneri": ["e74241342b"],
+     "NipporiToneriLiner": ["e74241342b"],
+     "Oedo": ["3183b49117"],
+     "Shinjuku": ["8bc738b932"],
+     "TodenArakawa": ["acee07a7d3"]
+   }},
   {"id": "YokohamaMunicipal", "owner": "横浜市営", "credit": "横浜市交通局", "challenge": false, "feeds": ["TRAINS", "NOTICES", "FARES"],
    "lines": [
      "ac71e14034", "745665d2a8", "caddcf66bb"
-   ]},
+   ],
+   "railways": {
+     "Blue": ["ac71e14034", "745665d2a8"],
+     "BlueLine": ["ac71e14034", "745665d2a8"],
+     "Green": ["caddcf66bb"],
+     "GreenLine": ["caddcf66bb"]
+   }},
   {"id": "TokyoMetro", "owner": "東京メトロ", "credit": "東京地下鉄", "challenge": false, "feeds": ["NOTICES", "FARES"],
    "lines": [
      "4f2cdb5832", "da200332e5", "0a0aa42ab9", "0b1da37a4e", "b66371b9e6", "58b297a4d7",
      "5d31c63ded", "6e641c8030", "bdff6bc322", "cb240d5dfe"
-   ]},
+   ],
+   "railways": {
+     "Chiyoda": ["bdff6bc322"],
+     "Fukutoshin": ["6e641c8030"],
+     "Ginza": ["da200332e5"],
+     "Hanzomon": ["cb240d5dfe"],
+     "Hibiya": ["4f2cdb5832"],
+     "Marunouchi": ["0a0aa42ab9"],
+     "MarunouchiBranch": ["0b1da37a4e"],
+     "Namboku": ["58b297a4d7"],
+     "Tozai": ["b66371b9e6"],
+     "Yurakucho": ["5d31c63ded"]
+   }},
   {"id": "TWR", "owner": "東京臨海高速鉄道", "credit": "東京臨海高速鉄道", "challenge": false, "feeds": ["NOTICES", "FARES"],
    "lines": [
      "9da120eb63"
-   ]},
+   ],
+   "railways": {
+     "Rinkai": ["9da120eb63"]
+   }},
   {"id": "MIR", "owner": "首都圏新都市鉄道", "credit": "首都圏新都市鉄道", "challenge": false, "feeds": ["NOTICES", "FARES"],
    "lines": [
      "86a0bbbd5b"
-   ]},
+   ],
+   "railways": {
+     "TsukubaExpress": ["86a0bbbd5b"]
+   }},
   {"id": "TamaMonorail", "owner": "多摩都市モノレール", "credit": "多摩都市モノレール", "challenge": false, "feeds": ["NOTICES", "FARES"],
    "lines": [
      "57efe25eca"
-   ]},
+   ],
+   "railways": {
+     "Tama": ["57efe25eca"],
+     "TamaMonorail": ["57efe25eca"]
+   }},
   {"id": "Yurikamome", "owner": "ゆりかもめ", "credit": "ゆりかもめ", "challenge": false, "feeds": ["FARES"],
    "lines": [
      "b325e9e631"
-   ]},
+   ],
+   "railways": {
+     "Yurikamome": ["b325e9e631"]
+   }},
   {"id": "Keio", "owner": "京王電鉄", "credit": "京王電鉄", "challenge": true, "feeds": ["TRAINS", "NOTICES", "FARES"],
    "lines": [
      "2b20b4008e", "a3f9b86490", "9a820b3fe5", "45fe997144", "e41ce6fc27", "3843421f07"
-   ]},
-  {"id": "JR-East", "owner": "JR東日本", "credit": "東日本旅客鉄道", "challenge": true, "feeds": ["TRAINS"],
+   ],
+   "railways": {
+     "Dobutsuen": ["3843421f07"],
+     "Inokashira": ["2b20b4008e"],
+     "Keibajo": ["9a820b3fe5"],
+     "Keio": ["a3f9b86490"],
+     "KeioNew": ["a3f9b86490"],
+     "Sagamihara": ["e41ce6fc27"],
+     "Takao": ["45fe997144"]
+   }},
+  {"id": "JR-East", "owner": "JR東日本", "credit": "東日本旅客鉄道・JR東日本アイステイションズ", "challenge": true, "feeds": ["TRAINS", "NOTICES"], "noticeOperator": "jre-is",
    "lines": [
      "ff9028fd6a", "e829566e9d", "1f605dac9a", "217991ac63", "2c88ad8421", "0e5bed525b",
      "b2282b3714", "4ff050f2a6", "d31aba736d", "4e6510c764", "149a425efe", "cb408d82a8",
@@ -47,28 +97,172 @@
      "df2548ac67", "9f33db8173", "5fda7a31a1", "d6b4821ad9", "72d0b41dc2", "726f0f4ebb",
      "9464690a13", "c202b13d51", "a82a9e1f92", "a401a26458", "6e7f74a59b", "b858b12ca4",
      "a6b47ecaae", "02e44a031f", "6af65088d4", "b3a6901a4c"
-   ]},
+   ],
+   "railways": {
+     "Agatsuma": ["cf5d2e9797"],
+     "Aterazawa": ["eb1ba7d0c0"],
+     "BanetsuEast": ["1f45fa2d59"],
+     "BanetsuWest": ["c2ae61fd44"],
+     "Chuo": ["d4e3a7bf41", "a6b47ecaae"],
+     "ChuoRapid": ["a6b47ecaae"],
+     "ChuoSobuLocal": ["02e44a031f"],
+     "ChuoTatsunoBranch": ["d4e3a7bf41"],
+     "Echigo": ["2c88ad8421"],
+     "Gono": ["d404a81c7c"],
+     "Hachiko": ["bbf1a132fd"],
+     "Hachinohe": ["16a26bff16"],
+     "Hakushin": ["bb45645aa7"],
+     "Hanawa": ["4ff050f2a6"],
+     "HokurikuShinkansen": ["7abe2c2d84"],
+     "Iiyama": ["3771502fc5"],
+     "Ishinomaki": ["7036e87421"],
+     "Ito": ["e829566e9d"],
+     "Itsukaichi": ["f4f6a8cda2"],
+     "Joban": ["75e5614235"],
+     "JobanLocal": ["b3a6901a4c"],
+     "JobanRapid": ["6af65088d4"],
+     "Joetsu": ["b8fbae068d"],
+     "JoetsuShinkansen": ["5af163006a"],
+     "Kamaishi": ["ff9028fd6a"],
+     "Karasuyama": ["1f605dac9a"],
+     "Kashima": ["08f4a5cb2c"],
+     "Kawagoe": ["d31c35ddc0"],
+     "KeihinTohokuNegishi": ["726f0f4ebb"],
+     "Keiyo": ["cb408d82a8"],
+     "Kesennuma": ["4e6510c764"],
+     "Kitakami": ["5dbf0f883b"],
+     "Koumi": ["e0c72e384a"],
+     "Kururi": ["149a425efe"],
+     "Mito": ["988475d828"],
+     "Musashino": ["930a1369b4"],
+     "Nambu": ["914d504ff4"],
+     "NambuBranch": ["914d504ff4"],
+     "Narita": ["e17127b051"],
+     "NaritaAbikoBranch": ["e17127b051"],
+     "NaritaAirportBranch": ["e17127b051"],
+     "Nikko": ["e987f2e9c1"],
+     "Ofunato": ["3ee40ee918"],
+     "Oga": ["737488bac6"],
+     "Oito": ["7e41a85cab"],
+     "Ome": ["41418d17bd"],
+     "Ominato": ["6c75bd5086"],
+     "Ou": ["0e5bed525b"],
+     "OuYamagata": ["0e5bed525b"],
+     "RikuEast": ["5fda7a31a1"],
+     "RikuWest": ["9f33db8173"],
+     "Ryomo": ["d6b4821ad9"],
+     "Sagami": ["7113b4d980"],
+     "SaikyoKawagoe": ["6e7f74a59b", "d31c35ddc0"],
+     "Senseki": ["d7df7c3ed4"],
+     "Senzan": ["9ca1b60caf"],
+     "Shinetsu": ["6324173d6d"],
+     "Shinonoi": ["d0fbdcface"],
+     "ShonanShinjuku": ["a401a26458"],
+     "Sobu": ["df34ede9a5"],
+     "SobuRapid": ["a82a9e1f92"],
+     "SotetsuDirect": ["b858b12ca4"],
+     "Sotobo": ["d31aba736d"],
+     "Suigun": ["152ac12862"],
+     "SuigunBranch": ["152ac12862"],
+     "Tadami": ["dd14ddbf3a"],
+     "Takasaki": ["6ee70003d3", "c202b13d51"],
+     "Tazawako": ["ba5c70f9d1"],
+     "Togane": ["212567cc60"],
+     "Tohoku": ["97bc325635"],
+     "TohokuShinkansen": ["f22aa0a398"],
+     "Tokaido": ["9464690a13"],
+     "Tsugaru": ["5917eeb129"],
+     "Tsurumi": ["6034ec25e1"],
+     "TsurumiOkawaBranch": ["6034ec25e1"],
+     "TsurumiUmiShibauraBranch": ["6034ec25e1"],
+     "Uchibo": ["19c0ed9160"],
+     "Uetsu": ["217991ac63"],
+     "Utsunomiya": ["97bc325635", "c202b13d51"],
+     "Yahiko": ["df2548ac67"],
+     "Yamada": ["a21649168b"],
+     "Yamanote": ["72d0b41dc2"],
+     "Yokohama": ["b2282b3714"],
+     "Yokosuka": ["a82a9e1f92"],
+     "Yonesaka": ["42c5484216"]
+   }},
   {"id": "Tobu", "owner": "東武鉄道", "credit": "東武鉄道", "challenge": true, "feeds": ["TRAINS", "NOTICES", "FARES"],
    "lines": [
      "6fef0d0c82", "6cdde30787", "536d67e8e3", "43e2b4d2c9", "a177cf2f2b", "608840a170",
      "f3c552f830", "27cd783492", "d3257b2c74", "8730472aa9", "fa80096659", "f1da2f71ce"
-   ]},
-  {"id": "Keikyu", "owner": "京急", "credit": "京浜急行電鉄", "challenge": true, "feeds": ["NOTICES", "FARES"],
+   ],
+   "railways": {
+     "Daishi": ["d3257b2c74"],
+     "Isesaki": ["6fef0d0c82"],
+     "Kameido": ["a177cf2f2b"],
+     "Kinugawa": ["43e2b4d2c9"],
+     "Kiryu": ["608840a170"],
+     "Koizumi": ["27cd783492"],
+     "Nikko": ["fa80096659"],
+     "Noda": ["f1da2f71ce"],
+     "Ogose": ["536d67e8e3"],
+     "Sano": ["f3c552f830"],
+     "TobuSkytree": ["6fef0d0c82"],
+     "Tojo": ["8730472aa9"],
+     "TojoMain": ["8730472aa9"],
+     "Utsunomiya": ["6cdde30787"]
+   }},
+  {"id": "Keikyu", "owner": "京急", "credit": "京浜急行電鉄", "challenge": true, "feeds": ["TRAINS", "NOTICES", "FARES"],
    "lines": [
      "625b0e3bba", "f88ca83c5b", "cc84b42567", "8840fc9341", "a1cf98814d"
-   ]},
+   ],
+   "railways": {
+     "Airport": ["f88ca83c5b"],
+     "Daishi": ["8840fc9341"],
+     "KeikyuMain": ["a1cf98814d"],
+     "Kurihama": ["625b0e3bba"],
+     "Main": ["a1cf98814d"],
+     "Zushi": ["cc84b42567"]
+   }},
   {"id": "Seibu", "owner": "西武鉄道", "credit": "西武鉄道", "challenge": true, "feeds": ["NOTICES", "FARES"],
    "lines": [
      "446529f8fc", "803a5f6203", "f53c59aab4", "1545c429a1", "b702dcf1a1", "ac3f4de0fa",
      "d3da99a7e6", "1eb3b51994", "c5f19e0889", "25b1faa626", "ad1b6b3383", "0df3e6c480"
-   ]},
+   ],
+   "railways": {
+     "Haijima": ["ad1b6b3383"],
+     "Ikebukuro": ["25b1faa626"],
+     "Kokubunji": ["803a5f6203"],
+     "Sayama": ["446529f8fc"],
+     "SeibuChichibu": ["ac3f4de0fa"],
+     "SeibuYurakucho": ["d3da99a7e6"],
+     "Seibuen": ["b702dcf1a1"],
+     "Shinjuku": ["1545c429a1"],
+     "Tamagawa": ["c5f19e0889"],
+     "Tamako": ["1eb3b51994"],
+     "Toshima": ["0df3e6c480"],
+     "Yamaguchi": ["f53c59aab4"]
+   }},
   {"id": "Sotetsu", "owner": "相鉄", "credit": "相模鉄道", "challenge": true, "feeds": ["FARES"],
    "lines": [
      "4b48223943", "effe5c7ccf", "b41003e2eb"
-   ]},
+   ],
+   "railways": {
+     "Izumino": ["4b48223943"],
+     "Main": ["effe5c7ccf"],
+     "ShinYokohama": ["b41003e2eb"]
+   }},
   {"id": "Tokyu", "owner": "東急", "credit": "東急電鉄", "challenge": true, "feeds": ["NOTICES", "FARES"],
    "lines": [
      "251ab4a274", "8cddad7a7a", "ab9ad445f3", "75bafc7bb7", "4ad2f3a413", "479568fc86",
      "f90e43b3ba", "bc92b59e9c", "5854a82c4a"
-   ]}
+   ],
+   "railways": {
+     "DenEnToshi": ["4ad2f3a413"],
+     "Denentoshi": ["4ad2f3a413"],
+     "Ikegami": ["75bafc7bb7"],
+     "Kodomonokuni": ["251ab4a274"],
+     "Meguro": ["bc92b59e9c"],
+     "Oimachi": ["ab9ad445f3"],
+     "Setagaya": ["8cddad7a7a"],
+     "ShinYokohama": ["5854a82c4a"],
+     "Tamagawa": ["f90e43b3ba"],
+     "TokyuShinYokohama": ["5854a82c4a"],
+     "TokyuTamagawa": ["f90e43b3ba"],
+     "Toyoko": ["479568fc86"]
+   }}
 ]
