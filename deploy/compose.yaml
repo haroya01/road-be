@@ -92,6 +92,7 @@ services:
   proxy:
     <<: *defaults
     image: caddy:2.11.9-alpine
+    command: ["sh", "/etc/caddy/proxy.sh"]
     mem_limit: 96m
     memswap_limit: 96m
     stop_grace_period: 25s
@@ -112,6 +113,7 @@ services:
       GOMEMLIMIT: 64MiB
     volumes:
       - ./site:/srv/site:ro
+      - ./proxy.sh:/etc/caddy/proxy.sh:ro
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ${STATE}/caddy:/data
     healthcheck:

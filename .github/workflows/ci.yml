@@ -10,16 +10,28 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.changes.outputs.image }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            changes=$(git diff --name-only --no-renames "$BASE"...HEAD -- deploy/ Dockerfile build.gradle)
+            [[ -n "$changes" ]] || exit 0
+          fi
+          echo "image=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v6
         with:
@@ -52,3 +64,15 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: build/reports/jacoco/test/jacocoTestReport.xml
           fail_ci_if_error: false
+
+  image:
+    needs: build
+    if: needs.build.outputs.image == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s deploy
+      - run: bash .github/smoke.sh

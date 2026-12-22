@@ -51,6 +51,7 @@ final class LogFields {
       return false;
     return switch (name) {
       case "http.request" -> request(level, fields);
+      case "app.failed" -> level.equals("ERROR") && StartupFailure.valid(fields);
       case "app.ready" -> level.equals("INFO") && fields.size() == 2;
       case "log.health" ->
           level.equals("WARN")

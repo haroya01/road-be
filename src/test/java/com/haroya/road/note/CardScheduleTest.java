@@ -12,6 +12,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.IMAGE_JPEG;
 
+import com.haroya.road.config.UploadLimit;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.storage.api.PhotoObjects;
 import com.haroya.road.support.IntegrationTest;
@@ -19,11 +20,17 @@ import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
 import com.haroya.road.support.TestS3;
 import jakarta.persistence.EntityManager;
+import jakarta.servlet.ServletContext;
 import java.awt.image.BufferedImage;
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.Socket;
 import java.net.URI;
+import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -42,6 +49,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.imageio.ImageIO;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,6 +64,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -240,6 +249,75 @@ class CardScheduleTest {
     meta.remove("message");
     requestIdError(post(token, 0, jpeg(641)), 409);
     assertThat(created(post(token, 0))).isEqualTo(first);
+    assertThat(cards()).isOne();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/api/cards/schedules", "/api/sightings", "/api/flags"})
+  void incompleteBodiesDoNotBlockAnotherUpload(
+      String path, @LocalServerPort int port, @Autowired ServletContext context) throws Exception {
+    var directory = ((File) context.getAttribute(ServletContext.TEMPDIR)).toPath();
+    var multipart = !path.equals("/api/flags");
+    try (var first = new Socket("localhost", port);
+        var second = new Socket("localhost", port)) {
+      for (var socket : List.of(first, second)) {
+        socket.setSoTimeout(10000);
+        String type = multipart ? "multipart/form-data; boundary=chunk" : "application/json";
+        var out = socket.getOutputStream();
+        out.write(
+            ("POST "
+                    + path
+                    + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "
+                    + token
+                    + "\r\nContent-Type: "
+                    + type
+                    + "\r\nContent-Length: 200000\r\nExpect: 100-continue\r\n\r\n")
+                .getBytes(UTF_8));
+        var reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), UTF_8));
+        assertThat(reader.readLine()).startsWith("HTTP/1.1 100");
+        if (multipart)
+          out.write(
+              ("--chunk\r\nContent-Disposition: form-data; name=\"image\"; filename=\"x.jpg\"\r\n\r\n")
+                  .getBytes(UTF_8));
+        out.write(new byte[65536]);
+      }
+      if (multipart)
+        Awaitility.await()
+            .until(
+                () -> {
+                  try (var files = Files.list(directory)) {
+                    return files.filter(f -> f.getFileName().toString().endsWith(".tmp")).count()
+                        == 2;
+                  }
+                });
+      created(post(token, 0));
+    }
+    Awaitility.await()
+        .until(
+            () -> {
+              try (var files = Files.list(directory)) {
+                return files.noneMatch(f -> f.getFileName().toString().endsWith(".tmp"));
+              }
+            });
+    created(post(token, 0));
+    assertThat(cards()).isOne();
+  }
+
+  @Test
+  void waitsForConversionThenReturnsRetryableFailure(@Autowired UploadLimit limit)
+      throws Exception {
+    try (var first = limit.acquire(new MockHttpServletResponse());
+        var second = limit.acquire(new MockHttpServletResponse())) {
+      var start = System.nanoTime();
+      var busy = post(token, 0);
+      assertThat(Duration.ofNanos(System.nanoTime() - start))
+          .isGreaterThanOrEqualTo(Duration.ofSeconds(10));
+      assertThat(busy.getStatusCode().value()).isEqualTo(503);
+      assertThat(busy.getHeaders().getFirst("Retry-After")).isEqualTo("2");
+      assertThat(busy.getBody().get("error").asString()).isEqualTo("upload_busy");
+      assertThat(cards()).isZero();
+    }
+    created(post(token, 0));
     assertThat(cards()).isOne();
   }
 

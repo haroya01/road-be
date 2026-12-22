@@ -1,8 +1,10 @@
 package com.haroya.road.note;
 
+import com.haroya.road.config.UploadLimit;
 import com.haroya.road.device.api.CurrentDevice;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -20,10 +22,12 @@ import org.springframework.web.bind.annotation.RestController;
 class CardScheduleController {
   private final CardSchedules schedules;
   private final Clock clock;
+  private final UploadLimit uploads;
 
-  CardScheduleController(CardSchedules schedules, Clock clock) {
+  CardScheduleController(CardSchedules schedules, Clock clock, UploadLimit uploads) {
     this.schedules = schedules;
     this.clock = clock;
+    this.uploads = uploads;
   }
 
   @GetMapping("/api/cards/mine")
@@ -39,23 +43,27 @@ class CardScheduleController {
 
   @PostMapping(path = "/api/cards/schedules", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
-  Card.Receipt schedule(CurrentDevice device, HttpServletRequest request)
+  Card.Receipt schedule(
+      CurrentDevice device, HttpServletRequest request, HttpServletResponse response)
       throws ServletException, IOException {
     Clock received = Clock.fixed(clock.instant(), clock.getZone());
-    var parts = new ArrayList<CardUpload.Part>();
-    for (var part : request.getParts()) {
-      try (var input = part.getInputStream()) {
-        parts.add(new CardUpload.Part(part.getName(), input.readAllBytes()));
+    var receivedParts = request.getParts();
+    try (var slot = uploads.acquire(response)) {
+      var parts = new ArrayList<CardUpload.Part>();
+      for (var part : receivedParts) {
+        try (var input = part.getInputStream()) {
+          parts.add(new CardUpload.Part(part.getName(), input.readAllBytes()));
+        }
       }
+      CardUpload upload;
+      try {
+        upload = CardUpload.prepare(parts);
+      } catch (CardMeta.InvalidRequestId e) {
+        throw CardError.REQUEST_ID.exception();
+      } catch (IllegalArgumentException e) {
+        throw CardError.INVALID.exception();
+      }
+      return schedules.schedule(device.id(), upload, received);
     }
-    CardUpload upload;
-    try {
-      upload = CardUpload.prepare(parts);
-    } catch (CardMeta.InvalidRequestId e) {
-      throw CardError.REQUEST_ID.exception();
-    } catch (IllegalArgumentException e) {
-      throw CardError.INVALID.exception();
-    }
-    return schedules.schedule(device.id(), upload, received);
   }
 }
