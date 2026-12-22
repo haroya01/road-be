@@ -49,6 +49,14 @@ class StackTest(unittest.TestCase):
             self.assertIn("Effect: Deny", policy)
             self.assertIn(f"Bucket: !Ref {bucket}", policy)
 
+    def test_station_data_refreshes_weekly_outside_service_hours(self):
+        service = section("road-stations.service <<'UNIT'\n", "UNIT\n")
+        timer = section("road-stations.timer <<'UNIT'\n", "UNIT\n")
+        self.assertIn("ExecStart=/opt/road/control stations\n", service)
+        self.assertIn("ConditionPathExists=/srv/road/runtime/current\n", service)
+        self.assertIn("OnCalendar=Mon *-*-* 19:00:00 UTC\n", timer)
+        self.assertIn("road-stations.timer\n", STACK.split("systemctl enable --now road.service", 1)[1])
+
     def test_runaway_traffic_stops_the_server(self):
         for name, following, threshold in (
             ("HourlyTrafficStop", "DailyTrafficStop", 10_000_000_000),
