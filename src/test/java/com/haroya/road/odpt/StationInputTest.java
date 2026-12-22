@@ -28,7 +28,7 @@ class StationInputTest {
   int status = 200;
   String condition;
   final StationInput input =
-      new StationInput(time, StationInfoController.END, "store.example.org", this::connection);
+      new StationInput(time, FeedPolicy.STATION_END, "store.example.org", this::connection);
 
   StationInputTest() {
     time.set(Instant.EPOCH);
@@ -80,7 +80,7 @@ class StationInputTest {
     input.download(dir, true, "Station", key);
     assertThat(condition).isEqualTo("\"abc\"");
     assertThat(calls).hasSize(4);
-    time.set(StationInfoController.END);
+    time.set(FeedPolicy.STATION_END);
     assertThatThrownBy(() -> input.download(dir, true, "Station", key))
         .isInstanceOf(IllegalStateException.class);
     location = "https://store.example.org/a";
@@ -182,7 +182,7 @@ class StationInputTest {
     var source =
         new StationInput(
             time,
-            StationInfoController.END,
+            FeedPolicy.STATION_END,
             "",
             uri -> {
               throw new IOException(uri.toString());

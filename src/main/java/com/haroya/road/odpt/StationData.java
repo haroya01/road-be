@@ -63,5 +63,7 @@ class StationData {
       String line,
       String railway,
       String direction,
-      List<Departure> departures) {}
+      List<Departure> departures,
+      List<String> numbers,
+      List<Integer> origins) {}
 }

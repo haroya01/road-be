@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import org.springframework.core.io.ClassPathResource;
@@ -35,7 +36,10 @@ final class StationMatch {
           var candidate =
               new Candidate(
                   fields[0], Double.parseDouble(fields[2]), Double.parseDouble(fields[3]), line);
-          names.computeIfAbsent(fields[1], ignored -> new ArrayList<>()).add(candidate);
+          var spellings = new HashSet<>(List.of(StationIndex.plain(fields[1])));
+          for (String name : fields[1].split("・", -1)) spellings.add(StationIndex.plain(name));
+          for (String name : spellings)
+            names.computeIfAbsent(name, ignored -> new ArrayList<>()).add(candidate);
         }
       }
     }
@@ -62,7 +66,7 @@ final class StationMatch {
     String name = row.path("dc:title").asString(row.at("/odpt:stationTitle/ja").asString(""));
     var lines = operator.routes(railway);
     Stop found = null;
-    for (var candidate : names.getOrDefault(name, List.of())) {
+    for (var candidate : names.getOrDefault(StationIndex.plain(name), List.of())) {
       if (!lines.contains(candidate.line())
           || Math.hypot(x - candidate.x(), y - candidate.y()) * Math.cos(lat) > 300) continue;
       if (found != null) return null;

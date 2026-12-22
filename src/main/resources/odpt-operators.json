@@ -251,7 +251,8 @@
    "railways": {
      "Izumino": ["4b48223943"],
      "Main": ["effe5c7ccf"],
-     "ShinYokohama": ["b41003e2eb"]
+     "ShinYokohama": ["b41003e2eb"],
+     "SotetsuShinYokohama": ["b41003e2eb"]
    }},
   {"id": "Tokyu", "owner": "東急", "credit": "東急電鉄", "challenge": true, "feeds": ["NOTICES", "FARES"],
    "lines": [

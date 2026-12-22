@@ -1,0 +1,37 @@
+# 직통 열차가 노선 끝이 아닌 역에서 다른 노선으로 넘어갈 때, 그 노선에 마지막으로 서는 역
+# 역이 없으면(-) 역이 아닌 곳에서 갈라진다. 여기 없는 행선지는 노선 끝에서 넘어간다
+# line	railway	station
+655f3e84e3	Odakyu.Enoshima	s004426
+655f3e84e3	Odakyu.Tama	s004227
+655f3e84e3	TokyoMetro.Chiyoda	s003847
+655f3e84e3	JR-East.JobanLocal	s003847
+655f3e84e3	JR-Central.Gotemba	-
+25b1faa626	Seibu.SeibuYurakucho	s003328
+25b1faa626	Seibu.Toshima	s003328
+25b1faa626	TokyoMetro	s003328
+25b1faa626	Tokyu	s003328
+25b1faa626	Minatomirai	s003328
+25b1faa626	Sotetsu	s003328
+25b1faa626	Seibu.Sayama	s003118
+1545c429a1	Seibu.Haijima	s003340
+1545c429a1	Seibu.Tamako	s003340
+1545c429a1	Seibu.Seibuen	s003220
+1545c429a1	Seibu.Kokubunji	s003220
+1eb3b51994	Seibu.Shinjuku	s003312
+1eb3b51994	Seibu.Haijima	s003312
+ad1b6b3383	Seibu.Tamako	s003312
+effe5c7ccf	Sotetsu.Izumino	s004642
+effe5c7ccf	Sotetsu.SotetsuShinYokohama	s004594
+effe5c7ccf	JR-East	s004594
+effe5c7ccf	SaitamaRailway	s004594
+effe5c7ccf	Tobu	s004594
+effe5c7ccf	Toei	s004594
+effe5c7ccf	TokyoMetro	s004594
+effe5c7ccf	Tokyu	s004594
+b41003e2eb	JR-East	s004581
+479568fc86	Sotetsu	s004351
+479568fc86	Tokyu.TokyuShinYokohama	s004351
+4ad2f3a413	Tokyu.Oimachi	s004177
+5d31c63ded	Seibu	s003294
+bdff6bc322	JR-East.JobanLocal	s003214
+0a0aa42ab9	TokyoMetro.MarunouchiBranch	s003643

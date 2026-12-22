@@ -323,7 +323,7 @@ class StationInfoTest {
   }
 
   void provideStandardOnly() throws IOException {
-    time.set(StationInfoController.END);
+    time.set(FeedPolicy.STATION_END);
     files("standard", toei(STATION), toei(SURVEY), toei(TABLE));
   }
 

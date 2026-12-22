@@ -8,11 +8,9 @@ import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,45 +20,6 @@ import tools.jackson.databind.ObjectMapper;
 
 @RestController
 class StationInfoController {
-  static final ZoneId TOKYO = ZoneId.of("Asia/Tokyo");
-  static final Instant END = LocalDate.of(2027, 3, 13).atStartOfDay(TOKYO).toInstant();
-  private static final Set<String> HOLIDAYS =
-      Set.of(
-          "2026-01-01",
-          "2026-01-12",
-          "2026-02-11",
-          "2026-02-23",
-          "2026-03-20",
-          "2026-04-29",
-          "2026-05-03",
-          "2026-05-04",
-          "2026-05-05",
-          "2026-05-06",
-          "2026-07-20",
-          "2026-08-11",
-          "2026-09-21",
-          "2026-09-22",
-          "2026-09-23",
-          "2026-10-12",
-          "2026-11-03",
-          "2026-11-23",
-          "2027-01-01",
-          "2027-01-11",
-          "2027-02-11",
-          "2027-02-23",
-          "2027-03-21",
-          "2027-03-22",
-          "2027-04-29",
-          "2027-05-03",
-          "2027-05-04",
-          "2027-05-05",
-          "2027-07-19",
-          "2027-08-11",
-          "2027-09-20",
-          "2027-09-23",
-          "2027-10-11",
-          "2027-11-03",
-          "2027-11-23");
   private final EntityManager em;
   private final Clock clock;
   private final ObjectMapper mapper;
@@ -70,7 +29,7 @@ class StationInfoController {
     this.em = em;
     this.clock = clock;
     this.mapper = mapper;
-    end = FeedTime.earlier(END, policy.challengeEnd());
+    end = policy.stationEnd();
   }
 
   record Source(String credit, String terms, Instant updated, LocalDate issued, Instant fetchedAt) {
@@ -113,17 +72,8 @@ class StationInfoController {
   @GetMapping("/api/stations/{id}/info")
   ResponseEntity<Info> info(@PathVariable String id) {
     var now = clock.instant();
-    var local = now.atZone(TOKYO);
-    var date = local.minusHours(3).toLocalDate();
-    boolean special =
-        (date.getMonthValue() == 12 && date.getDayOfMonth() >= 30)
-            || (date.getMonthValue() == 1 && date.getDayOfMonth() <= 3);
-    boolean publicHoliday =
-        special || date.getDayOfWeek().getValue() == 7 || HOLIDAYS.contains(date.toString());
-    boolean saturday = !publicHoliday && date.getDayOfWeek().getValue() == 6;
-    String calendar = publicHoliday || saturday ? "SaturdayHoliday" : "Weekday";
-    String separate = publicHoliday ? "Holiday" : saturday ? "Saturday" : calendar;
-    int minute = local.getHour() * 60 + local.getMinute() + (local.getHour() < 3 ? 1440 : 0);
+    var day = ServiceDay.at(now);
+    int minute = day.minute(now);
     var passengers = new ArrayList<Passenger>();
     var boards = new ArrayList<Board>();
     var exits = new ArrayList<Exit>();
@@ -133,8 +83,8 @@ class StationInfoController {
                 Object[].class)
             .setParameter("active", now.isBefore(end))
             .setParameter("id", id)
-            .setParameter("day", calendar)
-            .setParameter("separate", separate)
+            .setParameter("day", day.calendar())
+            .setParameter("separate", day.separate())
             .getResultList();
     for (var pair : rows) {
       var row = (StationData) pair[0];
@@ -150,7 +100,7 @@ class StationInfoController {
                   s.year(),
                   s.journeys(),
                   s.includeAlighting(),
-                  local.getYear() - s.year() > 5));
+                  now.atZone(ServiceDay.TOKYO).getYear() - s.year() > 5));
         }
         case "Exits" -> {
           var e = mapper.readValue(row.payload, Exits.class);
@@ -181,10 +131,10 @@ class StationInfoController {
         .cacheControl(CacheControl.noStore())
         .body(
             new Info(
-                date,
-                calendar,
+                day.date(),
+                day.calendar(),
                 true,
-                special || date.getYear() > 2027,
+                day.unverified(),
                 validUntil,
                 passengers,
                 boards,
