@@ -59,7 +59,7 @@ async function main() {
     assert.equal(page.url(), `${origin}/admin/timetables`);
 
     await page.goto(`${origin}/admin/people?nickname=smoke`);
-    await submit(page.locator('main a', { hasText: 'smoke' }));
+    await submit(page.locator('main a', { hasText: 'smoke' }).first());
     await page.click('form[action$="/survey"] button');
     await page.waitForSelector('form[action$="/survey"] input[value="DISMISS"]', { state: 'attached' });
 
