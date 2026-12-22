@@ -2,6 +2,7 @@ package com.haroya.road.storage.api;
 
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -28,6 +29,10 @@ public interface PhotoObjects {
   }
 
   URI presign(String key, Duration lifetime);
+
+  record Stored(String key, long bytes, Instant storedAt) {}
+
+  List<Stored> list(String prefix);
 
   URI presignUpload(String key, String type, long bytes, Duration lifetime);
 }

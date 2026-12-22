@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>받은 기록</title>
+  <link rel="stylesheet" href="/admin/assets/auth.css">
+</head>
+<body class="desk">
+<nav th:replace="~{admin/menu :: menu('recordings')}"></nav>
+<main>
+  <header>
+    <h1>받은 기록</h1>
+    <p>앱의 신고 화면에서 보낸 승차 기록입니다. 30일 뒤 자동으로 지웁니다.</p>
+  </header>
+  <p th:if="${items.empty}">아직 받은 기록이 없습니다.</p>
+  <table class="list" th:unless="${items.empty}">
+    <thead><tr><th>받은 시각</th><th>종류</th><th class="number">크기</th><th>파일</th></tr></thead>
+    <tbody>
+      <tr th:each="item : ${items}">
+        <td><a th:href="|/admin/recordings/${item.name}|" th:text="${labels.time(item.storedAt)}"></a></td>
+        <td th:text="${item.report} ? '신고 글' : '센서 기록'"></td>
+        <td class="number" th:text="${labels.size(item.bytes)}"></td>
+        <td th:text="${item.name}"></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

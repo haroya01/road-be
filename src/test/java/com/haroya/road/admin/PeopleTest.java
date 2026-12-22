@@ -37,6 +37,7 @@ class PeopleTest extends AdminWebTest {
   @Autowired Suspensions suspensions;
   @Autowired ReportIntake reports;
   @Autowired TransactionTemplate tx;
+  @Autowired com.haroya.road.storage.api.PhotoObjects objects;
   final List<UUID> people = new ArrayList<>();
   VirtualPasskey passkey;
   Browser browser;
@@ -241,6 +242,23 @@ class PeopleTest extends AdminWebTest {
       new Browser(false).exchange("/admin/timetables", null, 403);
     } finally {
       jdbc.update("delete from observed_times where seen>0");
+    }
+  }
+
+  @Test
+  void downloadsReceivedRecordingsThroughAShortLivedAddress() throws Exception {
+    assertThat(browser.exchange("/admin/recordings", null, 200)).contains("아직 받은 기록이 없습니다");
+    String name = "20261223-010203-" + UUID.randomUUID() + ".field";
+    objects.put("recordings/" + name, new byte[1_234_567]);
+    try {
+      assertThat(browser.exchange("/admin/recordings", null, 200)).contains(name, "센서 기록", "1.2MB");
+      browser.exchange("/admin/recordings/" + name, null, 303);
+      assertThat(browser.response.getHeaders().getFirst("Location"))
+          .contains("recordings/" + name, "X-Amz-Expires=300");
+      browser.exchange("/admin/recordings/other.jpg", null, 404);
+      new Browser(false).exchange("/admin/recordings/" + name, null, 403);
+    } finally {
+      objects.delete("recordings/" + name);
     }
   }
 

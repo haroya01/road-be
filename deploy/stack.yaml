@@ -170,14 +170,14 @@ Resources:
                   - !Sub '${Photos.Arn}/cards/*'
                   - !Sub '${Photos.Arn}/sightings/*'
               - Effect: Allow
-                Action: s3:PutObject
+                Action: [s3:PutObject, s3:GetObject]
                 Resource: !Sub '${Photos.Arn}/recordings/*'
               - Effect: Allow
                 Action: s3:ListBucket
                 Resource: !GetAtt Photos.Arn
                 Condition:
                   StringLike:
-                    s3:prefix: ['flags/*', 'cards/*', 'sightings/*']
+                    s3:prefix: ['flags/*', 'cards/*', 'sightings/*', 'recordings/*']
               - Effect: Allow
                 Action: [s3:PutObject, s3:GetObject, s3:AbortMultipartUpload]
                 Resource: !Sub '${Backups.Arn}/db/*'

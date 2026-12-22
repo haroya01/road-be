@@ -4,6 +4,7 @@ import com.haroya.road.common.ApiException;
 import com.haroya.road.storage.api.PhotoObjects;
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -70,6 +71,17 @@ class S3Photos implements PhotoObjects {
           .presignGetObject(b -> b.getObjectRequest(request(key)).signatureDuration(lifetime))
           .httpRequest()
           .getUri();
+    } catch (SdkException e) {
+      throw unavailable();
+    }
+  }
+
+  @Override
+  public List<Stored> list(String prefix) {
+    try {
+      return client.listObjectsV2Paginator(b -> b.bucket(bucket).prefix(prefix)).contents().stream()
+          .map(o -> new Stored(o.key(), o.size(), o.lastModified()))
+          .toList();
     } catch (SdkException e) {
       throw unavailable();
     }
