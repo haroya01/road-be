@@ -1,0 +1,1 @@
+select db1_0.line,db1_0.bucket,db1_0.railway,db1_0.direction,db1_0.challenge,db1_0.delay_count,db1_0.delayed_ratio,db1_0.max_seconds,db1_0.median_seconds,db1_0.observed_at,db1_0.p90_seconds,db1_0.train_count from odpt_delays db1_0 where db1_0.line=? and db1_0.bucket>=? and db1_0.bucket<=? and db1_0.observed_at<=? order by db1_0.bucket,db1_0.railway,db1_0.direction

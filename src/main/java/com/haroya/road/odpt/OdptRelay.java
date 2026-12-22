@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -23,11 +24,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.TransactionException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 
@@ -39,6 +46,7 @@ final class OdptRelay {
   private final OdptTokens tokens;
   private final List<Operator> operators;
   private final StationIndex stations;
+  private final Map<Operator, LineDelays> delays = new ConcurrentHashMap<>();
   private final FeedCache<Feed, StationIndex.Links> links;
   private final FeedCache<Feed, List<Notice>> notices;
   private final FeedCache<Feed, TrainBoard.Batch> trains;
@@ -131,20 +139,117 @@ final class OdptRelay {
   private TrainBoard.Batch trains(Feed feed) {
     return trains.get(
         feed,
-        () -> stored(feed, FeedType.TRAINS, "", new TypeReference<>() {}, () -> loadTrains(feed)));
+        () -> {
+          try {
+            return stored(
+                feed, FeedType.TRAINS, "", new TypeReference<>() {}, () -> loadTrains(feed));
+          } catch (ApiException failure) {
+            delays.remove(feed.operator());
+            throw failure;
+          }
+        });
   }
 
   private Saved<TrainBoard.Batch> loadTrains(Feed feed) {
     var index = links(feed);
-    return feed.request(
-        FeedType.TRAINS,
-        () ->
-            TrainBoard.parse(
-                feed.operator(),
-                index,
-                client.rows(feed, "Train"),
-                clock.instant(),
-                accessEnd(feed)));
+    var saved =
+        feed.request(
+            FeedType.TRAINS,
+            () ->
+                TrainBoard.parse(
+                    feed.operator(),
+                    index,
+                    client.rows(feed, "Train"),
+                    clock.instant(),
+                    accessEnd(feed)));
+    var op = feed.operator();
+    if (!policy.once() && policy.allows(op, clock.instant())) {
+      var estimates = delays.computeIfAbsent(op, k -> new LineDelays()).update(saved.value());
+      try {
+        if (!estimates.isEmpty()) store.saveDelays(op.challenge(), estimates);
+      } catch (DataAccessException | TransactionException unavailable) {
+        return saved;
+      }
+    }
+    return saved;
+  }
+
+  @Scheduled(fixedDelay = 60, timeUnit = TimeUnit.SECONDS)
+  void expireDelays() {
+    Instant now = clock.instant();
+    delays.values().forEach(monitor -> monitor.expire(now));
+  }
+
+  record Line(
+      String line,
+      String operator,
+      List<Notice> official,
+      List<LineDelays.Estimate> estimates,
+      String reason) {}
+
+  record Status(String source, Instant asOf, List<Line> items) {}
+
+  record History(
+      String source,
+      String line,
+      boolean estimated,
+      Instant from,
+      Instant asOf,
+      int intervalSec,
+      List<DelayBucket.Point> items) {}
+
+  Status lineStatus() {
+    Instant now = clock.instant();
+    var items = new ArrayList<Line>();
+    var feeds =
+        tokens.feeds(operators, clock, policy).stream()
+            .filter(feed -> policy.allows(feed.operator(), now))
+            .toList();
+    for (var feed : feeds) {
+      var op = feed.operator();
+      var loaded = notices.peek(feed);
+      var official =
+          loaded == null
+              ? List.<Notice>of()
+              : loaded.stream()
+                  .filter(n -> n.validUntil() != null && now.isBefore(n.validUntil()))
+                  .toList();
+      var monitor = delays.get(op);
+      var current = monitor == null ? List.<LineDelays.Estimate>of() : monitor.current(now);
+      for (String line : op.lines().stream().sorted().toList()) {
+        var announcements =
+            official.stream().filter(n -> n.line() == null || n.line().equals(line)).toList();
+        var observations = current.stream().filter(e -> e.line().equals(line)).toList();
+        items.add(
+            new Line(
+                line,
+                op.id(),
+                announcements,
+                observations,
+                observations.isEmpty() ? "noData" : null));
+      }
+    }
+    return new Status(source(feeds), now, List.copyOf(items));
+  }
+
+  History history(String line) {
+    var op =
+        operators.stream()
+            .filter(o -> o.lines().contains(line))
+            .findFirst()
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found"));
+    Instant now = clock.instant();
+    Instant from = DelayBucket.start(now).minusSeconds(287 * 300);
+    var points =
+        policy.allows(op, now) ? store.delays(line, from, now) : List.<DelayBucket.Point>of();
+    return new History(
+        credit(op.credit()),
+        line,
+        true,
+        from,
+        now,
+        300,
+        policy.allows(op, clock.instant()) ? points : List.of());
   }
 
   Result<Notice> notices() {
@@ -339,6 +444,10 @@ final class OdptRelay {
   private static String source(Collection<Feed> feeds) {
     String credits =
         feeds.stream().map(f -> f.operator().credit()).collect(Collectors.joining("・"));
+    return credit(credits);
+  }
+
+  private static String credit(String credits) {
     return "公共交通オープンデータセンター（ODPT）・公共交通オープンデータ協議会"
         + (credits.isEmpty() ? "" : "・" + credits)
         + " 提供データを加工";

@@ -524,7 +524,7 @@ class OdptStoreTest {
     var task =
         tasks.getScheduledTasks().stream()
             .map(t -> t.getTask())
-            .filter(job -> job.getRunnable().toString().contains(".odpt."))
+            .filter(job -> job.getRunnable().toString().contains(".odpt.FeedCleanup.run"))
             .findFirst()
             .orElseThrow();
     assertThat(((FixedDelayTask) task).getIntervalDuration()).isEqualTo(Duration.ofDays(1));
