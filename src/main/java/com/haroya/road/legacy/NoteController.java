@@ -75,6 +75,18 @@ class NoteController {
     return write.reply(device, id, request.path("body"));
   }
 
+  @DeleteMapping("/api/notes/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void delete(CurrentDevice device, @PathVariable long id) {
+    write.delete(device, id);
+  }
+
+  @PostMapping("/api/notes/{id}/reports")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void report(CurrentDevice device, @PathVariable long id, @RequestBody JsonNode request) {
+    write.report(device, id, request.path("reason"));
+  }
+
   @PutMapping("/api/notes/{id}/like")
   NoteWrite.LikeState like(CurrentDevice device, @PathVariable long id) {
     return write.setLiked(device, id, true);
