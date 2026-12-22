@@ -9,7 +9,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import com.haroya.road.common.ApiException;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.support.IntegrationTest;
@@ -137,10 +136,8 @@ class FlagDaysTest {
   void invalidAndEmptyHistoriesDoNotClaimTheDay() {
     plant(author, HOME);
     days.distribute(viewer, NOW, List.of());
-    var invalid =
-        List.of(HISTORY.getFirst(), new Alight(HOME, "bad", UUID.randomUUID().toString(), 1, true));
-    assertThatThrownBy(() -> days.distribute(viewer, NOW, invalid))
-        .isInstanceOf(ApiException.class);
+    var invalid = List.of(new Alight(HOME, "bad", UUID.randomUUID().toString(), 1, true));
+    days.distribute(viewer, NOW, invalid);
     verify(repository, never()).lastDay(any());
     distribute(NOW);
     assertThat(receipts(viewer)).hasSize(1);

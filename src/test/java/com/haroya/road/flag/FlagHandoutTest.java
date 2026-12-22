@@ -92,8 +92,7 @@ class FlagHandoutTest {
     history.removeLast();
     history.set(99, alight("missing", 1));
     var invalid = handout.choose(MIDNIGHT, READER, history, flags);
-    assertThat(invalid.validation()).isEqualTo(Validation.UNKNOWN_STATION);
-    assertThat(invalid.picks()).isEmpty();
+    assertThat(invalid).isEqualTo(handout.choose(MIDNIGHT, READER, history.subList(0, 99), flags));
   }
 
   @Test
@@ -105,6 +104,8 @@ class FlagHandoutTest {
       history.add(alight("s" + i, i));
     }
     history.add(alight("s11", 12));
+    history.add(alight("missing", 14));
+    history.add(new Alight("s1", "wrong", RIDE, 15, true));
     var flags = List.of(flag(1, "s1"), flag(2, "s2"));
     assertThat(rules(stations).choose(MIDNIGHT, READER, history, flags).picks())
         .containsExactly(new Pick(2, N1, DAY + 7), new Pick(1, F, DAY + 30));

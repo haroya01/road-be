@@ -30,8 +30,18 @@ class DatabaseDeviceDirectory implements DeviceDirectory {
   @Override
   public Optional<Author> visibleProfile(String mark, Viewer viewer) {
     return exact(mark)
-        .filter(entry -> !entry.moderationHidden() || entry.id().equals(viewer.id()))
+        .filter(entry -> visible(entry, viewer.id()))
         .map(entry -> new Author(entry.id(), entry.nickname(), entry.mark()));
+  }
+
+  @Override
+  public boolean profileVisible(UUID owner, UUID viewer) {
+    return owner.equals(viewer)
+        || repository.findEntryById(owner).filter(entry -> visible(entry, viewer)).isPresent();
+  }
+
+  private static boolean visible(Entry entry, UUID viewer) {
+    return !entry.moderationHidden() || entry.id().equals(viewer);
   }
 
   private Optional<Entry> exact(String mark) {

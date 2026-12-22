@@ -1,10 +1,16 @@
 {
 	email {$CONTACT}
-	log {
-		output discard
+	log default {
+		level ERROR
+	}
+	log certificates {
+		include tls.obtain tls.renew
 	}
 	servers {
 		strict_sni_host
+		timeouts {
+			read_body 10m
+		}
 	}
 }
 
