@@ -202,7 +202,12 @@ class DatabaseCases implements CaseQuery, CaseActions {
     if (item == null) throw ApiException.conflict("case_missing");
     em.persist(
         item.decide(
-            expectedVersion, decision, LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)));
+            expectedVersion,
+            decision,
+            LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC),
+            decision == Decision.DISMISS
+                && item.summary(List.of()).hiddenBy() != HiddenBy.NONE
+                && em.find(CaseEvidence.class, new CaseEvidence.Key(number, 0)) != null));
     em.flush();
     return item.summary(List.of());
   }

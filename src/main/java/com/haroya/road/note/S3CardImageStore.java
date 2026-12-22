@@ -19,8 +19,6 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 class S3CardImageStore implements CardImageStore, PhotoIndex {
@@ -76,13 +74,7 @@ class S3CardImageStore implements CardImageStore, PhotoIndex {
         em.createQuery("select i.objectKey from StoredImage i where i.cardId=:id", String.class)
             .setParameter("id", cardId)
             .getResultList();
-    TransactionSynchronizationManager.registerSynchronization(
-        new TransactionSynchronization() {
-          @Override
-          public void afterCommit() {
-            keys.forEach(objects::delete);
-          }
-        });
+    objects.deleteAfterCommit(keys);
   }
 
   @Override

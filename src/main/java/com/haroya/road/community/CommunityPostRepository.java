@@ -19,6 +19,9 @@ interface CommunityPostRepository extends JpaRepository<CommunityPost, Long> {
       """)
   Optional<UUID> unblockedAuthor(long id, UUID viewer);
 
+  @Query("select p.deviceId from CommunityPost p where p.id=:id")
+  Optional<UUID> author(long id);
+
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select p from CommunityPost p where p.id = :id")
   Optional<CommunityPost> lock(long id);

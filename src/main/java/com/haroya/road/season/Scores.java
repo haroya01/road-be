@@ -1,5 +1,6 @@
 package com.haroya.road.season;
 
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.record.api.PublicRecords;
 import com.haroya.road.record.api.RecordWithdrawn;
 import jakarta.persistence.EntityManager;
@@ -14,8 +15,14 @@ class Scores {
   private final EntityManager em;
   private final PublicRecords records;
   private final PublishedSeasons seasons;
+  private final DeviceLifecycle lifecycle;
 
-  Scores(EntityManager em, PublicRecords records, PublishedSeasons seasons) {
+  Scores(
+      DeviceLifecycle lifecycle,
+      EntityManager em,
+      PublicRecords records,
+      PublishedSeasons seasons) {
+    this.lifecycle = lifecycle;
     this.em = em;
     this.records = records;
     this.seasons = seasons;
@@ -23,6 +30,7 @@ class Scores {
 
   @Transactional
   void replace(UUID device, ScoreUpload upload) {
+    lifecycle.requireActive(device);
     if (!records.lockForWrite(device)) throw SeasonError.PRIVATE.exception();
     Season season = seasons.current(upload.month());
     var completed = upload.completedQuests();

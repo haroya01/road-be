@@ -1,3 +1,4 @@
+select d1_0.id from devices d1_0 where d1_0.id=? for share of d1_0
 select fd1_0.last_day from flag_days fd1_0 where fd1_0.viewer=?
 insert into flag_days (last_day,viewer) values (?,?)
 select b1_0.blocked from blocks b1_0 where b1_0.blocker=?

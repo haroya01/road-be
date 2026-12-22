@@ -1,6 +1,7 @@
 package com.haroya.road.note;
 
 import com.haroya.road.device.api.CurrentDevice;
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
 import com.haroya.road.moderation.api.ReportIntake;
@@ -27,8 +28,10 @@ class CardReactions {
   private final CardReview review;
   private final EntityManager em;
   private final Clock clock;
+  private final DeviceLifecycle lifecycle;
 
   CardReactions(
+      DeviceLifecycle lifecycle,
       CardRepository cards,
       BlockList blocks,
       ReportQuery reports,
@@ -36,6 +39,7 @@ class CardReactions {
       CardReview review,
       EntityManager em,
       Clock clock) {
+    this.lifecycle = lifecycle;
     this.cards = cards;
     this.blocks = blocks;
     this.reports = reports;
@@ -69,6 +73,7 @@ class CardReactions {
 
   private Viewer lockVisible(CurrentDevice device, long id, CardError self) {
     var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+    lifecycle.requireActive(device.id());
     var author = cards.lockPublishedAuthor(id, now).orElseThrow(CardError.NOT_FOUND::exception);
     if (author.equals(device.id())) throw self.exception();
     var viewer = new Viewer(device.id(), device.mark());

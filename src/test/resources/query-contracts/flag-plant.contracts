@@ -1,5 +1,5 @@
 @junit | flag-plant-anonymous | 0 | 0 | 0 | 0 | 0
 @junit | flag-plant-invalid | 1 | 0 | 0 | 0 | 1
-@junit | flag-plant-text | 1 | 1 | 0 | 0 | 2
-@junit | flag-plant-photo | 1 | 2 | 0 | 0 | 3
-@junit | flag-plant-retry | 2 | 1 | 0 | 0 | 3
+@junit | flag-plant-text | 2 | 1 | 0 | 0 | 3
+@junit | flag-plant-photo | 2 | 2 | 0 | 0 | 4
+@junit | flag-plant-retry | 3 | 1 | 0 | 0 | 4

@@ -1,6 +1,7 @@
 package com.haroya.road.community;
 
 import com.haroya.road.device.api.CurrentDevice;
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
 import com.haroya.road.moderation.api.ReportIntake;
@@ -19,13 +20,16 @@ class CommunityModeration {
   private final BlockList blocks;
   private final ReportIntake reports;
   private final Clock clock;
+  private final DeviceLifecycle lifecycle;
 
   CommunityModeration(
+      DeviceLifecycle lifecycle,
       CommunityPostRepository posts,
       CommunityBlockRepository anonymousBlocks,
       BlockList blocks,
       ReportIntake reports,
       Clock clock) {
+    this.lifecycle = lifecycle;
     this.posts = posts;
     this.anonymousBlocks = anonymousBlocks;
     this.blocks = blocks;
@@ -40,9 +44,10 @@ class CommunityModeration {
   }
 
   void block(CurrentDevice device, long id) {
-    var post = lockActive(id);
-    var author = post.author();
+    var author = posts.author(id).orElseThrow(CommunityError.NOT_FOUND::exception);
     if (author.equals(device.id())) throw CommunityError.BLOCK_TARGET.exception();
+    if (!lifecycle.lockAuthor(device, author)) throw CommunityError.NOT_FOUND.exception();
+    lockActive(id);
     if (!anonymousBlocks.exists(device.id(), author)) {
       anonymousBlocks.insert(new CommunityBlock(device.id(), author));
     }
@@ -50,6 +55,7 @@ class CommunityModeration {
 
   void report(CurrentDevice device, long id, String reason) {
     if (!REASONS.contains(reason)) throw CommunityError.REPORT_REASON.exception();
+    lifecycle.requireActive(device.id());
     var parent = posts.lockParent(id);
     var post = lockActive(id);
     parent.ifPresent(root -> root.requireVisible(clock.instant()));

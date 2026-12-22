@@ -7,6 +7,7 @@ import com.haroya.road.moderation.api.CaseActions;
 import com.haroya.road.moderation.api.CaseActions.Decision;
 import com.haroya.road.moderation.api.CaseQuery;
 import com.haroya.road.moderation.api.CaseQuery.*;
+import com.haroya.road.moderation.api.EvidenceArchive;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
@@ -52,13 +53,32 @@ class AdminCases {
     }
   }
 
-  record Detail(Summary item, Source source, long round, History history) {
+  record Detail(Summary item, Material material, long round, History history) {
     boolean allowed(Decision action) {
-      return AdminCases.allowed(item, source, action);
+      return AdminCases.allowed(item, material, action);
     }
   }
 
-  private static boolean allowed(Summary item, Source source, Decision action) {
+  record Material(Source source, boolean archived, int photos) {}
+
+  private Material material(UUID number, Source source) {
+    if (source.gone() || !source.supported()) {
+      var copy = archive.read(number);
+      if (copy.isPresent()) {
+        var e = copy.get();
+        return new Material(
+            new Source(
+                "탈퇴 계정 신고 보관본", e.body(), e.photos() > 0, false, CaseSources.Availability.GONE),
+            true,
+            e.photos());
+      }
+    }
+    return new Material(source, false, source.photo() ? 1 : 0);
+  }
+
+  private static boolean allowed(Summary item, Material material, Decision action) {
+    if (material.archived()) return item.pending() > 0 && (action == DISMISS || action == CLOSE);
+    var source = material.source();
     if (!source.supported()) return false;
     if (source.gone()) return action == CLOSE && item.pending() > 0;
     boolean hidden = item.hiddenBy() != HiddenBy.NONE;
@@ -78,6 +98,7 @@ class AdminCases {
   private final EntityManager em;
   private final AuditTrail audit;
   private final Clock clock;
+  private final EvidenceArchive archive;
 
   AdminCases(
       AdminAuthentication auth,
@@ -86,7 +107,9 @@ class AdminCases {
       CaseSources sources,
       EntityManager em,
       AuditTrail audit,
-      Clock clock) {
+      Clock clock,
+      EvidenceArchive archive) {
+    this.archive = archive;
     this.auth = auth;
     this.cases = cases;
     this.actions = actions;
@@ -96,14 +119,17 @@ class AdminCases {
     this.clock = clock;
   }
 
-  @Transactional(readOnly = true)
-  Detail detail(UUID number, Long round, long after) {
+  @Transactional
+  Detail detail(UUID number, Long round, long after, boolean open) {
     var item = cases.detail(number, round).orElseThrow(Missing::new);
     long latest = item.latestRound();
     long selected = round == null ? latest : round;
     if (selected < 1 || selected > latest || after < 0) throw new Missing();
     var source = sources.read(item.kind(), item.target(), false);
-    return new Detail(item, source, selected, cases.history(number, selected, after));
+    var material = material(number, source);
+    if (open && material.archived())
+      audit.persist(number.toString(), "VIEW_EVIDENCE", "EVIDENCE", state(item), "VIEWED");
+    return new Detail(item, material, selected, cases.history(number, selected, after));
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -117,8 +143,8 @@ class AdminCases {
     var target = cases.target(number).orElseThrow(Missing::new);
     var source = sources.read(target.kind(), target.key(), true);
     var item = locked(number, cmd.version, target);
-    if (!session.matches(cmd.operation, source.review(item)) || !allowed(item, source, cmd.action))
-      throw new Conflict();
+    if (!session.matches(cmd.operation, source.review(item))
+        || !allowed(item, material(number, source), cmd.action)) throw new Conflict();
     if (cmd.action == RESTORE)
       session.consume(
           new AdminSession.Target(number, cmd.version, cmd.action.name(), cmd.reason.name()),
@@ -151,13 +177,17 @@ class AdminCases {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  byte[] photo(AdminSession session, UUID number, long version) {
+  byte[] photo(AdminSession session, UUID number, long version, int position) {
     auth.authorizeCase(session);
-    var target = cases.target(number).filter(t -> t.kind() == Kind.FLAG).orElseThrow(Missing::new);
+    var target = cases.target(number).orElseThrow(Missing::new);
     var source = sources.read(target.kind(), target.key(), true);
-    if (source.gone()) throw new Missing();
+    boolean archived = source.gone() || !source.supported();
+    if (!archived && (position != 0 || target.kind() != Kind.FLAG)) throw new Missing();
     var item = locked(number, version, target);
-    var image = sources.photo(item.target());
+    var image =
+        archived
+            ? archive.photo(number, position).orElseThrow(Missing::new)
+            : sources.photo(item.target());
     audit.persist(number.toString(), "VIEW_PHOTO", "EVIDENCE", state(item), "VIEWED");
     return image;
   }

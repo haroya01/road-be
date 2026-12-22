@@ -1,6 +1,7 @@
 package com.haroya.road.moderation;
 
 import com.haroya.road.device.api.CurrentDevice;
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.moderation.api.ReportIntake;
 import java.util.Set;
@@ -14,8 +15,10 @@ class ProfileReports {
 
   private final ProfileReview devices;
   private final ReportIntake intake;
+  private final DeviceLifecycle lifecycle;
 
-  ProfileReports(ProfileReview devices, ReportIntake intake) {
+  ProfileReports(DeviceLifecycle lifecycle, ProfileReview devices, ReportIntake intake) {
+    this.lifecycle = lifecycle;
     this.devices = devices;
     this.intake = intake;
   }
@@ -25,12 +28,9 @@ class ProfileReports {
     if (reason == null || !REASONS.contains(reason)) {
       throw ModerationError.REASON.badRequest();
     }
-    var target =
-        devices
-            .lock(mark)
-            .filter(author -> author.mark().equals(mark) && !author.mark().equals(reporter.mark()))
-            .orElseThrow(ModerationError.TARGET::badRequest);
-    if (intake.accept(reporter.id(), ReportIntake.Kind.PROFILE, target.mark(), reason, note))
+    if (lifecycle.lockProfileForReport(reporter, mark).isEmpty())
+      throw ModerationError.TARGET.badRequest();
+    if (intake.accept(reporter.id(), ReportIntake.Kind.PROFILE, mark, reason, note))
       devices.setHidden(mark, true);
   }
 }

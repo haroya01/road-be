@@ -1,5 +1,6 @@
 package com.haroya.road.sighting;
 
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.sighting.api.SightingCounts;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -15,14 +16,17 @@ class SightingRepository implements SightingCounts {
   private static final int DAILY_LIMIT = 30;
   private final EntityManager em;
   private final SightingPhotoStore photos;
+  private final DeviceLifecycle lifecycle;
 
-  SightingRepository(EntityManager em, SightingPhotoStore photos) {
+  SightingRepository(DeviceLifecycle lifecycle, EntityManager em, SightingPhotoStore photos) {
+    this.lifecycle = lifecycle;
     this.em = em;
     this.photos = photos;
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   Sighting.Item insert(Sighting.Submission submission, SightingPhoto photo) {
+    lifecycle.requireActive(submission.device());
     var row = new Sighting(submission, nextNumber(submission));
     em.persist(row);
     photos.save(row.id(), photo);

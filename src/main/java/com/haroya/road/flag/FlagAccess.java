@@ -1,5 +1,6 @@
 package com.haroya.road.flag;
 
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.flag.api.FlagReview;
 import com.haroya.road.moderation.api.BlockList;
@@ -16,13 +17,16 @@ class FlagAccess {
   private final FlagReceiptRepository receipts;
   private final ReportIntake reports;
   private final FlagReview review;
+  private final DeviceLifecycle lifecycle;
 
   FlagAccess(
+      DeviceLifecycle lifecycle,
       FlagPhotoStore photos,
       BlockList blocks,
       FlagReceiptRepository receipts,
       ReportIntake reports,
       FlagReview review) {
+    this.lifecycle = lifecycle;
     this.review = review;
     this.photos = photos;
     this.blocks = blocks;
@@ -39,6 +43,7 @@ class FlagAccess {
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   void hide(UUID viewer, long flag, boolean report, String note) {
+    lifecycle.requireActive(viewer);
     if (report && review.lock(flag).isEmpty()) throw FlagError.NOT_FOUND.exception();
     var receipt = receipts.lock(viewer, flag).orElseThrow(FlagError.NOT_FOUND::exception);
     if (report && receipt.reportedOpened() == null) {

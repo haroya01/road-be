@@ -87,6 +87,10 @@ class PeopleFlag {
     return requestHash.clone();
   }
 
+  UUID author() {
+    return author;
+  }
+
   long id() {
     return id;
   }

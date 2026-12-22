@@ -1,7 +1,7 @@
-@junit | record-put-first | 2 | 1 | 0 | 0 | 3
-@junit | record-put-maximum-first | 2 | 1 | 0 | 0 | 3
-@junit | record-put-replace | 2 | 0 | 1 | 0 | 3
-@junit | record-put-maximum | 2 | 0 | 1 | 0 | 3
-@junit | record-put-cooldown | 2 | 0 | 1 | 0 | 3
+@junit | record-put-first | 3 | 1 | 0 | 0 | 4
+@junit | record-put-maximum-first | 3 | 1 | 0 | 0 | 4
+@junit | record-put-replace | 3 | 0 | 1 | 0 | 4
+@junit | record-put-maximum | 3 | 0 | 1 | 0 | 4
+@junit | record-put-cooldown | 3 | 0 | 1 | 0 | 4
 @junit | record-put-invalid | 1 | 0 | 0 | 0 | 1
 @junit | record-put-unknown | 1 | 0 | 0 | 0 | 1

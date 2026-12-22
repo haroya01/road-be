@@ -3,6 +3,7 @@ package com.haroya.road.season;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceDirectory;
+import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
 import jakarta.persistence.EntityManager;
@@ -28,8 +29,15 @@ class GeneralRankings {
   private final DeviceDirectory devices;
   private final BlockList blocks;
   private final Clock clock;
+  private final DeviceLifecycle lifecycle;
 
-  GeneralRankings(EntityManager em, DeviceDirectory devices, BlockList blocks, Clock clock) {
+  GeneralRankings(
+      DeviceLifecycle lifecycle,
+      EntityManager em,
+      DeviceDirectory devices,
+      BlockList blocks,
+      Clock clock) {
+    this.lifecycle = lifecycle;
     this.em = em;
     this.devices = devices;
     this.blocks = blocks;
@@ -145,7 +153,7 @@ class GeneralRankings {
   @Transactional(isolation = Isolation.REPEATABLE_READ)
   void report(CurrentDevice reporter, RankingEvent event, @Nullable String mark) {
     if (mark == null || mark.equals(reporter.mark())) throw SeasonError.TARGET.exception();
-    UUID subject = devices.byMark(mark).orElseThrow(SeasonError.TARGET::exception).id();
+    UUID subject = lifecycle.lockTarget(reporter, mark).orElseThrow(SeasonError.TARGET::exception);
     var key =
         new RankingReport.Key(
             reporter.id(),
@@ -154,7 +162,15 @@ class GeneralRankings {
             event.category().field);
     var place = leaders(new Viewer(reporter.id(), reporter.mark()), event).get(subject);
     if (place == null) {
-      if (em.find(RankingReport.class, key) != null) return;
+      if (em.createQuery(
+                  "select r.id from RankingReport r where r.reporter=:reporter and r.subject=:subject and r.seasonMonth=:month and r.category=:category",
+                  Long.class)
+              .setParameter("reporter", key.reporter())
+              .setParameter("subject", key.subject())
+              .setParameter("month", key.seasonMonth())
+              .setParameter("category", key.category())
+              .getSingleResultOrNull()
+          != null) return;
       throw SeasonError.TARGET.exception();
     }
     em.createQuery(
