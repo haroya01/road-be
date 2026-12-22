@@ -82,7 +82,9 @@ class ErasureTest {
           "attest_challenges",
           "finds",
           "odpt_feeds",
-          "odpt_delays");
+          "odpt_delays",
+          "odpt_station_imports",
+          "odpt_station_info");
 
   @Test
   void everyDeviceReferenceHasARule() {

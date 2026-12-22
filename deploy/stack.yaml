@@ -560,6 +560,7 @@ Resources:
                 chown -h 10001:10001 "$file"
                 if [[ -n $issued_secret ]]; then printf '%s  %s.%s\n' "$3" "$2" "$issued_secret"; fi ;;
               backup) save_backup backup ;;
+              stations) bash "$bundle/stations.sh" ;;
               restore)
                 [[ $2 =~ ^[0-9]{8}T[0-9]{6}Z[.]tar$ ]] || exit 1
                 trap 'rm -f restore.tar' EXIT
