@@ -57,6 +57,8 @@ class NoticeTest extends AdminWebTest {
   static Path key;
   @Autowired Notices notices;
   final List<UUID> people = new ArrayList<>();
+  final List<String> tokens = new ArrayList<>();
+  final List<String> written = new ArrayList<>();
   VirtualPasskey passkey;
   Browser browser;
 
@@ -144,8 +146,8 @@ class NoticeTest extends AdminWebTest {
 
   @AfterEach
   void cleanup() {
-    jdbc.update("delete from push_devices");
-    jdbc.update("delete from push_notices");
+    for (String token : tokens) jdbc.update("delete from push_devices where token=?", token);
+    for (String id : written) jdbc.update("delete from push_notices where id=?", id);
     for (var id : people) jdbc.update("delete from devices where id=uuid_to_bin(?)", id.toString());
   }
 
@@ -182,6 +184,7 @@ class NoticeTest extends AdminWebTest {
   }
 
   void subscribe(String bearer, int number, boolean sandbox) {
+    tokens.add(token(number));
     assertThat(call(HttpMethod.PUT, bearer, Map.of("token", token(number), "sandbox", sandbox)))
         .isEqualTo(204);
   }
@@ -191,7 +194,9 @@ class NoticeTest extends AdminWebTest {
         "/admin/notices",
         "title=" + encode(title) + "&body=" + encode(body) + "&link=" + encode(link),
         303);
-    return browser.response.getHeaders().getFirst("Location");
+    String path = browser.response.getHeaders().getFirst("Location");
+    written.add(path.substring(path.lastIndexOf('/') + 1));
+    return path;
   }
 
   static String encode(String value) {
