@@ -8,6 +8,7 @@ public interface CaseActions {
   enum Decision {
     HIDE,
     DISMISS,
+    CLOSE,
     RESTORE
   }
 

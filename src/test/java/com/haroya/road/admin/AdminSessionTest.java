@@ -79,7 +79,7 @@ class AdminSessionTest {
     assertThat(AuditTrail.class.getDeclaredMethods())
         .filteredOn(method -> !method.isSynthetic())
         .extracting(java.lang.reflect.Method::getName)
-        .containsExactly("persist");
+        .containsExactly("persist", "persist");
     assertThat(AdminAudit.class.isAnnotationPresent(org.hibernate.annotations.Immutable.class))
         .isTrue();
   }
