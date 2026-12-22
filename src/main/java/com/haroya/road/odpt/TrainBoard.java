@@ -64,14 +64,20 @@ record TrainBoard(
 
   record Batch(Instant fetched, Instant until, int interval, boolean shinjuku, List<Train> items) {}
 
-  static TrainBoard combine(String source, List<Batch> batches) {
+  static TrainBoard combine(String source, List<Batch> batches, Instant now) {
     Instant asOf =
         batches.stream().map(Batch::fetched).min(Comparator.naturalOrder()).orElseThrow();
     Instant end = batches.stream().map(Batch::until).min(Comparator.naturalOrder()).orElseThrow();
     int interval = batches.stream().mapToInt(Batch::interval).min().orElseThrow();
     var allowed =
         batches.stream().anyMatch(Batch::shinjuku) ? List.of(SHINJUKU) : List.<String>of();
-    var items = batches.stream().flatMap(b -> b.items().stream()).distinct().limit(2000).toList();
+    var items =
+        batches.stream()
+            .flatMap(b -> b.items().stream())
+            .filter(t -> now.isBefore(t.validUntil()))
+            .distinct()
+            .limit(2000)
+            .toList();
     return new TrainBoard(
         source, 2, "all", items.size() < 2000, allowed, asOf, end, interval, items);
   }

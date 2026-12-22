@@ -1,3 +1,6 @@
 @junit | odpt-relay-notices | 0 | 0 | 0 | 0 | 0
 @junit | odpt-relay-trains | 0 | 0 | 0 | 0 | 0
 @junit | odpt-relay-fares | 0 | 0 | 0 | 0 | 0
+@junit | odpt-fare-cold | 2 | 2 | 0 | 0 | 4
+@junit | odpt-fare-db | 1 | 0 | 0 | 0 | 1
+@junit | odpt-feed-refresh | 1 | 1 | 0 | 0 | 2

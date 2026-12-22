@@ -4,10 +4,12 @@ import static com.haroya.road.odpt.OdptError.UNAVAILABLE;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.haroya.road.common.ApiException;
+import com.haroya.road.odpt.FeedStore.Saved;
 import com.haroya.road.odpt.OdptTokens.Feed;
 import com.haroya.road.odpt.Operator.FeedType;
 import java.io.IOException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
@@ -24,12 +26,15 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 
 final class OdptRelay {
   private final Clock clock;
   private final OdptClient client;
+  private final FeedStore store;
   private final OdptTokens tokens;
   private final List<Operator> operators;
   private final StationIndex stations;
@@ -38,10 +43,12 @@ final class OdptRelay {
   private final FeedCache<Feed, TrainBoard.Batch> trains;
   private final FeedCache<Trip, List<Fare>> fares;
 
-  OdptRelay(Clock clock, OdptClient client, OdptTokens tokens, List<Operator> operators)
+  OdptRelay(
+      Clock clock, OdptClient client, FeedStore store, OdptTokens tokens, List<Operator> operators)
       throws IOException {
     this.clock = clock;
     this.client = client;
+    this.store = store;
     this.tokens = tokens;
     this.operators = operators;
     stations = new StationIndex(operators);
@@ -69,25 +76,47 @@ final class OdptRelay {
   TrainBoard trains() {
     var batches =
         fetch(FeedType.TRAINS, op -> true, feed -> trains.get(feed, () -> loadTrains(feed)));
-    return TrainBoard.combine(source(batches.keySet()), List.copyOf(batches.values()));
+    return TrainBoard.combine(
+        source(batches.keySet()), List.copyOf(batches.values()), clock.instant());
   }
 
   private FeedCache.Entry<TrainBoard.Batch> loadTrains(Feed feed) {
     var index = links(feed);
-    var rows = client.rows(feed, "Train");
-    return TrainBoard.parse(feed.operator(), index, rows, clock.instant());
+    return feed.request(
+        FeedType.TRAINS,
+        () ->
+            TrainBoard.parse(feed.operator(), index, client.rows(feed, "Train"), clock.instant()));
   }
 
   Result<Notice> notices() {
-    var batches =
-        fetch(FeedType.NOTICES, op -> true, feed -> notices.get(feed, () -> loadNotices(feed)));
+    var batches = fetch(FeedType.NOTICES, op -> true, this::notices);
     return result(batches, Notice::date);
   }
 
-  private FeedCache.Entry<List<Notice>> loadNotices(Feed feed) {
+  private List<Notice> notices(Feed feed) {
+    return notices.get(
+        feed,
+        () ->
+            stored(feed, FeedType.NOTICES, "", new TypeReference<>() {}, () -> loadNotices(feed)));
+  }
+
+  private Saved<List<Notice>> loadNotices(Feed feed) {
     var index = links(feed);
+    return feed.request(
+        FeedType.NOTICES, () -> parseNotices(feed, index, client.rows(feed, "TrainInformation")));
+  }
+
+  private Saved<List<Notice>> parseNotices(
+      Feed feed, StationIndex.Links index, List<JsonNode> rows) {
     var items = new ArrayList<Notice>();
-    for (var row : client.rows(feed, "TrainInformation")) {
+    Instant now = clock.instant();
+    Instant until = Instant.MAX;
+    for (var row : rows) {
+      Instant valid = instant(row, "dc:valid");
+      if (valid != null && valid.isBefore(until)) until = valid;
+      int frequency = row.path("odpt:frequency").asInt(0);
+      if (frequency > 0 && now.plusSeconds(frequency).isBefore(until))
+        until = now.plusSeconds(frequency);
       String text = row.at("/odpt:trainInformationText/ja").asString("");
       if (text.isBlank()) continue;
       for (var line : index.lines(row.path("odpt:railway").asString(""))) {
@@ -100,7 +129,10 @@ final class OdptRelay {
                 instant(row, "dc:date")));
       }
     }
-    return new FeedCache.Entry<>(List.copyOf(items), clock.instant().plusSeconds(60));
+    if (!until.isAfter(now)) throw UNAVAILABLE.exception();
+    Instant minimum = now.plusSeconds(60);
+    if (until.equals(Instant.MAX) || until.isBefore(minimum)) until = minimum;
+    return new Saved<>(List.copyOf(items), until, until);
   }
 
   Result<Fare> fares(String from, String to) {
@@ -113,12 +145,24 @@ final class OdptRelay {
   }
 
   private List<Fare> fare(Trip trip) {
+    String pair = trip.from() + ":" + trip.to();
     return fares.get(
-        trip, () -> new FeedCache.Entry<>(loadFare(trip), clock.instant().plusSeconds(86400)));
+        trip,
+        () ->
+            stored(
+                trip.feed(), FeedType.FARES, pair, new TypeReference<>() {}, () -> loadFare(trip)));
   }
 
-  private List<Fare> loadFare(Trip trip) {
+  private Saved<List<Fare>> loadFare(Trip trip) {
     var index = links(trip.feed());
+    var result = trip.feed().request(FeedType.FARES, () -> findFare(trip, index));
+    Instant now = clock.instant();
+    if (!result.isEmpty()) return lasting(result, now, 30);
+    Instant until = now.plus(Duration.ofDays(1));
+    return new Saved<>(result, until, until);
+  }
+
+  private List<Fare> findFare(Trip trip, StationIndex.Links index) {
     var op = trip.feed().operator();
     for (String from : index.codes(trip.from())) {
       for (String to : index.codes(trip.to())) {
@@ -138,10 +182,40 @@ final class OdptRelay {
   private StationIndex.Links links(Feed feed) {
     return links.get(
         feed,
-        () ->
-            new FeedCache.Entry<>(
-                stations.link(feed.operator(), client.rows(feed, "Railway")),
-                clock.instant().plusSeconds(86400)));
+        () -> stored(feed, FeedType.RAILWAYS, "", new TypeReference<>() {}, () -> loadLinks(feed)));
+  }
+
+  private Saved<StationIndex.Links> loadLinks(Feed feed) {
+    var result =
+        feed.request(
+            FeedType.RAILWAYS, () -> stations.link(feed.operator(), client.rows(feed, "Railway")));
+    return lasting(result, clock.instant(), 7);
+  }
+
+  private static <T> Saved<T> lasting(T value, Instant now, int days) {
+    return new Saved<>(value, now.plus(Duration.ofDays(days)), now.plus(Duration.ofDays(90)));
+  }
+
+  private <T> FeedCache.Entry<T> stored(
+      Feed feed, FeedType kind, String pair, TypeReference<T> type, Supplier<Saved<T>> refresh) {
+    var op = feed.operator();
+    var key = new StoredFeed.Key(op.id(), op.challenge(), kind.name(), pair);
+    var saved = feed.canReuse() ? store.read(key, type) : null;
+    if (saved != null && clock.instant().isBefore(saved.freshUntil())) {
+      return new FeedCache.Entry<>(saved.value(), saved.freshUntil());
+    }
+    Saved<T> next;
+    try {
+      next = refresh.get();
+    } catch (ApiException failure) {
+      if (saved == null || !feed.canReuse() || !clock.instant().isBefore(saved.discardAt()))
+        throw failure;
+      Instant retry = feed.retryAt(kind);
+      return new FeedCache.Entry<>(
+          saved.value(), retry.isBefore(saved.discardAt()) ? retry : saved.discardAt());
+    }
+    store.save(key, next);
+    return new FeedCache.Entry<>(next.value(), next.freshUntil());
   }
 
   private List<Feed> activeFeeds(FeedType type, Predicate<Operator> requested) {

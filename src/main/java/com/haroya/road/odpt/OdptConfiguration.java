@@ -25,6 +25,7 @@ class OdptConfiguration {
       ObjectMapper mapper,
       @Value("${ODPT_CHALLENGE_OPERATORS:Keio}") String challenges,
       OdptClient client,
+      FeedStore store,
       @Value("${ODPT_TOKEN:}") String token,
       @Value("${ODPT_CHALLENGE_TOKEN:}") String challenge,
       @Value("${ODPT_CHALLENGE_TOKEN_FILE:}") String file,
@@ -33,6 +34,7 @@ class OdptConfiguration {
     return new OdptRelay(
         clock,
         client,
+        store,
         new OdptTokens(token, challenge, file),
         Operator.select(mapper, operators, challenges));
   }

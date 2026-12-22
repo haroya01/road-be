@@ -1,5 +1,7 @@
 package com.haroya.road.odpt;
 
+import com.haroya.road.common.ApiException;
+import com.haroya.road.odpt.Operator.FeedType;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -12,6 +14,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 final class OdptTokens {
@@ -34,6 +38,28 @@ final class OdptTokens {
     private final String token;
     private final InstantSource clock;
     private volatile Instant retryAt;
+    private volatile boolean recheck;
+    private final Map<FeedType, Instant> pauses = new ConcurrentHashMap<>();
+
+    boolean canReuse() {
+      return available() && !recheck;
+    }
+
+    Instant retryAt(FeedType type) {
+      return pauses.getOrDefault(type, Instant.MIN);
+    }
+
+    <T> T request(FeedType type, Supplier<T> load) {
+      if (clock.instant().isBefore(retryAt(type))) throw OdptError.UNAVAILABLE.exception();
+      try {
+        T value = load.get();
+        recheck = false;
+        return value;
+      } catch (ApiException e) {
+        pauses.put(type, clock.instant().plusSeconds(30));
+        throw e;
+      }
+    }
 
     private Feed(Operator operator, String token, InstantSource clock) {
       this.operator = operator;
@@ -68,8 +94,10 @@ final class OdptTokens {
     for (var operator : operators) {
       String token = operator.challenge() ? challengeToken : standard;
       var feed = current.get(operator);
-      if (feed == null || !feed.token().equals(token) || feed.retryDue()) {
+      boolean recheck = feed != null && feed.retryDue();
+      if (feed == null || !feed.token().equals(token) || recheck) {
         feed = new Feed(operator, token, clock);
+        feed.recheck = recheck;
         current.put(operator, feed);
       }
       feeds.add(feed);
