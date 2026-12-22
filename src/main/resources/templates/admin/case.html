@@ -8,18 +8,21 @@
   <link rel="stylesheet" href="/admin/assets/auth.css">
   <script defer src="/admin/assets/passkey.js"></script>
 </head>
-<body class="cases">
+<body class="desk">
+<nav th:replace="~{admin/menu :: menu('cases')}"></nav>
 <main th:with="path=|/admin/cases/${item.number}|">
   <header>
-    <a href="/admin/cases">‹ 미처리 신고함</a>
+    <a href="/admin/cases">‹ 미처리 신고</a>
     <a th:href="${path}">최신 상태</a>
+    <a th:if="${item.pending == 0}" href="/admin/cases?next=true">다음 미처리 사건 열기</a>
   </header>
-  <a class="more" th:if="${item.pending == 0}" href="/admin/cases?next=true">다음 미처리 사건 열기</a>
   <h1 th:text="|${kinds[item.kind]} · ${labels.status(item)}|"></h1>
   <p th:text="|미처리 ${item.pending}건 · 누적 ${item.total}건|"></p>
   <small th:if="${item.firstAt != null}" th:text="|최초 ${labels.time(item.firstAt)}|"></small>
   <small th:if="${item.lastAt != null}" th:text="|최근 ${labels.time(item.lastAt)}|"></small>
   <small th:if="${item.hiddenAt != null}" th:text="|숨김 ${labels.time(item.hiddenAt)}|"></small>
+  <div class="split">
+  <section>
   <h2 th:text="|${round}회차 신고 사유|"></h2>
   <span class="reason" th:each="r : ${item.reasons}" th:text="|${labels.reason(r.code)} ${r.count}건|"></span>
   <p th:if="${item.reasons.empty}">이 회차에 접수된 신고가 없습니다.</p>
@@ -48,6 +51,8 @@
     <input type="hidden" name="position" th:value="${position}">
     <button class="plain">근거 사진 보기 <span th:if="${photos > 1}" th:text="${position + 1}"></span>· 열람 기록</button>
   </form>
+  </section>
+  <aside>
   <h2 th:text="${source.scope}"></h2>
   <a class="more" th:unless="${archived}" th:href="|${path}/author|">작성자 보기</a>
   <a class="more" th:if="${round != latest}" th:href="${path}">현재 회차에서 결정하기</a>
@@ -76,6 +81,8 @@
     <button th:if="${action == 'RESTORE'}" type="button" data-passkey="/admin/reauth">패스키 확인 후 복원</button>
   </form>
   <p role="status"></p>
+  </aside>
+  </div>
 </main>
 </body>
 </html>

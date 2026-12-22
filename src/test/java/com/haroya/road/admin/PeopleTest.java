@@ -222,7 +222,7 @@ class PeopleTest extends AdminWebTest {
   void findsPeopleByNicknameAndCountsSignups() throws Exception {
     person("finder");
     assertThat(browser.exchange("/admin/people?nickname=Finder", null, 200))
-        .contains("<strong>finder</strong>");
+        .contains(">finder</a>");
     assertThat(browser.exchange("/admin/people?nickname=nobody", null, 200)).contains("없습니다");
     assertThat(browser.exchange("/admin/stats", null, 200))
         .contains("가입자", "공유한 카드", "신고", "날짜별 가입")

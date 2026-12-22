@@ -6,27 +6,38 @@
   <title>사람</title>
   <link rel="stylesheet" href="/admin/assets/auth.css">
 </head>
-<body class="cases">
+<body class="desk">
+<nav th:replace="~{admin/menu :: menu('people')}"></nav>
 <main>
-  <nav th:replace="~{admin/menu :: menu('people')}"></nav>
   <h1>사람</h1>
-  <form class="compose" method="get" action="/admin/people">
+  <form class="find" method="get" action="/admin/people">
     <label>닉네임<input name="nickname" required maxlength="12" autocomplete="off" th:value="${nickname}"></label>
     <button>찾기</button>
   </form>
   <p th:if="${nickname != null and found == null}">그 닉네임을 쓰는 사람이 없습니다.</p>
-  <a class="row" th:if="${found != null}" th:href="|/admin/people/${found.id}|">
-    <strong th:text="${found.nickname}"></strong>
-    <b th:text="${found.suspended} ? '정지' : '이용 중'"></b>
-    <small th:text="|가입 ${labels.time(found.joinedAt)}|"></small>
-  </a>
+  <table class="list" th:if="${found != null}">
+    <thead><tr><th>닉네임</th><th>상태</th><th>가입</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><a th:href="|/admin/people/${found.id}|" th:text="${found.nickname}"></a></td>
+        <td th:text="${found.suspended} ? '정지' : '이용 중'"></td>
+        <td th:text="${labels.time(found.joinedAt)}"></td>
+      </tr>
+    </tbody>
+  </table>
   <h2>정지한 사람</h2>
   <p th:if="${suspended.empty}">없습니다.</p>
-  <a class="row" th:each="person : ${suspended}" th:href="|/admin/people/${person.id}|">
-    <strong th:text="${person.nickname}"></strong>
-    <b th:text="${labels.reason(person.reason)}"></b>
-    <small th:text="|정지 ${labels.time(person.suspendedAt)}|"></small>
-  </a>
+  <table class="list" th:unless="${suspended.empty}">
+    <thead><tr><th>닉네임</th><th>사유</th><th>정지</th><th>가입</th></tr></thead>
+    <tbody>
+      <tr th:each="person : ${suspended}">
+        <td><a th:href="|/admin/people/${person.id}|" th:text="${person.nickname}"></a></td>
+        <td th:text="${labels.reason(person.reason)}"></td>
+        <td th:text="${labels.time(person.suspendedAt)}"></td>
+        <td th:text="${labels.time(person.joinedAt)}"></td>
+      </tr>
+    </tbody>
+  </table>
 </main>
 </body>
 </html>
