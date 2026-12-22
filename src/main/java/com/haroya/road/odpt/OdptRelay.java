@@ -47,6 +47,7 @@ final class OdptRelay {
   private final List<Operator> operators;
   private final StationIndex stations;
   private final Map<Operator, LineDelays> delays = new ConcurrentHashMap<>();
+  private final FareBudget fareBudget;
   private final FeedCache<Feed, StationIndex.Links> links;
   private final FeedCache<Feed, List<Notice>> notices;
   private final FeedCache<Feed, TrainBoard.Batch> trains;
@@ -62,6 +63,7 @@ final class OdptRelay {
       throws IOException {
     this.policy = policy;
     this.clock = clock;
+    fareBudget = new FareBudget(clock);
     this.client = client;
     this.store = store;
     this.tokens = tokens;
@@ -328,6 +330,7 @@ final class OdptRelay {
     var origins = index.codes(trip.from());
     var destinations = index.codes(trip.to());
     if (origins.isEmpty() || destinations.isEmpty()) return List.of();
+    fareBudget.take();
     var combined =
         policy.once()
             ? client.fares(trip.feed(), String.join(",", origins), String.join(",", destinations))
