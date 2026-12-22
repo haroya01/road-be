@@ -112,13 +112,15 @@ class FlagHandoutTest {
   }
 
   @Test
-  void islandHistoryKeepsOnlyOneDistantStationWhenNearSlotsAreEmpty() throws IOException {
+  void islandHistoryFillsNearSlotsWithDistantStations() throws IOException {
     var handout = new FlagHandout(Station.load());
     var island = List.of(new Alight("miyajima-pier", "jr-miyajima", RIDE, 1, true));
     var distant = List.of(flag(1, "s005093"), flag(2, "s000375"));
     assertThat(handout.choose(MIDNIGHT, READER, island, distant).picks())
+        .hasSize(2)
+        .allMatch(pick -> pick.expiresDay() == DAY + 30)
         .extracting(Pick::slot)
-        .containsExactly(F);
+        .containsExactly(F, N1);
     assertThat(
             handout
                 .choose(MIDNIGHT, READER, island, List.of(flag(3, "miyajimaguchi-pier")))
@@ -127,13 +129,25 @@ class FlagHandoutTest {
   }
 
   @Test
-  void nearOnlySpreadsAcrossNeighborhoodsWithoutFillingFarSlot() {
+  void nearOnlySpreadsAcrossNeighborhoodsBeforeFillingFarSlot() {
     var handout = rules(Map.of("next", east(100), "west", east(-20000), "west2", east(-20100)));
     var flags = List.of(flag(1, "home"), flag(2, "next"), flag(3, "west"), flag(4, "west2"));
     var picks = handout.choose(MIDNIGHT, READER, HOME, flags).picks();
-    assertThat(picks).extracting(Pick::slot).containsExactly(N1, N2);
-    assertThat(picks).extracting(p -> p.flagId() <= 2).containsExactlyInAnyOrder(true, false);
+    assertThat(picks).extracting(Pick::slot).containsExactly(N1, N2, F);
+    assertThat(picks.subList(0, 2))
+        .extracting(p -> p.flagId() <= 2)
+        .containsExactlyInAnyOrder(true, false);
     assertThat(picks).extracting(Pick::expiresDay).containsOnly(DAY + 7);
+  }
+
+  @Test
+  void matchingDistancesFillTheirOwnSlotsBeforeAnySubstitute() {
+    var handout = rules(Map.of("far", east(100000), "farther", east(200000)));
+    var flags = List.of(flag(1, "home"), flag(2, "far"), flag(3, "farther"));
+    var picks = handout.choose(MIDNIGHT, READER, HOME, flags).picks();
+    assertThat(picks).extracting(Pick::slot).containsExactly(N1, F, N2);
+    assertThat(picks.getFirst()).isEqualTo(new Pick(1, N1, DAY + 7));
+    assertThat(picks.subList(1, 3)).extracting(Pick::expiresDay).containsOnly(DAY + 30);
   }
 
   @Test
