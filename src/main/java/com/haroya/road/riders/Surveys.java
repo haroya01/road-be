@@ -40,7 +40,12 @@ class Surveys implements Surveyors {
       @Nullable Boolean stopped) {}
 
   record Ride(
-      String line, LocalDate day, String dayKind, String grade, String basis, List<Stop> stops) {}
+      String line,
+      LocalDate day,
+      @Nullable String dayKind,
+      String grade,
+      String basis,
+      List<Stop> stops) {}
 
   record Left(
       String toward, String dayKind, LocalDate day, int minute, String grade, String basis) {}
@@ -111,7 +116,7 @@ class Surveys implements Surveyors {
             """
         select s.toward, r.dayKind, r.serviceDay, s.departed, r.grade, r.basis
         from SurveyStop s join SurveyRide r on r.id.device = s.id.device and r.id.ride = s.id.ride
-        where s.station = :station and r.line = :line and s.stopped = true
+        where s.station = :station and r.line = :line and r.dayKind is not null and s.stopped = true
           and s.departed is not null and s.toward is not null
         order by r.dayKind, s.toward, s.departed, r.serviceDay
         """,
@@ -157,7 +162,7 @@ class SurveyRide {
   @Column(nullable = false)
   private LocalDate serviceDay;
 
-  @Column(nullable = false, length = 8)
+  @Column(length = 8)
   private String dayKind;
 
   @Column(nullable = false, length = 32)
