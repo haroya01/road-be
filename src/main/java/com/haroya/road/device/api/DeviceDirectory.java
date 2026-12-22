@@ -12,7 +12,5 @@ public interface DeviceDirectory {
 
   Optional<Author> visibleProfile(String mark, Viewer viewer);
 
-  boolean profileVisible(UUID owner, UUID viewer);
-
   List<Author> findAll(Collection<UUID> ids);
 }

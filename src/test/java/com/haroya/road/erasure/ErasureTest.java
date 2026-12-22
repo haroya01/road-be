@@ -6,10 +6,10 @@ import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.moderation.api.CaseActions;
 import com.haroya.road.moderation.api.CaseQuery;
 import com.haroya.road.moderation.api.ReportIntake;
-import com.haroya.road.storage.api.PhotoRetention;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.note.fixture.CardFixture;
 import com.haroya.road.storage.api.PhotoObjects;
+import com.haroya.road.storage.api.PhotoRetention;
 import com.haroya.road.support.*;
 import java.time.Instant;
 import java.util.*;
@@ -495,54 +495,73 @@ class ErasureTest {
   }
 
   @Test
-  void profileHistorySurvivesUntilNinetyDaysAfterTheLaterEvent(@Autowired CaseActions actions,@Autowired CaseQuery query,@Autowired PhotoRetention retention,@Autowired TestClock clock){
-    var now=Instant.parse("2027-01-01T00:00:00Z");
+  void profileHistorySurvivesUntilNinetyDaysAfterTheLaterEvent(
+      @Autowired CaseActions actions,
+      @Autowired CaseQuery query,
+      @Autowired PhotoRetention retention,
+      @Autowired TestClock clock) {
+    var now = Instant.parse("2027-01-01T00:00:00Z");
     clock.set(now);
-    String name=nickname(owner);
-    assertThat(report(other,"/people/"+owner.mark)).isEqualTo(204);
-    var number=UUID.fromString(jdbc.queryForObject("select bin_to_uuid(case_number) from moderation_cases where target=? and kind='profile'",String.class,owner.mark));
-    tx.executeWithoutResult(s->actions.decide(number,1,CaseActions.Decision.DISMISS));
-    jdbc.update("update devices set nickname='changed' where mark=?",owner.mark);
-    var third=user();
-    assertThat(report(third,"/people/"+owner.mark)).isEqualTo(204);
-    clock.set(now.plusSeconds(90*86400));
+    String name = nickname(owner);
+    assertThat(report(other, "/people/" + owner.mark)).isEqualTo(204);
+    var number =
+        UUID.fromString(
+            jdbc.queryForObject(
+                "select bin_to_uuid(case_number) from moderation_cases where target=? and kind='profile'",
+                String.class,
+                owner.mark));
+    tx.executeWithoutResult(s -> actions.decide(number, 1, CaseActions.Decision.DISMISS));
+    jdbc.update("update devices set nickname='changed' where mark=?", owner.mark);
+    var third = user();
+    assertThat(report(third, "/people/" + owner.mark)).isEqualTo(204);
+    clock.set(now.plusSeconds(90 * 86400));
     retention.purge();
-    var old=query.history(number,1,0);
+    var old = query.history(number, 1, 0);
     assertThat(old.reports().getFirst().note()).isNull();
     assertThat(old.reports().getFirst().reportedNickname()).isEqualTo(name);
     assertThat(old.decision().decision()).isEqualTo(CaseActions.Decision.DISMISS);
-    assertThat(query.history(number,2,0).reports().getFirst().note()).isEqualTo(third.mark);
+    assertThat(query.history(number, 2, 0).reports().getFirst().note()).isEqualTo(third.mark);
     assertThat(erase(owner)).isEqualTo(204);
-    clock.set(now.plusSeconds(100*86400));
-    tx.executeWithoutResult(s->actions.decide(number,actions.lock(number).orElseThrow().version(),CaseActions.Decision.CLOSE));
-    var expiry=clock.instant().plusSeconds(90*86400);
+    clock.set(now.plusSeconds(100 * 86400));
+    tx.executeWithoutResult(
+        s ->
+            actions.decide(
+                number, actions.lock(number).orElseThrow().version(), CaseActions.Decision.CLOSE));
+    var expiry = clock.instant().plusSeconds(90 * 86400);
     clock.set(expiry.minusMillis(1));
     retention.purge();
-    assertThat(query.history(number,2,0).reports().getFirst().reportedNickname()).isEqualTo("changed");
+    assertThat(query.history(number, 2, 0).reports().getFirst().reportedNickname())
+        .isEqualTo("changed");
     clock.set(expiry);
     retention.purge();
-    for(int round:List.of(1,2)){
-      var entry=query.history(number,round,0).reports().getFirst();
+    for (int round : List.of(1, 2)) {
+      var entry = query.history(number, round, 0).reports().getFirst();
       assertThat(entry.reportedNickname()).isNull();
       assertThat(entry.note()).isNull();
       assertThat(entry.reason()).isEqualTo("spam");
     }
     assertThat(query.detail(number).orElseThrow().total()).isEqualTo(2);
-    assertThat(count("case_evidence where case_number=uuid_to_bin(?)",number.toString())).isZero();
+    assertThat(count("case_evidence where case_number=uuid_to_bin(?)", number.toString())).isZero();
   }
 
   @Test
-  void withdrawKeepsFrontAndBackWithoutThumbnail(){
-    long card=new CardFixture(jdbc,UUID.fromString(owner.id)).publish(Instant.EPOCH,"reported");
-    String prefix="cards/"+card+"/";
-    String front=photo(prefix),thumb=photo(prefix);
-    jdbc.update("insert into card_images values(?,'front',0,?),(?,'thumb',0,?)",card,front,card,thumb);
-    submit("CARD",card);
-    assertThat(call(owner,HttpMethod.DELETE,"/cards/"+card,null)).isEqualTo(204);
-    assertThat(jdbc.queryForList("select object_key from case_evidence join moderation_cases using(case_number) where kind='card' and target=? order by position",String.class,Long.toString(card))).containsExactly(front,prefix+"back-0.jpg");
+  void withdrawKeepsFrontAndBackWithoutThumbnail() {
+    long card = new CardFixture(jdbc, UUID.fromString(owner.id)).publish(Instant.EPOCH, "reported");
+    String prefix = "cards/" + card + "/";
+    String front = photo(prefix), thumb = photo(prefix);
+    jdbc.update(
+        "insert into card_images values(?,'front',0,?),(?,'thumb',0,?)", card, front, card, thumb);
+    submit("CARD", card);
+    assertThat(call(owner, HttpMethod.DELETE, "/cards/" + card, null)).isEqualTo(204);
+    assertThat(
+            jdbc.queryForList(
+                "select object_key from case_evidence join moderation_cases using(case_number) where kind='card' and target=? order by position",
+                String.class,
+                Long.toString(card)))
+        .containsExactly(front, prefix + "back-0.jpg");
     assertThat(s3.keys(thumb)).isEmpty();
     assertThat(s3.keys(front)).containsExactly(front);
-    assertThat(call(owner,HttpMethod.DELETE,"/cards/"+card,null)).isEqualTo(404);
+    assertThat(call(owner, HttpMethod.DELETE, "/cards/" + card, null)).isEqualTo(404);
   }
 
   @Test

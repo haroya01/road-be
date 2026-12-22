@@ -2,9 +2,6 @@
 @junit | sighting-photo-unknown | 1 | 0 | 0 | 0 | 1
 @junit | sighting-photo-invalid | 1 | 0 | 0 | 0 | 1
 @junit | sighting-photo-missing | 2 | 0 | 0 | 0 | 2
-@junit | sighting-photo-private | 4 | 0 | 0 | 0 | 4
-@junit | sighting-photo-blocked | 5 | 0 | 0 | 0 | 5
+@junit | sighting-photo-private | 2 | 0 | 0 | 0 | 2
 @junit | sighting-photo-owner-thumb | 3 | 0 | 0 | 0 | 3
-@junit | sighting-photo-thumb | 6 | 0 | 0 | 0 | 6
 @junit | sighting-photo-owner-full | 3 | 0 | 0 | 0 | 3
-@junit | sighting-photo-full | 6 | 0 | 0 | 0 | 6

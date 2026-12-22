@@ -360,7 +360,7 @@ class AdminCasesTest extends AdminWebTest {
     assertThat(noteHidden(sibling)).isFalse();
     assertThat(get(path + "?open=true"))
         .contains("답글 · 숨김", "수동 숨김", "&lt;reply&gt;", "패스키 확인 후 복원")
-        .doesNotContain("기각 확정","/photo");
+        .doesNotContain("기각 확정", "/photo");
 
     String restore = form(path, "RESTORE", "SAFE");
     send(path, restore, 403);

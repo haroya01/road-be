@@ -30,15 +30,15 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 class SightingController {
   private final SightingRepository sightings;
-  private final SightingQuery query;
+  private final SightingPhotoStore photos;
   private final Clock clock;
   private final UploadLimit uploads;
   private final Set<String> types;
 
   SightingController(
-      SightingRepository sightings, SightingQuery query, Clock clock, UploadLimit uploads)
+      SightingRepository sightings, SightingPhotoStore photos, Clock clock, UploadLimit uploads)
       throws IOException {
-    this.query = query;
+    this.photos = photos;
     this.sightings = sightings;
     this.clock = clock;
     this.uploads = uploads;
@@ -55,11 +55,6 @@ class SightingController {
     return sightings.mine(device.id());
   }
 
-  @GetMapping("/api/people/{mark}/sightings")
-  List<Sighting.PublicItem> list(CurrentDevice device, @PathVariable String mark) {
-    return query.list(device, mark);
-  }
-
   @GetMapping("/api/sightings/{id}/photo")
   ResponseEntity<byte[]> photo(
       CurrentDevice device, @PathVariable long id, @RequestParam String size) {
@@ -72,7 +67,12 @@ class SightingController {
     return ResponseEntity.ok()
         .contentType(MediaType.IMAGE_JPEG)
         .cacheControl(CacheControl.noStore())
-        .body(query.photo(device.id(), id, requested));
+        .body(
+            sightings
+                .owner(id)
+                .filter(device.id()::equals)
+                .flatMap(owner -> photos.load(id, requested))
+                .orElseThrow(SightingError.NOT_FOUND::exception));
   }
 
   @PostMapping(value = "/api/sightings", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
