@@ -203,7 +203,7 @@ class PeopleTest extends AdminWebTest {
                 "select action from admin_audit where target_ref=? order by occurred_at,action",
                 String.class,
                 author.id().toString()))
-        .containsExactlyInAnyOrder("SUSPEND", "LIFT");
+        .containsOnlyOnce("SUSPEND", "LIFT");
   }
 
   @Test

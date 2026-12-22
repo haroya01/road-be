@@ -180,3 +180,4 @@ thead th { border: 0; color: #53647a; font-size: .875rem; font-weight: 500; }
 .days th, .days td { padding: .3rem .25rem; border: 0; }
 .days td:nth-child(2) { width: 70%; }
 progress { display: block; width: 100%; height: .55rem; accent-color: #154da2; }
+small + .decision { margin-top: .9rem; }
