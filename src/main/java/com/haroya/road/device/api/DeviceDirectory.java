@@ -10,6 +10,8 @@ public interface DeviceDirectory {
 
   Optional<Author> byMark(String mark);
 
+  Optional<Author> named(String nickname);
+
   Optional<Author> visibleProfile(String mark, Viewer viewer);
 
   List<Author> findAll(Collection<UUID> ids);

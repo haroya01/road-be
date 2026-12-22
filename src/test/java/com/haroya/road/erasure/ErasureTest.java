@@ -61,6 +61,7 @@ class ErasureTest {
           "flag_days.viewer",
           "flag_receipts.viewer",
           "sightings.device_id",
+          "push_devices.device",
           "blocks.blocker",
           "blocks.blocked");
   static final List<String> ANONYMOUS = List.of("reports.reporter", "ranking_reports.reporter");
@@ -76,6 +77,7 @@ class ErasureTest {
           "admin_approvals",
           "admin_credentials",
           "admin_audit",
+          "push_notices",
           "quests",
           "season_categories",
           "attest_keys",

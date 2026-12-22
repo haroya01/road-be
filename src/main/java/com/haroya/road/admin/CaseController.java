@@ -216,7 +216,7 @@ class CaseController {
     }
   }
 
-  private void checkFields(HttpServletRequest request, Set<String> fields) {
+  static void checkFields(HttpServletRequest request, Set<String> fields) {
     request
         .getParameterMap()
         .forEach(

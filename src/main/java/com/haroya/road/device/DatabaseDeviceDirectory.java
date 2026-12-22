@@ -1,5 +1,6 @@
 package com.haroya.road.device;
 
+import com.haroya.road.common.ApiException;
 import com.haroya.road.device.DeviceRepository.Entry;
 import com.haroya.road.device.api.DeviceDirectory;
 import com.haroya.road.device.api.Viewer;
@@ -25,6 +26,15 @@ class DatabaseDeviceDirectory implements DeviceDirectory {
   @Override
   public Optional<Author> byMark(String mark) {
     return exact(mark).map(Entry::publicAuthor);
+  }
+
+  @Override
+  public Optional<Author> named(String nickname) {
+    try {
+      return repository.findByNicknameKey(new Nickname(nickname).key()).map(Entry::publicAuthor);
+    } catch (ApiException invalid) {
+      return Optional.empty();
+    }
   }
 
   @Override

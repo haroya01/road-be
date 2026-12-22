@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>알림</title>
+  <link rel="stylesheet" href="/admin/assets/auth.css">
+</head>
+<body class="cases">
+<main>
+  <header>
+    <h1>알림</h1>
+    <a href="/admin/cases">신고함</a>
+  </header>
+  <section class="totals notice">
+    <strong th:text="|받을 폰 ${subscribers}대|"></strong>
+    <small th:text="${ready} ? '애플 푸시 키 있음' : '애플 푸시 키 없음 · 써 둘 수는 있고 보낼 수는 없습니다'"></small>
+  </section>
+  <form class="compose" method="post" action="/admin/notices">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <label>제목<input name="title" required maxlength="60" lang="ja" autocomplete="off"></label>
+    <label>내용<textarea name="body" required maxlength="200" rows="3" lang="ja"></textarea></label>
+    <label>누르면 열리는 화면
+      <select name="link">
+        <option value="">지도</option>
+        <option th:each="link : ${links}" th:value="${link.id}" th:text="|${link.title}${link.dates.empty ? '' : ' · ' + link.dates}|"></option>
+      </select>
+    </label>
+    <button>미리보기</button>
+  </form>
+  <h2>쓴 알림</h2>
+  <p th:if="${items.empty}">아직 없습니다.</p>
+  <a class="row" th:each="item : ${items}" th:href="|/admin/notices/${item.id}|">
+    <strong lang="ja" th:text="${item.title}"></strong>
+    <b th:text="${labels.state(item.state)}"></b>
+    <small th:text="|${labels.time(item.startedAt ?: item.createdAt)}${item.state.name() == 'DRAFT' ? '' : ' · 보냄 ' + item.sent + ' · 실패 ' + item.failed}|"></small>
+  </a>
+</main>
+</body>
+</html>

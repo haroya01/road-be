@@ -50,6 +50,8 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
           "text",
           "photo",
           "upload_busy",
+          "push_token",
+          "push_limit",
           "photo_storage_unavailable",
           "body_unreadable",
           "request_id",
