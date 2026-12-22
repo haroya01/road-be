@@ -41,6 +41,7 @@ class RunningTrainsTest {
   @Autowired StationImport importer;
   @Autowired TestClock clock;
   @Autowired JdbcTemplate jdbc;
+  @Autowired FeedPasses passes;
   @LocalServerPort int port;
 
   @AfterEach
@@ -51,14 +52,24 @@ class RunningTrainsTest {
   }
 
   private ResponseEntity<JsonNode> get(String path) {
-    return RestClient.create("http://localhost:" + port)
-        .get()
-        .uri("/api/lines/" + path)
-        .exchange(
-            (request, response) ->
-                ResponseEntity.status(response.getStatusCode())
-                    .headers(response.getHeaders())
-                    .body(response.bodyTo(JsonNode.class)));
+    return get(path, passes.issue().pass());
+  }
+
+  private ResponseEntity<JsonNode> get(String path, String pass) {
+    var request = RestClient.create("http://localhost:" + port).get().uri("/api/lines/" + path);
+    if (pass != null) request.header(FeedGate.PASS, pass);
+    return request.exchange(
+        (sent, response) ->
+            ResponseEntity.status(response.getStatusCode())
+                .headers(response.getHeaders())
+                .body(response.bodyTo(JsonNode.class)));
+  }
+
+  @Test
+  void aPassIsAlwaysNeeded() {
+    assertThat(get(TAMA + "/running", null).getStatusCode().value()).isEqualTo(401);
+    assertThat(get(TAMA + "/running", "x").getBody().path("error").asString())
+        .isEqualTo("feed_pass");
   }
 
   private JsonNode running() {

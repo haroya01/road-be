@@ -20,10 +20,9 @@ class FeedGate implements HandlerInterceptor, FeedAccess {
     "/api/odpt/fares",
     "/api/stations/*/info",
     "/api/lines/status",
-    "/api/lines/*/delays",
-    "/api/lines/*/running"
+    "/api/lines/*/delays"
   };
-  static final String[] REQUIRED = {"/api/stations/*/timetable/*"};
+  static final String[] REQUIRED = {"/api/stations/*/timetable/*", "/api/lines/*/running"};
   private final FeedPasses passes;
   private final boolean required;
   private final LongAdder passed = new LongAdder();
