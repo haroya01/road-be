@@ -6,7 +6,7 @@ import java.util.Optional;
 interface CardImageStore {
   Optional<URI> presign(long cardId, String role, int position);
 
-  void deleteAfterCommit(long cardId);
+  Optional<byte[]> forReview(long cardId, int position);
 
   void put(long cardId, String role, int position, byte[] jpeg);
 }

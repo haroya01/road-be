@@ -238,7 +238,8 @@ class CardReactionTest {
     race(() -> report(reader, "personal"), () -> report(other, "abuse"), 204);
     assertThat(pending(Kind.CARD).getFirst().pending()).isEqualTo(4);
     assertThat(images.presign(id, "front", 0)).isEmpty();
-    assertThat(mine()).isEqualTo(receipt);
+    assertThat(receipt.at("/0/hidden").toString()).isEqualTo("false");
+    assertThat(mine().at("/0/hidden").toString()).isEqualTo("true");
     ok(withdraw());
   }
 
@@ -259,6 +260,12 @@ class CardReactionTest {
     ok(like(reader, PUT));
     int status = race(this::withdraw, () -> report(reader, "spam"), 204, 404);
     assertThat(pending(Kind.CARD).getFirst().pending()).isEqualTo(status == 204 ? 4 : 3);
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from case_evidence join moderation_cases using(case_number) where kind='card' and target=?",
+                Integer.class,
+                Long.toString(id)))
+        .isOne();
     assertThat(likes()).isZero();
     unavailable(reader);
   }
@@ -285,7 +292,7 @@ class CardReactionTest {
     var item = pending(Kind.CARD).getFirst();
     transaction.executeWithoutResult(
         status -> {
-          assertThat(review.inspect(id)).contains(new CardReview.Detail("東京", "駅", true));
+          assertThat(review.inspect(id)).contains(new CardReview.Detail("東京", "駅", true, false, 0));
           assertThat(review.lock(id)).contains(true);
           actions.decide(item.number(), item.version(), CaseActions.Decision.RESTORE);
           review.setHidden(id, false);

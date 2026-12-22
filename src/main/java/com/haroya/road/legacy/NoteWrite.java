@@ -4,6 +4,7 @@ import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceDirectory;
 import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
+import com.haroya.road.legacy.api.NoteErasure;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.TextPolicy;
 import jakarta.persistence.EntityManager;
@@ -27,14 +28,17 @@ class NoteWrite {
   private final DeviceDirectory devices;
   private final Clock clock;
   private final DeviceLifecycle lifecycle;
+  private final NoteErasure erasure;
 
   NoteWrite(
+      NoteErasure erasure,
       DeviceLifecycle lifecycle,
       NoteQuery query,
       EntityManager em,
       DeviceDirectory devices,
       Clock clock,
       ReportIntake reports) {
+    this.erasure = erasure;
     this.lifecycle = lifecycle;
     this.reports = reports;
     this.query = query;
@@ -47,6 +51,7 @@ class NoteWrite {
     var note = em.find(Note.class, id, LockModeType.PESSIMISTIC_WRITE);
     if (note == null) throw NoteError.NOT_FOUND.exception();
     if (!note.deviceId().equals(device.id())) throw NoteError.FORBIDDEN.exception();
+    erasure.preserveThread(id);
     em.remove(note);
   }
 

@@ -30,7 +30,7 @@ class FeedAccuracyTest {
             links,
             mapper.readTree("[" + String.join(",", trains) + "]").values().stream().toList(),
             NOW);
-    return TrainBoard.combine("", List.of(batch.value()), NOW, false);
+    return TrainBoard.combine("", List.of(batch.value()), NOW, false, List.of());
   }
 
   private static String track(String name, String a, String b) {
@@ -283,8 +283,9 @@ class FeedAccuracyTest {
     var end = NOW.plusSeconds(15);
     var batch = TrainBoard.parse(op, links, rows, NOW, end).value();
     assertThat(batch.items().getFirst().validUntil()).isEqualTo(end);
-    assertThat(TrainBoard.combine("", List.of(batch), end.minusNanos(1), false).items()).hasSize(1);
-    assertThat(TrainBoard.combine("", List.of(batch), end, false).items()).isEmpty();
+    assertThat(TrainBoard.combine("", List.of(batch), end.minusNanos(1), false, List.of()).items())
+        .hasSize(1);
+    assertThat(TrainBoard.combine("", List.of(batch), end, false, List.of()).items()).isEmpty();
   }
 
   @ParameterizedTest
@@ -323,7 +324,7 @@ class FeedAccuracyTest {
         new TrainBoard.Batch(
             NOW.plusSeconds(20), NOW.plusSeconds(140), 60, false, List.of(), Map.of());
     for (var batches : List.of(List.of(early, later), List.of(later, early))) {
-      var result = TrainBoard.combine("", batches, NOW.plusSeconds(25), false);
+      var result = TrainBoard.combine("", batches, NOW.plusSeconds(25), false, List.of());
       assertThat(mapper.valueToTree(result).path("nextUpdateAt").asString())
           .isEqualTo(NOW.plusSeconds(80).toString());
     }

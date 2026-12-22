@@ -36,15 +36,16 @@
     <h2>신고 이력</h2>
     <article th:each="entry : ${history.reports}">
       <small th:text="|${labels.time(entry.createdAt)} · ${labels.reason(entry.reason)}|"></small>
+      <p th:if="${entry.reportedNickname != null}">신고 당시 닉네임 <bdi th:text="${entry.reportedNickname}"></bdi></p>
       <p class="text" dir="auto" th:text="${entry.note}"></p>
     </article>
     <a class="more" th:if="${history.next != null}" th:href="@{${path}(round=${round},open=true,after=${history.next})}">다음 신고</a>
   </section>
-  <form th:if="${source.photo}" th:each="position : ${#numbers.sequence(0,photos - 1)}" method="post" target="_blank" rel="noopener" th:attr="action=|${path}/photo|">
+  <form th:if="${photos > 0}" th:each="position : ${#numbers.sequence(0,photos - 1)}" method="post" target="_blank" rel="noopener" th:attr="action=|${path}/photo|">
     <input type="hidden" name="_csrf" th:value="${_csrf.token}">
     <input type="hidden" name="caseNumber" th:value="${item.number}">
     <input type="hidden" name="version" th:value="${item.version}">
-    <input th:if="${archived}" type="hidden" name="position" th:value="${position}">
+    <input type="hidden" name="position" th:value="${position}">
     <button class="plain">근거 사진 보기 <span th:if="${photos > 1}" th:text="${position + 1}"></span>· 열람 기록</button>
   </form>
   <h2 th:text="${source.scope}"></h2>

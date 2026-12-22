@@ -14,8 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 class DatabaseCardReview implements CardReview {
   private final CardRepository cards;
   private final Clock clock;
+  private final CardImageStore images;
 
-  DatabaseCardReview(CardRepository cards, Clock clock) {
+  DatabaseCardReview(CardRepository cards, Clock clock, CardImageStore images) {
+    this.images = images;
     this.cards = cards;
     this.clock = clock;
   }
@@ -29,6 +31,11 @@ class DatabaseCardReview implements CardReview {
   @Override
   public Optional<Boolean> lock(long id) {
     return cards.lockHidden(id);
+  }
+
+  @Override
+  public Optional<byte[]> photo(long id, int position) {
+    return images.forReview(id, position);
   }
 
   @Override

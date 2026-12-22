@@ -229,12 +229,14 @@ class AdminCasesTest extends AdminWebTest {
     int reads = s3.reads();
     assertThat(get(path))
         .contains("카드 · 공개", "숨김 확정", "기각 확정")
-        .doesNotContain("label&gt;", "message&gt;", "/photo");
+        .contains("/photo")
+        .doesNotContain("label&gt;", "message&gt;");
     browser.measure("cases-card-detail");
     assertThat(get(path + "?open=true"))
         .contains("&lt;label&gt;", "&lt;message&gt;")
-        .doesNotContain("<message>", "사진 보기", "/photo", "<img", "back-0.jpg", mark);
-    browser.exchange(path + "/photo", "caseNumber=" + number(path) + "&version=1", 404);
+        .contains("사진 보기", "/photo")
+        .doesNotContain("<message>", "<img", "back-0.jpg", mark);
+    browser.exchange(path + "/photo", "caseNumber=" + number(path) + "&version=1&position=2", 404);
     assertThat(s3.reads()).isEqualTo(reads);
     assertThat(count(path, "VIEW_PHOTO")).isZero();
 
@@ -248,7 +250,8 @@ class AdminCasesTest extends AdminWebTest {
     assertThat(cardHidden(id)).isTrue();
     assertThat(get(path + "?open=true"))
         .contains("카드 · 숨김", "수동 숨김", "&lt;message&gt;", "패스키 확인 후 복원")
-        .doesNotContain("기각 확정", "/photo");
+        .contains("/photo")
+        .doesNotContain("기각 확정");
 
     String restore = form(path, "RESTORE", "SAFE");
     send(path, restore, 403);
@@ -357,7 +360,7 @@ class AdminCasesTest extends AdminWebTest {
     assertThat(noteHidden(sibling)).isFalse();
     assertThat(get(path + "?open=true"))
         .contains("답글 · 숨김", "수동 숨김", "&lt;reply&gt;", "패스키 확인 후 복원")
-        .doesNotContain("기각 확정", "/photo");
+        .doesNotContain("기각 확정","/photo");
 
     String restore = form(path, "RESTORE", "SAFE");
     send(path, restore, 403);
@@ -617,6 +620,8 @@ class AdminCasesTest extends AdminWebTest {
     var hide = form(path, "HIDE", "SPAM");
     jdbc.update("update devices set nickname='changed' where mark=?", mark);
     send(path, hide, 409);
+    assertThat(get(path)).doesNotContain("nick&gt;");
+    assertThat(get(path + "?open=true")).contains("신고 당시", "&lt;nick&gt;", "changed");
     for (int i = 1; i <= 3; i++) report(Kind.PROFILE, mark, i);
     jdbc.update("update devices set moderation_hidden=true where mark=?", mark);
     assertThat(get(ROOT + "?queue=AUTO")).contains(path, "자동 숨김");
@@ -762,8 +767,21 @@ class AdminCasesTest extends AdminWebTest {
     jdbc.update("insert into card_images values(?,'front',0,?)", id, front);
     objects.put(front, "front".getBytes(java.nio.charset.StandardCharsets.UTF_8));
     try {
+      var live = get(path + "?open=true");
+      assertThat(live)
+          .contains("name=\"position\" value=\"0\"", "name=\"position\" value=\"1\"")
+          .doesNotContain("name=\"position\" value=\"2\"");
+      String request = "caseNumber=" + number(path) + "&version=1";
+      browser.exchange(path + "/photo", request + "&position=2", 404);
+      browser.exchange(path + "/photo", request + "&position=-1", 404);
+      assertThat(browser.exchange(path + "/photo", request + "&position=0", 200))
+          .isEqualTo("front");
+      assertThat(browser.exchange(path + "/photo", request + "&position=1", 200))
+          .isEqualTo("archived");
+      assertThat(count(path, "VIEW_PHOTO")).isEqualTo(2);
       var stale = form(path, "HIDE", "SPAM");
       for (int i = 1; i < 4; i++) report(Kind.CARD, Long.toString(id), i);
+      browser.exchange(path + "/photo", request, 409);
       eraseOwner();
       send(path, stale, 409);
       assertThat(get(path))
@@ -774,10 +792,10 @@ class AdminCasesTest extends AdminWebTest {
       assertThat(count(path, "VIEW_EVIDENCE")).isOne();
       String photo = "caseNumber=" + number(path) + "&version=" + field(detail, "version");
       browser.exchange(path + "/photo", photo + "&position=3", 404);
-      assertThat(browser.exchange(path + "/photo", photo + "&position=0", 200))
+      assertThat(browser.exchange(path + "/photo", photo + "&position=0", 200)).isEqualTo("front");
+      assertThat(browser.exchange(path + "/photo", photo + "&position=1", 200))
           .isEqualTo("archived");
-      assertThat(browser.exchange(path + "/photo", photo + "&position=1", 200)).isEqualTo("front");
-      assertThat(count(path, "VIEW_PHOTO")).isEqualTo(2);
+      assertThat(count(path, "VIEW_PHOTO")).isEqualTo(4);
       send(path, form(path, "RESTORE", "SAFE"), 409);
       send(path, form(path, "DISMISS", "SAFE"), 303);
       assertThat(get(path)).doesNotContain("/decision");

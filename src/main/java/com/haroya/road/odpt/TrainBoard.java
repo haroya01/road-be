@@ -19,6 +19,7 @@ record TrainBoard(
     int schemaVersion,
     String scope,
     boolean complete,
+    List<String> missing,
     List<String> allowedLines,
     Instant asOf,
     Instant validUntil,
@@ -105,7 +106,8 @@ record TrainBoard(
     }
   }
 
-  static TrainBoard combine(String source, List<Batch> batches, Instant now, boolean once) {
+  static TrainBoard combine(
+      String source, List<Batch> batches, Instant now, boolean once, List<String> missing) {
     Instant asOf =
         batches.stream().map(Batch::fetched).min(Comparator.naturalOrder()).orElseThrow();
     int interval =
@@ -145,6 +147,7 @@ record TrainBoard(
         2,
         "all",
         items.size() < 2000,
+        missing,
         allowed,
         asOf,
         end,

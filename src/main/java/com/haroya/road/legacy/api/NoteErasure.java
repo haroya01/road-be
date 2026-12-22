@@ -21,6 +21,20 @@ public class NoteErasure {
     this.archive = archive;
   }
 
+  public void preserveThread(long id) {
+    var originals =
+        em.createQuery(
+                """
+      select n.id,n.body,cast(null as String) from Note n
+      where n.id=:id or n.parentId=:id order by n.id
+      """,
+                Original.class)
+            .setParameter("id", id)
+            .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+            .getResultList();
+    archive.preserve(Kind.NOTE, originals);
+  }
+
   public void erase(UUID id) {
     var originals =
         em.createQuery(

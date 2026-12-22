@@ -75,7 +75,9 @@ class WinterCards implements PublicCards {
     switch (action) {
       case JOIN, SYNC -> {
         WinterEvent.requireOpen(now);
-        participant(entry).sync(update.count());
+        var participant = participant(entry);
+        if (action == Action.JOIN || update.count() > participant.stations())
+          participant.sync(update.count());
       }
       case PUBLISH -> participant(entry).publish(update.count());
       case FEATURE -> participant(entry).feature();

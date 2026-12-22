@@ -15,7 +15,7 @@ import org.hibernate.type.SqlTypes;
 @Entity
 @Table(name = "flag_receipts")
 @IdClass(FlagReceipt.Key.class)
-class FlagReceipt {
+public class FlagReceipt {
   record Key(UUID viewer, long flag) {}
 
   @Id
@@ -46,7 +46,7 @@ class FlagReceipt {
 
   @Column private Boolean reportedOpened;
 
-  static final String OPENED_REPORT =
+  public static final String OPENED_REPORT =
       """
       exists (select 1 from FlagReceipt r where r.flag=f.id
                 and r.reportedOpened=true and r.openedDay is not null)

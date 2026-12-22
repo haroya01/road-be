@@ -114,6 +114,7 @@ class GeneralRankings {
     if (mine != null && em.find(RankingExclusion.class, viewer.id()) != null) {
       return new Me(mine.value(), null, null, mine.visible(), true);
     }
+    if (viewer.isAnonymous() && counts.participants() < QuestRankings.MINIMUM) return null;
     if (value == null || value.doubleValue() == 0 || counts.participants() == 0) return null;
     Long rank = mine != null && counts.higher() < TOP ? counts.higher() + 1 : null;
     return new Me(
@@ -128,9 +129,12 @@ class GeneralRankings {
     String value = event.score();
     String order = " order by " + value + " desc, s.device";
     var top =
-        event.query(em, Number.class, value, ELIGIBLE + order).setMaxResults(TOP).getResultList();
+        event
+            .query(em, Number.class, value, ELIGIBLE + order)
+            .setMaxResults(QuestRankings.MINIMUM)
+            .getResultList();
     var leaders = new LinkedHashMap<UUID, Place>();
-    if (top.isEmpty()) return leaders;
+    if (top.size() < QuestRankings.MINIMUM) return leaders;
     var rows =
         event
             .query(
@@ -141,7 +145,7 @@ class GeneralRankings {
                     + "and %s >= :cutoff and %s and s.device not in :hidden"
                         .formatted(value, event.visible())
                     + order)
-            .setParameter("cutoff", top.getLast())
+            .setParameter("cutoff", top.get(TOP - 1))
             .setParameter("hidden", blocks.hiddenBy(viewer))
             .setMaxResults(MAX_ENTRIES)
             .getResultList();

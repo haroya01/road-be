@@ -269,12 +269,30 @@ class ShowcaseApiTest {
                 .value()),
         15,
         false);
-    score(ok(put(change(action, 5))), 5, false);
+    score(ok(put(change(action, 5))), action.equals("sync") ? 15 : 5, false);
+    if (action.equals("sync")) {
+      error(put(PUBLISH), 400, "winter_count");
+      score(ok(put(change("join", 5))), 5, false);
+    }
     visible(put(PUBLISH), false);
     visible(put(FEATURE), true);
     assertThat(ok(put(LEAVE)).path("participating").asBoolean()).isFalse();
     error(put(PUBLISH), 400, "not_participating");
     score(ok(put(change("join", 5))), 5, false);
+  }
+
+  @Test
+  void lowerSyncPreservesCountAndFeaturedCard() throws Exception {
+    shareRecord();
+    ok(put(change("join", 5)));
+    visible(put(PUBLISH), false);
+    var pinned = visible(put(FEATURE), true);
+    for (int count : List.of(4, 0))
+      assertThat(visible(put(change("sync", count)), true)).isEqualTo(pinned);
+    for (var result : race(change("sync", 0), change("sync", 5)))
+      assertThat(visible(result, true)).isEqualTo(pinned);
+    score(ok(put(HIDE)), 5, false);
+    assertThat(ok(put(LEAVE)).path("participating").asBoolean()).isFalse();
   }
 
   @Test
@@ -390,7 +408,7 @@ class ShowcaseApiTest {
   }
 
   @Test
-  void acceptsOfflineCorrectionsUntilTheExactDeadlineThenOnlyLeave() {
+  void keepsHighestSyncUntilTheExactDeadlineThenOnlyLeave() {
     clock.set(START.minusNanos(1));
     error(put(change("join", 1)), 400, "winter_closed");
     empty(ok(get()));
@@ -398,18 +416,18 @@ class ShowcaseApiTest {
     score(ok(put(change("join", 4))), 4, false);
     for (int n : List.of(5, 15, 30, 50, 10000)) score(ok(put(change("sync", n))), n, false);
     clock.set(END.minusNanos(1));
-    score(ok(put(change("sync", 30))), 30, false);
+    score(ok(put(change("sync", 30))), 10000, false);
     clock.set(END);
-    score(ok(put(change("sync", 15))), 15, false);
+    score(ok(put(change("sync", 15))), 10000, false);
     clock.set(DEADLINE.minusNanos(1));
-    score(ok(put(change("sync", 5))), 5, false);
+    score(ok(put(change("sync", 5))), 10000, false);
     clock.set(DEADLINE);
     error(put(change("sync", 50)), 400, "winter_closed");
     error(put(change("join", 15)), 400, "winter_closed");
-    score(ok(get()), 5, true);
+    score(ok(get()), 10000, true);
     var left = ok(put(LEAVE));
     assertThat(left.path("participating").asBoolean()).isFalse();
-    assertThat(left.path("winter").path("count").asInt()).isEqualTo(5);
+    assertThat(left.path("winter").path("count").asInt()).isEqualTo(10000);
     assertThat(left.path("winter").path("final").asBoolean()).isTrue();
     assertThat(ok(put(LEAVE))).isEqualTo(left);
     error(put(change("join", 0)), 400, "winter_closed");
@@ -419,7 +437,7 @@ class ShowcaseApiTest {
   @Test
   void syncCannotJoinOrUndoLeave() {
     error(put(change("sync", 15)), 400, "not_participating");
-    empty(ok(put(LEAVE)));
+    assertThat(ok(put(LEAVE)).path("participating").asBoolean()).isFalse();
     clock.set(END);
     score(ok(put(change("join", 15))), 15, false);
     var left = ok(put(LEAVE));
@@ -486,7 +504,7 @@ class ShowcaseApiTest {
     var ranked = ok(contracts.capture("showcase-cards-get", this::get).value()).path("winter");
     assertThat(ranked.path("participants").asInt()).isEqualTo(100);
     assertThat(ranked.path("topPercent").asInt()).isEqualTo(8);
-    assertThat(ok(put(change("sync", 4))).path("winter").has("topPercent")).isFalse();
+    assertThat(ok(put(change("join", 4))).path("winter").has("topPercent")).isFalse();
     assertThat(ok(put(change("sync", 5))).path("winter").path("topPercent").asInt()).isEqualTo(99);
     assertThat(ok(put(change("sync", 30))).path("winter").path("topPercent").asInt()).isOne();
     assertThat(ok(put(LEAVE)).path("winter").has("topPercent")).isFalse();

@@ -229,8 +229,7 @@ class RankingApiTest {
     if (category.equals("allTimeStations")) assertThat(result.hasNonNull("month")).isFalse();
     else assertThat(result.path("month").asString()).isEqualTo(MONTH);
     assertThat(result.path("participants").asInt()).isOne();
-    assertEntries(result, 0);
-    assertThat(result.at("/entries/0/value").asDouble()).isEqualTo(value);
+    assertThat(result.path("entries").toString()).isEqualTo("[]");
     assertThat(result.at("/me/value").asDouble()).isEqualTo(value);
     assertThat(result.at("/me/public").asBoolean()).isTrue();
     assertThat(result.at("/me/rank").asInt()).isOne();
@@ -239,8 +238,34 @@ class RankingApiTest {
   }
 
   @Test
+  void generalBoardProtectsSmallGroupsAndUnlistedReports() {
+    clearScoresAfterTest();
+    for (int i = 0; i < 99; i++) score(i, 4);
+    var reporter = people.getFirst().client();
+    for (var path : List.of("/rankings?category=stations", "/rankings?category=allTimeStations")) {
+      var board = get(reporter, path).getBody();
+      assertThat(board.path("participants").asInt()).isEqualTo(99);
+      assertThat(board.path("entries").toString()).isEqualTo("[]");
+      assertThat(board.at("/me/value").asInt()).isPositive();
+      assertThat(get(client, path + "&comparison=2").getBody().hasNonNull("me")).isFalse();
+    }
+    clearReportsAfterTest(people.getFirst());
+    assertThat(
+            report(
+                    reporter,
+                    Map.of("category", "stations", "month", MONTH, "mark", people.get(1).mark()))
+                .getStatusCode()
+                .value())
+        .isEqualTo(400);
+    score(99, 4);
+    assertThat(get(reporter, "/rankings?category=stations").getBody().path("entries").size())
+        .isEqualTo(100);
+  }
+
+  @Test
   void includesEveryTenthPlaceTieWithoutPromotingHiddenOrLowerRows() throws Exception {
     clearScoresAfterTest();
+    pad(13, 101, MONTH);
     for (int i = 0; i < 9; i++) score(i, 20);
     score(9, 10);
     score(10, 10);
@@ -256,13 +281,13 @@ class RankingApiTest {
                 () -> get(low.client(), "/rankings?category=stations&month=" + MONTH))
             .value()
             .getBody();
-    assertThat(result.path("participants").asInt()).isEqualTo(12);
+    assertThat(result.path("participants").asInt()).isEqualTo(100);
     assertEntries(result, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
     assertThat(result.at("/entries/7/rank").asInt()).isEqualTo(1);
     assertThat(result.at("/entries/8/rank").asInt()).isEqualTo(10);
     assertThat(result.at("/entries/9/rank").asInt()).isEqualTo(10);
     assertThat(result.path("me").hasNonNull("rank")).isFalse();
-    assertThat(result.at("/me/percentile").asDouble()).isCloseTo(1100.0 / 12, offset(1e-12));
+    assertThat(result.at("/me/percentile").asDouble()).isCloseTo(11.0, offset(1e-12));
     assertThat(
             get(people.get(9).client(), "/rankings?category=stations")
                 .getBody()
@@ -299,6 +324,7 @@ class RankingApiTest {
     clearScoresAfterTest();
     String path = "/rankings?category=stations";
     assertThat(get(client, path + "&comparison=4").getBody().hasNonNull("me")).isFalse();
+    pad(2, 100, MONTH);
     score(0, 5);
     score(1, 4);
     var before = get(client, path).getBody();
@@ -308,16 +334,16 @@ class RankingApiTest {
             .value()
             .getBody();
     assertThat(compared.path("entries")).isEqualTo(before.path("entries"));
-    assertThat(compared.path("participants").asInt()).isEqualTo(2);
+    assertThat(compared.path("participants").asInt()).isEqualTo(100);
     assertThat(compared.at("/me/value").asInt()).isEqualTo(4);
-    assertThat(compared.at("/me/percentile").asDouble()).isEqualTo(50);
+    assertThat(compared.at("/me/percentile").asDouble()).isEqualTo(1);
     assertThat(compared.at("/me/public").booleanValue()).isFalse();
     assertThat(compared.path("me").hasNonNull("rank")).isFalse();
     assertThat(get(client, path + "&comparison=0").getBody().hasNonNull("me")).isFalse();
     assertThat(get(client, path).getBody()).isEqualTo(before);
     var distance = get(client, "/rankings?category=distance&comparison=30.7").getBody();
     assertThat(distance.at("/me/value").asDouble()).isEqualTo(30.7);
-    assertThat(distance.at("/me/percentile").asDouble()).isEqualTo(50);
+    assertThat(distance.at("/me/percentile").asDouble()).isEqualTo(1);
   }
 
   @ParameterizedTest
@@ -342,6 +368,7 @@ class RankingApiTest {
   @Test
   void withdrawalPreservesPercentilesWithoutRestoringNamesOnRepublication() throws Exception {
     clearScoresAfterTest();
+    pad(2, 100, MONTH);
     score(0, 8);
     score(1, 4);
     var member = people.get(1);
@@ -357,9 +384,9 @@ class RankingApiTest {
               .getBody();
       for (var board : List.of(monthly, total)) {
         assertEntries(board, 0);
-        assertThat(board.path("participants").asInt()).isEqualTo(2);
+        assertThat(board.path("participants").asInt()).isEqualTo(100);
         assertThat(board.at("/me/public").booleanValue()).isFalse();
-        assertThat(board.at("/me/percentile").asDouble()).isEqualTo(50);
+        assertThat(board.at("/me/percentile").asDouble()).isEqualTo(1);
       }
     } finally {
       publish(member.client());
@@ -371,6 +398,7 @@ class RankingApiTest {
   @Test
   void concurrentReplacementCannotSplitGuestComparisonAndEntries() {
     clearScoresAfterTest();
+    pad(1, 100, MONTH);
     score(0, 8);
     doAnswer(
             call -> {
@@ -382,7 +410,7 @@ class RankingApiTest {
         .findAll(any());
     var result = get(client, "/rankings?category=stations&comparison=5").getBody();
     assertThat(result.at("/entries/0/value").asInt()).isEqualTo(8);
-    assertThat(result.at("/me/percentile").asDouble()).isEqualTo(100);
+    assertThat(result.at("/me/percentile").asDouble()).isEqualTo(1);
     assertThat(get(client, "/rankings?category=stations").getBody().at("/entries/0/value").asInt())
         .isEqualTo(3);
   }
@@ -392,6 +420,7 @@ class RankingApiTest {
     clearScoresAfterTest();
     for (int i = 0; i < 10; i++) score(i, 10);
     score(10, 5);
+    pad(11, 102, MONTH);
     var reporter = people.getFirst();
     var request = Map.of("category", "stations", "month", MONTH, "mark", people.get(1).mark());
     assertThat(report(client, request).getStatusCode().value()).isEqualTo(401);
@@ -446,6 +475,7 @@ class RankingApiTest {
   @Test
   void reportRetainsFirstScoreEvenAfterReplacementOrWithdrawal() throws Exception {
     clearScoresAfterTest();
+    pad(1, 100, MONTH);
     score(0, 4);
     var reporter = people.get(1);
     var target = people.getFirst();
@@ -493,6 +523,8 @@ class RankingApiTest {
     var second = people.get(1);
     clearReportsAfterTest(first);
     clearReportsAfterTest(second);
+    pad(4, 102, MONTH);
+    pad(3, 102, "2026-12");
     score(2, 4, "2026-12");
     score(2, 8);
     score(3, 4);
@@ -517,6 +549,7 @@ class RankingApiTest {
   @Test
   void simultaneousAllTimeReportsWithNullMonthCreateOneRow() throws Exception {
     clearScoresAfterTest();
+    pad(1, 100, MONTH);
     score(0, 4);
     var reporter = people.get(1);
     clearReportsAfterTest(reporter);
@@ -561,6 +594,17 @@ class RankingApiTest {
 
   private ResponseEntity<JsonNode> report(RestClient requester, Object body) {
     return requester.post().uri("/rankings/reports").body(body).retrieve().toEntity(JsonNode.class);
+  }
+
+  private void pad(int from, int until, String month) {
+    var rows = people.subList(from, until).stream().map(p -> new Object[] {p.id(), month}).toList();
+    jdbc.batchUpdate(
+        "insert into monthly_scores(device,season_month,distance,stations,day_distance,day_lines,prefectures,visible) values(uuid_to_bin(?),?,1,1,1,1,1,false)",
+        rows);
+    if (month.equals(MONTH))
+      jdbc.batchUpdate(
+          "insert into all_time_scores values(uuid_to_bin(?),1)",
+          people.subList(from, until).stream().map(p -> new Object[] {p.id()}).toList());
   }
 
   private void score(int index, int stations) {

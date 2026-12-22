@@ -46,7 +46,8 @@ public interface CaseQuery {
   record Page(
       List<Summary> items, Cursor next, long pending, long automatic, LocalDateTime oldest) {}
 
-  record Entry(long id, String reason, String note, LocalDateTime createdAt) {
+  record Entry(
+      long id, String reason, String note, String reportedNickname, LocalDateTime createdAt) {
     @Override
     public String toString() {
       return "Entry[id=" + id + "]";

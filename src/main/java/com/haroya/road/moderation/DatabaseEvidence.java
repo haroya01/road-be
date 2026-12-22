@@ -43,8 +43,7 @@ class DatabaseEvidence implements EvidenceArchive, PhotoRetention {
   public void erase(CurrentDevice device) {
     String replacement = UUID.randomUUID().toString();
     em.createQuery(
-            "insert into CaseEvidence(caseNumber,position,body,archivedAt) select c.number,0,cast(:nickname as String),:now from ModerationCase c where c.kind='profile' and c.target=:mark")
-        .setParameter("nickname", device.nickname())
+            "insert into CaseEvidence(caseNumber,position,body,archivedAt) select c.number,0,(select r.reportedNickname from Report r where r.kind=c.kind and r.target=c.target and r.reportedNickname is not null order by r.id desc limit 1),:now from ModerationCase c where c.kind='profile' and c.target=:mark")
         .setParameter("now", now())
         .setParameter("mark", device.mark())
         .executeUpdate();
@@ -89,11 +88,15 @@ class DatabaseEvidence implements EvidenceArchive, PhotoRetention {
     var rows = new ArrayList<Row>();
     for (var o : originals) {
       var number = matches.get(Long.toString(o.id()));
-      if (number == null) {
-        if (o.photo() != null) obsolete.add(o.photo());
-      } else {
+      if (o.photo() != null && (number == null || !o.visiblePhoto())) obsolete.add(o.photo());
+      if (number != null && (o.visiblePhoto() || !positions.containsKey(number))) {
         int position = positions.merge(number, 1, Integer::sum) - 1;
-        rows.add(new Row(number, position, position == 0 ? o.body() : null, o.photo()));
+        rows.add(
+            new Row(
+                number,
+                position,
+                position == 0 ? o.body() : null,
+                o.visiblePhoto() ? o.photo() : null));
       }
     }
     objects.deleteAfterCommit(obsolete);
@@ -164,13 +167,31 @@ class DatabaseEvidence implements EvidenceArchive, PhotoRetention {
   @Override
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void purge() {
+    var cutoff = now().minusDays(90);
+    em.createQuery(
+            """
+      update Report r set r.note=null where r.note is not null and exists (
+        select 1 from ModerationCase c join CaseDecision d on d.caseNumber=c.number
+        where c.kind=r.kind and c.target=r.target and d.roundNo=r.roundNo and d.decidedAt<=:cutoff)
+      """)
+        .setParameter("cutoff", cutoff)
+        .executeUpdate();
+    em.createQuery(
+            """
+      update Report r set r.reportedNickname=null where r.reportedNickname is not null and exists (
+        select 1 from ModerationCase c join CaseEvidence e on e.caseNumber=c.number
+        where c.kind=r.kind and c.target=r.target and c.pendingCount=0 and e.archivedAt<=:cutoff
+        and not exists (select 1 from CaseDecision d where d.caseNumber=c.number and d.decidedAt>:cutoff))
+      """)
+        .setParameter("cutoff", cutoff)
+        .executeUpdate();
     em.createQuery(
             """
                 delete from CaseEvidence e where e.archivedAt<=:cutoff
                  and exists (select 1 from ModerationCase c where c.number=e.caseNumber and c.pendingCount=0)
                  and not exists (select 1 from CaseDecision d where d.caseNumber=e.caseNumber and d.decidedAt>:cutoff)
             """)
-        .setParameter("cutoff", now().minusDays(90))
+        .setParameter("cutoff", cutoff)
         .executeUpdate();
   }
 }

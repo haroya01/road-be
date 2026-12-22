@@ -169,7 +169,7 @@ class CaseController {
     model.addAttribute("item", item);
     model.addAttribute("source", detail.material().source());
     model.addAttribute("archived", detail.material().archived());
-    model.addAttribute("photos", detail.material().photos());
+    model.addAttribute("photos", detail.material().source().photos());
     model.addAttribute("history", detail.history());
     model.addAttribute("round", detail.round());
     model.addAttribute("latest", item.latestRound());

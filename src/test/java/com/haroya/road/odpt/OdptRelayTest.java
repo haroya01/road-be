@@ -96,6 +96,7 @@ class OdptRelayTest {
     assertThat(board.path("schemaVersion").asInt()).isEqualTo(2);
     assertThat(board.path("scope").asString()).isEqualTo("all");
     assertThat(board.path("complete").asBoolean()).isTrue();
+    assertThat(board.path("missing").toString()).isEqualTo("[]");
     assertThat(board.path("effectiveIntervalSec").asInt()).isEqualTo(60);
     assertThat(board.path("asOf").asString()).isEqualTo(NOW.toString());
     assertThat(board.at("/allowedLines/0").asString()).isEqualTo("8bc738b932");
@@ -588,6 +589,8 @@ class OdptRelayTest {
     var result = both.notices();
     assertThat(result.complete()).isFalse();
     assertThat(both.notices().complete()).isFalse();
+    assertThat(mapper.valueToTree(both.notices()).path("missing").toString())
+        .isEqualTo("[\"Keio\"]");
     assertThat(server.count("TrainInformation")).isEqualTo(2);
     assertThat(result.items()).extracting(OdptRelay.Notice::operator).containsExactly("Toei");
     assertThat(result.source()).doesNotContain("京王電鉄");
@@ -607,6 +610,7 @@ class OdptRelayTest {
     assertThat(board.allowedLines()).containsExactly("8bc738b932");
     assertThat(board.source()).doesNotContain("京王電鉄");
     assertThat(board.complete()).isTrue();
+    assertThat(mapper.valueToTree(board).path("missing").toString()).isEqualTo("[\"Keio\"]");
     var notices = both.notices();
     assertThat(notices.complete()).isFalse();
     assertThat(notices.source()).contains("東京都交通局").doesNotContain("京王電鉄");
@@ -650,12 +654,16 @@ class OdptRelayTest {
       """;
     server.affected = u -> u.contains("odpt.Operator:TokyoMetro");
     server.status = 500;
-    unavailable(() -> both.fares("s003700", "s003689"));
+    var partial = both.fares("s003700", "s003689");
+    assertThat(partial.complete()).isFalse();
+    assertThat(mapper.valueToTree(partial).path("missing").toString())
+        .isEqualTo("[\"TokyoMetro\"]");
     time.set(NOW.plusSeconds(30));
     server.status = 403;
     var result = both.fares("s003700", "s003689");
     assertThat(result.items()).extracting(OdptRelay.Fare::operator).containsExactly("Toei");
     assertThat(result.source()).doesNotContain("東京地下鉄");
+    assertThat(mapper.valueToTree(result).path("missing").toString()).isEqualTo("[\"TokyoMetro\"]");
     assertThat(server.callsFor("TokyoMetro")).isEqualTo(2);
     assertThat(server.count("RailwayFare")).isOne();
   }

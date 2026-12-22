@@ -1,5 +1,6 @@
 package com.haroya.road.flag.api;
 
+import com.haroya.road.flag.FlagReceipt;
 import com.haroya.road.moderation.api.EvidenceArchive;
 import com.haroya.road.moderation.api.EvidenceArchive.Original;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
@@ -25,10 +26,11 @@ public class FlagErasure {
     var originals =
         em.createQuery(
                 """
-             select f.id,concat(f.title,:newline,f.body),p.objectKey
+             select f.id,case when %1$s then concat(f.title,:newline,f.body) else f.title end,p.objectKey, %1$s
              from PeopleFlag f left join FlagPhoto p on p.flag=f.id
              where f.author=:id order by f.id
-            """,
+            """
+                    .formatted(FlagReceipt.OPENED_REPORT),
                 Original.class)
             .setParameter("id", id)
             .setParameter("newline", "\n")

@@ -155,7 +155,7 @@ class DatabaseCases implements CaseQuery, CaseActions {
     var reports =
         em.createQuery(
                 """
-      select r.id,r.reason,r.note,r.createdAt
+      select r.id,r.reason,r.note,r.reportedNickname,r.createdAt
       from ModerationCase c join Report r on r.kind=c.kind and r.target=c.target
       where c.number=:number and r.roundNo=:round and r.id>:afterId order by r.id
       """,
