@@ -1,0 +1,57 @@
+{
+	email {$CONTACT}
+	log {
+		output discard
+	}
+	servers {
+		strict_sni_host
+	}
+}
+
+(clean) {
+	header_up -Forwarded
+	header_up -X-Forwarded-*
+	header_up -X-Real-IP
+}
+
+api.{$DOMAIN} {
+	reverse_proxy app:8080 {
+		import clean
+		header_up -Cookie
+		header_down -Set-Cookie
+	}
+}
+
+(admin) {
+	@session header_regexp session Cookie "(?:^|; *){args[1]}=([a-zA-Z0-9._-]+)(?:;|$)"
+	route {
+		vars @session permitted "{args[1]}={re.session.1}"
+		request_header Cookie "{vars.permitted}"
+		reverse_proxy app:{args[0]} {
+			import clean
+			header_down Set-Cookie "^{args[2]}=.*$" ""
+		}
+	}
+}
+
+admin.{$DOMAIN} {
+	import admin 8080 __Host-admin __Host-enroll
+}
+
+admin.{$DOMAIN}:8443 {
+	import admin 8081 __Host-enroll __Host-admin
+}
+
+{$DOMAIN}, www.{$DOMAIN} {
+	root * /srv/site
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+	try_files {path} {path}.html
+	file_server
+}
