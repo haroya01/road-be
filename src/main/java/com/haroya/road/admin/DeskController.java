@@ -3,6 +3,7 @@ package com.haroya.road.admin;
 import com.haroya.road.common.Tally;
 import com.haroya.road.device.api.Accounts;
 import com.haroya.road.odpt.api.FeedReport;
+import com.haroya.road.riders.api.Recordings;
 import com.haroya.road.riders.api.Timetables;
 import com.haroya.road.riders.api.Timetables.Departure;
 import java.time.Clock;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 
 @Controller
@@ -39,6 +41,7 @@ class DeskController {
   private final ServerState server;
   private final FeedReport feeds;
   private final Timetables timetables;
+  private final Recordings recordings;
   private final Accounts accounts;
   private final List<Tally> tallies;
   private final Clock clock;
@@ -47,12 +50,14 @@ class DeskController {
       ServerState server,
       FeedReport feeds,
       Timetables timetables,
+      Recordings recordings,
       Accounts accounts,
       List<Tally> tallies,
       Clock clock) {
     this.server = server;
     this.feeds = feeds;
     this.timetables = timetables;
+    this.recordings = recordings;
     this.accounts = accounts;
     this.tallies = tallies.stream().sorted(Comparator.comparingInt(Tally::order)).toList();
     this.clock = clock;
@@ -77,6 +82,12 @@ class DeskController {
       if (time == null) return "기록 없음";
       var passed = Duration.between(time, now);
       return passed.toMinutes() < 1 ? "방금" : length(passed) + " 전";
+    }
+
+    public String size(long bytes) {
+      return bytes < 1_000_000
+          ? Math.max(1, bytes / 1000) + "KB"
+          : "%.1fMB".formatted(bytes / 1_000_000.0);
     }
 
     public String usage(ServerState.@Nullable Usage usage) {
@@ -190,6 +201,26 @@ class DeskController {
     if (stop != null)
       model.addAttribute("directions", timetables.directions(chosen.id(), stop.id()));
     return "admin/timetables";
+  }
+
+  @GetMapping("/admin/recordings")
+  String recordings(Model model) {
+    model.addAttribute("labels", new Labels(clock.instant()));
+    model.addAttribute("items", recordings.recent());
+    return "admin/recordings";
+  }
+
+  @GetMapping("/admin/recordings/{name}")
+  ResponseEntity<Void> recording(@PathVariable String name) {
+    return recordings
+        .download(name)
+        .map(url -> ResponseEntity.status(303).location(url).<Void>build())
+        .orElseGet(() -> ResponseEntity.notFound().build());
+  }
+
+  @ExceptionHandler(com.haroya.road.common.ApiException.class)
+  ResponseEntity<Void> storage() {
+    return ResponseEntity.status(503).build();
   }
 
   @ExceptionHandler({

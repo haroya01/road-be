@@ -52,7 +52,8 @@ class RecordingController {
         .body(
             new Upload(
                 name,
-                objects.presignUpload("recordings/" + name, TYPE, request.bytes, LIFETIME),
+                objects.presignUpload(
+                    StoredRecordings.PREFIX + name, TYPE, request.bytes, LIFETIME),
                 TYPE));
   }
 }
