@@ -466,6 +466,8 @@ class ConfigurationTest(unittest.TestCase):
                 ({"url": "https://api.odpt.org/api/v4/files/x.zip"}, "source"),
                 ({"url": "https://api-challenge.odpt.org/api/v4/files/x.zip"}, "source"),
                 ({"url": "http://example.invalid/x.zip"}, "source"),
+                ({"page": ""}, "page"), ({"homepage": "example.invalid"}, "homepage"), ({"terms": "file:///x"}, "terms"),
+                ({"credit": " "}, "credit"), ({"title": ""}, "credit"),
                 ({"operator": "ことでん"}, "operator"), ({"key": "../x"}, "invalid feed"),
                 ({"extra": 1}, "invalid feed"), ({"until": "20270101"}, "date|Invalid"),
                 ({"withdrawn": [{"from": "2027-01-01", "to": "2027-02-30"}]}, "date|day"),

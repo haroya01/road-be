@@ -44,6 +44,12 @@ def load_feeds(path, railmap):
         # The other ODPT hosts serve data that may not be passed on.
         if url.scheme != "https" or (url.hostname.endswith("odpt.org") and url.hostname != "api-public.odpt.org"):
             raise ValueError(f"source {feed['key']}")
+        for name in ("page", "terms", "homepage"):
+            link = urlsplit(feed[name])
+            if link.scheme not in ("http", "https") or not link.hostname:
+                raise ValueError(f"{name} {feed['key']}")
+        if not feed["credit"].strip() or not feed["title"].strip():
+            raise ValueError(f"credit {feed['key']}")
         if feed["operator"] not in operators:
             raise ValueError(f"operator {feed['key']}")
         for text in [feed.get("until")] + [row[end] for row in feed.get("withdrawn", []) for end in ("from", "to")]:
