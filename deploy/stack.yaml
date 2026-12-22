@@ -252,7 +252,7 @@ Resources:
             }
             trap 'signal FAILURE' ERR
             mode='${ServerMode}'
-            systemctl disable --now sshd
+            systemctl mask --now sshd.service sshd.socket
             dnf install -y docker diffutils python3
             volume=$(tr -d '-' <<< '${Data}')
             for _ in {1..120}; do

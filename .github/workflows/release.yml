@@ -70,10 +70,11 @@ jobs:
     steps:
       - uses: aws-actions/configure-aws-credentials@v5
         with:
-          role-to-assume: ${{ vars.DEPLOY_ROLE }}
+          role-to-assume: ${{ secrets.DEPLOY_ROLE }}
+          mask-aws-account-id: true
           aws-region: ${{ vars.DEPLOY_REGION }}
       - env:
-          INSTANCE: ${{ vars.DEPLOY_INSTANCE }}
+          INSTANCE: ${{ secrets.DEPLOY_INSTANCE }}
           DOCUMENT: ${{ vars.DEPLOY_DOCUMENT }}
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
