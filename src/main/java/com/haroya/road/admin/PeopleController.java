@@ -1,15 +1,10 @@
 package com.haroya.road.admin;
 
-import com.haroya.road.common.Tally;
 import com.haroya.road.device.api.Accounts;
 import com.haroya.road.device.api.Accounts.Reason;
 import jakarta.servlet.http.HttpServletRequest;
-import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -29,7 +24,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 @Controller
 @ConditionalOnBooleanProperty("road.admin.enabled")
 class PeopleController {
-  private static final ZoneId TOKYO = ZoneId.of("Asia/Tokyo");
   private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("uuuu.MM.dd HH:mm");
   private static final Map<Reason, String> REASONS =
       Map.of(
@@ -39,17 +33,11 @@ class PeopleController {
           Reason.OTHER, "기타");
   private final Accounts accounts;
   private final AdminPeople people;
-  private final List<Tally> tallies;
-  private final Clock clock;
 
-  PeopleController(Accounts accounts, AdminPeople people, List<Tally> tallies, Clock clock) {
+  PeopleController(Accounts accounts, AdminPeople people) {
     this.accounts = accounts;
     this.people = people;
-    this.tallies = tallies.stream().sorted(Comparator.comparingInt(Tally::order)).toList();
-    this.clock = clock;
   }
-
-  record Row(String label, Tally.Counts counts) {}
 
   static final class Labels {
     public String time(LocalDateTime time) {
@@ -61,27 +49,13 @@ class PeopleController {
     }
   }
 
-  @GetMapping("/admin/stats")
-  String stats(Model model) {
-    var now = clock.instant().atZone(TOKYO).toLocalDate();
-    var today = now.atStartOfDay(TOKYO).toInstant();
-    var week = now.minusDays(6).atStartOfDay(TOKYO).toInstant();
-    model.addAttribute(
-        "rows",
-        tallies.stream().map(t -> new Row(t.label(), t.source().count(today, week))).toList());
-    var days = accounts.signups(14);
-    model.addAttribute("days", days);
-    model.addAttribute(
-        "most", Math.max(1, days.stream().mapToLong(Accounts.Day::count).max().orElse(1)));
-    return "admin/stats";
-  }
-
   @GetMapping("/admin/people")
   String search(@RequestParam(required = false) String nickname, Model model) {
     model.addAttribute("labels", new Labels());
     model.addAttribute("nickname", nickname);
     if (nickname != null) model.addAttribute("found", accounts.named(nickname).orElse(null));
     model.addAttribute("suspended", accounts.suspended());
+    model.addAttribute("recent", accounts.recent());
     return "admin/people";
   }
 

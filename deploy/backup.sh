@@ -13,3 +13,6 @@ docker compose exec -T db sh -ec '
 cp "$STATE/secrets/pepper" "$work/pepper"
 COPYFILE_DISABLE=1 tar -C "$work" -cf "$work/archive" road.sql.gz pepper
 mv "$work/archive" "$target"
+install -d -m 755 "$STATE/status"
+touch "$STATE/status/backup"
+chmod 644 "$STATE/status/backup"

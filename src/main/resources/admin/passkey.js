@@ -42,7 +42,7 @@ async function authenticate(button) {
   } else if (path === '/admin/reauth') {
     button.form.requestSubmit();
   } else {
-    location.replace('/admin/cases');
+    location.replace('/admin/stats');
   }
 }
 

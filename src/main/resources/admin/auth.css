@@ -179,8 +179,25 @@ aside > .decision:first-child > p:first-of-type { margin-top: 0; }
 .compose button { justify-self: start; }
 .push { display: grid; gap: .15rem; max-width: 24rem; margin-top: 1rem; padding: .85rem 1rem; border-radius: 1.1rem; background: #e2e8f1; }
 .push span { white-space: pre-wrap; }
+.state { margin: 1rem 0 0; padding: .8rem 1.1rem; border-radius: .6rem; background: #eaf2ff; color: #154da2; font-weight: 600; }
+.state.trouble { padding-left: 2.2rem; background: #fdeeec; color: #8c2a1e; }
+.failing td { color: #99251e; }
+.chosen { background: #eaf2ff; }
+.split.wide { grid-template-columns: 24rem minmax(0, 1fr); }
+.stops { display: flex; flex-wrap: wrap; gap: .35rem; }
+.stops a { padding: .3rem .75rem; border: 1px solid #dce3ed; border-radius: .45rem; background: white; text-decoration: none; }
+.stops .active { background: #154da2; border-color: #154da2; color: white; }
+article { margin-top: 1.5rem; }
+h3 { margin: 0; font-size: 1rem; }
+h3 span + span { margin-left: .5rem; color: #53647a; font-weight: 500; }
+.bands { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .875rem; }
+.board { margin-top: .75rem; background: white; border: 1px solid #dce3ed; }
+.board caption { padding: .3rem 0; color: #53647a; font-size: .875rem; text-align: left; }
+.board th { width: 2.5rem; background: #f7f9fc; text-align: right; }
+.board td { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; }
+.board td span { display: inline-flex; align-items: baseline; gap: .25rem; }
 @media (max-width: 56rem) {
   body.desk { display: block; }
   .menu { position: static; height: auto; flex-flow: row wrap; }
-  .split, .split.even { grid-template-columns: minmax(0, 1fr); }
+  .split, .split.even, .split.wide { grid-template-columns: minmax(0, 1fr); }
 }

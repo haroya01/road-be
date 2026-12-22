@@ -14,11 +14,17 @@ public final class RequestFilter extends OncePerRequestFilter {
   private final LongSupplier nanos;
   private final Clock clock;
   private final RequestFault.Window window = new RequestFault.Window();
+  private final RequestHealth health;
   private volatile boolean measured;
 
   public RequestFilter(LongSupplier nanos, Clock clock) {
     this.nanos = nanos;
     this.clock = clock;
+    health = new RequestHealth(clock);
+  }
+
+  public RequestHealth health() {
+    return health;
   }
 
   public void measurementEnabled(boolean enabled) {
@@ -61,6 +67,8 @@ public final class RequestFilter extends OncePerRequestFilter {
   public RequestLog.Summary complete(
       HttpServletRequest request, int status, long elapsed, long bytes, boolean aborted) {
     var log = RequestLog.get(request);
-    return log == null ? null : log.finish(status, elapsed, bytes, aborted, window, clock);
+    var summary = log == null ? null : log.finish(status, elapsed, bytes, aborted, window, clock);
+    if (summary != null) health.record(summary.fault() != null);
+    return summary;
   }
 }

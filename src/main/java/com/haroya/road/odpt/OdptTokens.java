@@ -2,6 +2,7 @@ package com.haroya.road.odpt;
 
 import com.haroya.road.common.ApiException;
 import com.haroya.road.odpt.Operator.FeedType;
+import com.haroya.road.odpt.api.FeedReport;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,7 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
-final class OdptTokens implements com.haroya.road.odpt.api.OdptStatus {
+final class OdptTokens
+    implements com.haroya.road.odpt.api.OdptStatus, com.haroya.road.odpt.api.FeedReport {
   private static final Pattern FORMAT = Pattern.compile("[A-Za-z0-9]{16,128}");
   private static final Duration RETRY_AFTER_DENIAL = Duration.ofHours(1);
   private final String standard;
@@ -49,6 +52,26 @@ final class OdptTokens implements com.haroya.road.odpt.api.OdptStatus {
     return state(true);
   }
 
+  @Override
+  public synchronized List<FeedReport.Feed> feeds() {
+    var rows = new ArrayList<FeedReport.Feed>();
+    for (var feed : current.values()) {
+      for (var kind : FeedReport.Kind.values()) {
+        var type = FeedType.valueOf(kind.name());
+        var succeeded = feed.succeeded.get(type);
+        var failed = feed.failed.get(type);
+        if (succeeded != null || failed != null)
+          rows.add(new FeedReport.Feed(feed.operator.owner(), kind, succeeded, failed));
+      }
+    }
+    rows.sort(
+        Comparator.comparing(FeedReport.Feed::failing)
+            .reversed()
+            .thenComparing(FeedReport.Feed::owner)
+            .thenComparing(FeedReport.Feed::kind));
+    return List.copyOf(rows);
+  }
+
   private State state(boolean isChallenge) {
     String token = read(isChallenge);
     if (token.isEmpty()) return State.MISSING;
@@ -70,6 +93,8 @@ final class OdptTokens implements com.haroya.road.odpt.api.OdptStatus {
     private volatile Instant retryAt;
     private volatile boolean recheck;
     private final Map<FeedType, Instant> pauses = new ConcurrentHashMap<>();
+    private final Map<FeedType, Instant> succeeded = new ConcurrentHashMap<>();
+    private final Map<FeedType, Instant> failed = new ConcurrentHashMap<>();
 
     boolean canReuse() {
       return available() && !recheck;
@@ -84,8 +109,10 @@ final class OdptTokens implements com.haroya.road.odpt.api.OdptStatus {
       try {
         T value = load.get();
         recheck = false;
+        succeeded.put(type, clock.instant());
         return value;
       } catch (ApiException e) {
+        failed.put(type, clock.instant());
         pauses.put(type, clock.instant().plusSeconds(type.minimumSeconds()));
         throw e;
       }

@@ -88,6 +88,14 @@ class DatabaseAccounts implements Accounts, Suspensions, SmartInitializingSingle
         .getResultList();
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public List<Account> recent() {
+    return em.createQuery(ACCOUNT + " order by d.createdAt desc,d.id", Account.class)
+        .setMaxResults(20)
+        .getResultList();
+  }
+
   private boolean lock(UUID id) {
     return em.createQuery("select d.id from Device d where d.id=:id", UUID.class)
             .setParameter("id", id)

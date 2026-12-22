@@ -208,6 +208,43 @@ class PeopleTest extends AdminWebTest {
   }
 
   @Test
+  void deskShowsProblemsFirstAndTimetablesByStation() throws Exception {
+    var rider = person("deskrider");
+    assertThat(browser.exchange("/admin/people", null, 200)).contains(">deskrider</a>");
+    assertThat(browser.exchange("/admin/stats", null, 200))
+        .contains("켜진 지", "24시간 서버 오류", "공공데이터", "href=\"/admin/cases\"");
+    assertThat(browser.exchange("/admin/timetables", null, 200)).contains("아직 모인 기록이 없습니다");
+    jdbc.update(
+        "insert into survey_rides values(uuid_to_bin(?),uuid_to_bin(?),'8bc738b932','2026-12-21','weekday','急行','rider')",
+        rider.id().toString(),
+        rider.id().toString());
+    jdbc.update(
+        "insert into survey_stops values(uuid_to_bin(?),uuid_to_bin(?),0,'s003565','s003667',null,1452,true),(uuid_to_bin(?),uuid_to_bin(?),1,'s003667',null,1455,null,true)",
+        rider.id().toString(),
+        rider.id().toString(),
+        rider.id().toString(),
+        rider.id().toString());
+    jdbc.update(
+        "insert into observed_times values('8bc738b932','s003565','weekday','s003667','2026-12-20',481,'','',3)");
+    try {
+      assertThat(browser.exchange("/admin/timetables", null, 200))
+          .contains("新宿線", "12.21")
+          .doesNotContain("篠崎");
+      assertThat(browser.exchange("/admin/timetables?line=8bc738b932", null, 200))
+          .contains(">篠崎</a>", "조각 3 · 직접 1")
+          .doesNotContain("瑞江");
+      assertThat(browser.exchange("/admin/timetables?line=8bc738b932&station=s003565", null, 200))
+          .contains("篠崎 → 瑞江", "평일", "아침 모으는 중 1/10일", "직접 탄 기록", "<b>12</b>", "急行")
+          .containsPattern("<th>0</th>");
+      assertThat(browser.exchange("/admin/timetables?line=unknown&station=x", null, 200))
+          .contains("노선을 고르면");
+      new Browser(false).exchange("/admin/timetables", null, 403);
+    } finally {
+      jdbc.update("delete from observed_times where seen>0");
+    }
+  }
+
+  @Test
   void appointsAndDismissesASurveyorOnlyWithAPasskey() throws Exception {
     var rider = person("rider");
     String page = "/admin/people/" + rider.id();

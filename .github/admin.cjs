@@ -54,7 +54,9 @@ async function main() {
 
     await page.goto(`${origin}/admin/login`);
     await page.click('[data-passkey]');
-    await page.waitForURL(`${origin}/admin/cases`);
+    await page.waitForURL(`${origin}/admin/stats`);
+    await submit(page.locator('nav a', { hasText: '시각표' }));
+    assert.equal(page.url(), `${origin}/admin/timetables`);
 
     await page.goto(`${origin}/admin/people?nickname=smoke`);
     await submit(page.locator('main a', { hasText: 'smoke' }));
