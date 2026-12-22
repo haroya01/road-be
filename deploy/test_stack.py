@@ -35,7 +35,7 @@ class StackTest(unittest.TestCase):
         role = section("  ReleaseRole:\n", "Outputs:")
         self.assertIn(
             "token.actions.githubusercontent.com:sub: "
-            "repo:haroya01/road-be:environment:production\n",
+            "repo:haroya01@128161745/road-be@1505653633:environment:production\n",
             role,
         )
         self.assertNotIn("StringLike", role)
