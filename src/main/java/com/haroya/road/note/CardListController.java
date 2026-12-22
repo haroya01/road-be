@@ -14,6 +14,18 @@ class CardListController {
     this.lists = lists;
   }
 
+  @GetMapping("/api/cards/stories")
+  CardLists.Page stories(
+      Viewer viewer,
+      @RequestParam(defaultValue = "new") String sort,
+      @RequestParam(required = false) String cursor) {
+    return switch (sort) {
+      case "new" -> lists.stories(viewer, CardLists.Sort.NEW, cursor);
+      case "popular" -> lists.stories(viewer, CardLists.Sort.POPULAR, cursor);
+      default -> throw CardError.INVALID.exception();
+    };
+  }
+
   @GetMapping("/api/stations/{id}/cards")
   CardLists.Page station(
       Viewer viewer, @PathVariable String id, @RequestParam(required = false) String cursor) {

@@ -12,8 +12,11 @@ import com.haroya.road.moderation.api.ReportQuery;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,6 +30,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 class CardLists {
   private static final int SIZE = 12;
+  private static final ZoneId TOKYO = ZoneId.of("Asia/Tokyo");
+  private static final String ROW =
+      "select c.id,c.author,c.kind,c.setLabel,c.message,c.showPhotos,c.backPhotoCount,c.publishAt from Card c";
+  private static final String STATION = "c.kind='station' and c.stationId=:station";
+  private static final String TODAY = "c.publishAt>=:start";
   private final EntityManager em;
   private final DeviceDirectory devices;
   private final BlockList blocks;
@@ -91,75 +99,128 @@ class CardLists {
           likes != null && likes.mine() > 0);
     }
 
-    String cursor() {
-      return new CardCursor(publishAt, id).encode();
+    CardCursor cursor() {
+      return new CardCursor(publishAt, id);
     }
   }
 
-  private record Filter(
-      LocalDateTime now, Set<UUID> blocked, List<Long> reported, String station, Author person) {}
+  enum Sort {
+    NEW,
+    POPULAR
+  }
+
+  private record Filter(Instant now, Set<UUID> excludedAuthors, List<Long> reported) {
+    Filter excluding(UUID author) {
+      var excluded = new HashSet<>(excludedAuthors);
+      excluded.add(author);
+      return new Filter(now, excluded, reported);
+    }
+
+    LocalDateTime tokyoMidnight() {
+      var start = now.atZone(TOKYO).toLocalDate().atStartOfDay(TOKYO);
+      return LocalDateTime.ofInstant(start.toInstant(), ZoneOffset.UTC);
+    }
+  }
 
   Page station(Viewer viewer, String station, CardCursor cursor) {
-    var filter = filter(viewer, station, null);
-    long total = visible(filter, "select count(c.id)", "", Long.class).getSingleResult();
-    return page(viewer, filter, cursor, total);
+    var filter = filter(viewer);
+    long total =
+        visible(filter, "select count(c.id) from Card c", STATION, Long.class)
+            .setParameter("station", station)
+            .getSingleResult();
+    var query = newest(filter, STATION, cursor).setParameter("station", station);
+    return page(viewer, query, null, total, Sort.NEW);
   }
 
   Page person(Viewer viewer, String mark, CardCursor cursor) {
     var author = devices.visibleProfile(mark, viewer).orElseThrow(CardError.NOT_FOUND::exception);
-    return page(viewer, filter(viewer, null, author), cursor, null);
+    var query =
+        newest(filter(viewer), "c.author=:author", cursor).setParameter("author", author.id());
+    return page(viewer, query, author, null, Sort.NEW);
   }
 
-  private Filter filter(Viewer viewer, String station, Author person) {
+  Page stories(Viewer viewer, Sort sort, String cursor) {
+    var popular = sort == Sort.POPULAR ? PopularCursor.decode(cursor) : null;
+    var newest = sort == Sort.NEW ? CardCursor.decode(cursor) : null;
+    var filter = filter(viewer);
+    if (!viewer.isAnonymous()) filter = filter.excluding(viewer.id());
+    var start = filter.tokyoMidnight();
+    var boundary = popular == null ? newest : popular.card();
+    if (boundary != null && boundary.publishAt().isBefore(start))
+      return new Page(List.of(), null, null);
+    var query = sort == Sort.POPULAR ? popular(filter, popular) : newest(filter, TODAY, newest);
+    return page(viewer, query.setParameter("start", start), null, null, sort);
+  }
+
+  private Filter filter(Viewer viewer) {
     return new Filter(
-        LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC),
+        clock.instant(),
         blocks.hiddenBy(viewer),
-        reports.reportedBy(viewer, Kind.CARD).stream().map(Long::valueOf).toList(),
-        station,
-        person);
+        reports.reportedBy(viewer, Kind.CARD).stream().map(Long::valueOf).toList());
   }
 
-  private <T> TypedQuery<T> visible(Filter filter, String select, String suffix, Class<T> type) {
-    String scope =
-        filter.person() == null ? "c.kind='station' and c.stationId=:target" : "c.author=:target";
+  private <T> TypedQuery<T> visible(Filter filter, String select, String scope, Class<T> type) {
     return em.createQuery(
             select
                 + """
-         from Card c where c.publishAt<=:now and c.moderationHidden=false
+         where c.publishAt<=:now and c.moderationHidden=false
          and c.author not in :blocked and c.id not in :reported and
         """
-                + scope
-                + suffix,
+                + scope,
             type)
-        .setParameter("now", filter.now())
-        .setParameter("blocked", filter.blocked())
-        .setParameter("reported", filter.reported())
-        .setParameter("target", filter.person() == null ? filter.station() : filter.person().id());
+        .setParameter("now", LocalDateTime.ofInstant(filter.now(), ZoneOffset.UTC))
+        .setParameter("blocked", filter.excludedAuthors())
+        .setParameter("reported", filter.reported());
   }
 
-  private Page page(Viewer viewer, Filter filter, CardCursor cursor, Long total) {
+  private TypedQuery<Row> newest(Filter filter, String scope, CardCursor cursor) {
     String seek =
         cursor == null ? "" : " and (c.publishAt<:time or (c.publishAt=:time and c.id<:id))";
     var query =
-        visible(
-            filter,
-            "select c.id,c.author,c.kind,c.setLabel,c.message,c.showPhotos,c.backPhotoCount,c.publishAt",
-            seek + " order by c.publishAt desc,c.id desc",
-            Row.class);
+        visible(filter, ROW, scope + seek + " order by c.publishAt desc,c.id desc", Row.class);
     if (cursor != null)
       query.setParameter("time", cursor.publishAt()).setParameter("id", cursor.id());
+    return query;
+  }
+
+  private TypedQuery<Row> popular(Filter filter, PopularCursor cursor) {
+    String seek =
+        cursor == null
+            ? " group by c.id"
+            : """
+         and c.id<>:id group by c.id
+         having count(l.cardId)<:likes or (count(l.cardId)=:likes and c.id<:id)
+        """;
+    var query =
+        visible(
+            filter,
+            ROW + " left join CardLike l on l.cardId=c.id",
+            TODAY + seek + " order by count(l.cardId) desc,c.id desc",
+            Row.class);
+    if (cursor != null)
+      query.setParameter("id", cursor.card().id()).setParameter("likes", cursor.likes());
+    return query;
+  }
+
+  private Page page(Viewer viewer, TypedQuery<Row> query, Author person, Long total, Sort sort) {
     var rows = query.setMaxResults(SIZE + 1).getResultList();
     if (rows.isEmpty()) return new Page(List.of(), null, total);
     var page = rows.subList(0, Math.min(SIZE, rows.size()));
     var authors =
-        filter.person() == null
+        person == null
             ? devices.findAll(page.stream().map(Row::author).toList()).stream()
                 .collect(toMap(Author::id, a -> a))
-            : Map.of(filter.person().id(), filter.person());
+            : Map.of(person.id(), person);
     var likes = likes(viewer.id(), page.stream().map(Row::id).toList());
     var items =
         page.stream().map(row -> row.item(authors.get(row.author()), likes.get(row.id()))).toList();
-    return new Page(items, rows.size() > SIZE ? page.getLast().cursor() : null, total);
+    if (rows.size() <= SIZE) return new Page(items, null, total);
+    var last = page.getLast().cursor();
+    String next =
+        sort == Sort.POPULAR
+            ? new PopularCursor(items.getLast().likeCount(), last).encode()
+            : last.encode();
+    return new Page(items, next, total);
   }
 
   private Map<Long, Likes> likes(UUID viewer, List<Long> ids) {

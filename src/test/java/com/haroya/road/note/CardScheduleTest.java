@@ -204,6 +204,25 @@ class CardScheduleTest {
   }
 
   @Test
+  void scheduledStoryOpensWithItsPhotoRoutesAtTokyoMidnight() throws Exception {
+    meta.put("kind", "story").put("message", "旅").put("showPhotos", true).put("backPhotoCount", 1);
+    var receipt = created(post(token, 1));
+    Instant midnight = Instant.parse(receipt.get("publishAt").asString());
+    String viewer = register();
+    var feed = client.mutate().defaultHeaders(h -> h.setBearerAuth(viewer)).build();
+    String path = "/api/cards/stories?sort=new";
+    clock.set(midnight.minusMillis(1));
+    assertThat(feed.get().uri(path).retrieve().body(JsonNode.class).path("items")).isEmpty();
+    clock.set(midnight);
+    var story = feed.get().uri(path).retrieve().body(JsonNode.class).at("/items/0");
+    assertThat(story.path("id")).isEqualTo(receipt.get("id"));
+    assertThat(story.path("message").asString()).isEqualTo("旅");
+    for (String field : List.of("/thumbUrl", "/imageUrl", "/backPhotoUrls/0")) {
+      redirect(photos.get().uri(story.at(field).asString()).retrieve().toEntity(byte[].class));
+    }
+  }
+
+  @Test
   void stationlessMonthRequiresNextTokyoMidnight() throws Exception {
     meta.put("kind", "month").putArray("stationIds");
     meta.put("publishAt", "2027-01-01T14:59:59Z");
