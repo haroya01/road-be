@@ -1,0 +1,1 @@
+insert into odpt_delay_steps(day,hour,railway,direction,train_type,station,before_minutes,after_minutes,challenge,trains) values (?,?,?,?,?,?,?,?,?,?) as excluded(day,hour,railway,direction,train_type,station,before_minutes,after_minutes,challenge,trains) on duplicate key update trains=(odpt_delay_steps.trains+excluded.trains)

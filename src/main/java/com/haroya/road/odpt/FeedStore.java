@@ -9,7 +9,9 @@ import jakarta.persistence.Table;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -107,7 +109,20 @@ class FeedStore {
   }
 
   @Transactional
+  void addSteps(boolean challenge, Map<DelayStep.Key, Integer> steps) {
+    steps.forEach((key, trains) -> DelayStep.add(em, challenge, key, trains));
+  }
+
+  @Transactional
+  void deleteSteps(LocalDate cutoff) {
+    em.createQuery("delete from DelayStep where day <= :cutoff")
+        .setParameter("cutoff", cutoff)
+        .executeUpdate();
+  }
+
+  @Transactional
   void deleteChallenge() {
+    em.createQuery("delete from DelayStep where challenge = true").executeUpdate();
     em.createQuery("delete from DelayBucket where challenge = true").executeUpdate();
     em.createQuery("delete from StoredFeed where challenge = true").executeUpdate();
   }
@@ -165,6 +180,7 @@ class FeedCleanup {
     Instant now = clock.instant();
     if (!now.isBefore(policy.challengeEnd())) store.deleteChallenge();
     store.deleteDelays(now.minus(Duration.ofDays(30)));
+    store.deleteSteps(LocalDate.ofInstant(now, DelaySteps.TOKYO).minusDays(30));
     if (!policy.once()) store.deleteExpired(now);
   }
 }

@@ -71,6 +71,7 @@ services:
       SERVER_SHUTDOWN: graceful
       ROAD_API_HOST: api.${DOMAIN:?}
       ROAD_FEED_PASS_REQUIRED: "false"
+      ROAD_DELAY_STEPS_UNTIL: "2026-12-30"
       ROAD_ADMIN_ENABLED: "true"
       ROAD_ADMIN_HOST: admin.${DOMAIN}
       S3_BUCKET: ${S3_BUCKET:?}
