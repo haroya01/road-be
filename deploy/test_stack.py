@@ -31,6 +31,46 @@ class StackTest(unittest.TestCase):
         self.assertIn("DeletionPolicy: Retain", data)
         self.assertIn("UpdateReplacePolicy: Retain", data)
 
+    def test_only_approved_production_deploys_assume_the_release_role(self):
+        role = section("  ReleaseRole:\n", "Outputs:")
+        self.assertIn(
+            "token.actions.githubusercontent.com:sub: "
+            "repo:haroya01/road-be:environment:production\n",
+            role,
+        )
+        self.assertNotIn("StringLike", role)
+        workflow = (ROOT.parent / ".github/workflows/release.yml").read_text()
+        self.assertEqual(workflow.count("id-token: write"), 1)
+        self.assertIn("name: production", workflow.split("  deploy:\n", 1)[1])
+
+    def test_buckets_refuse_plain_http(self):
+        for bucket in ("Photos", "Backups"):
+            policy = section(f"  {bucket}Policy:\n", "aws:SecureTransport: 'false'")
+            self.assertIn("Effect: Deny", policy)
+            self.assertIn(f"Bucket: !Ref {bucket}", policy)
+
+    def test_runaway_traffic_stops_the_server(self):
+        for name, following, threshold in (
+            ("HourlyTrafficStop", "DailyTrafficStop", 10_000_000_000),
+            ("DailyTrafficStop", "Deployment", 40_000_000_000),
+        ):
+            alarm = section(f"  {name}:\n", f"  {following}:\n")
+            self.assertIn("MetricName: NetworkOut", alarm)
+            self.assertIn(f"Threshold: {threshold}\n", alarm)
+            self.assertIn(":ec2:stop'", alarm)
+            self.assertIn("TreatMissingData: notBreaching", alarm)
+            self.assertIn("- !Ref Alerts", alarm)
+        self.assertNotIn(
+            "ec2:stop", section("  TrafficAlarm:\n", "  HourlyTrafficStop:\n")
+        )
+
+    def test_spending_is_watched_from_the_first_day(self):
+        budget = section("  Spending:\n", "  Alerts:\n")
+        self.assertNotIn("Condition:", budget)
+        self.assertIn("ACTUAL", budget)
+        self.assertIn("FORECASTED", budget)
+        self.assertEqual(budget.count("Address: !Ref Contact"), 2)
+
     def test_provider_choice_and_attest(self):
         self.assertIn(
             "Condition: CreateProvider", section("  GitHub:\n", "  ReleaseRole:\n")
@@ -49,6 +89,24 @@ class StackTest(unittest.TestCase):
                 length == 10,
             )
         self.assertIsNone(re.fullmatch(pattern, "A" * 10 + ".com..example"))
+
+    def test_new_encrypted_volume_reads_noise_past_the_first_block(self):
+        check = section('test -b "$device"\n', "mkdir -p /srv/road")
+        with tempfile.TemporaryDirectory() as directory:
+            for first, accepted in ((bytes(4096), True), (b"\1" + bytes(4095), False)):
+                device = Path(directory) / "device"
+                device.write_bytes(first + bytes(range(1, 256)) * 64)
+                script = (
+                    "set -euo pipefail\ndevice=$1\nmode=initial\nformatted=\n"
+                    "wipefs() { echo \"$formatted\"; }\n"
+                    "mkfs.xfs() { formatted=xfs; }\n"
+                    "blkid() { if [[ $3 == TYPE ]]; then echo xfs; else echo id; fi; }\n"
+                    + check
+                )
+                run = subprocess.run(
+                    ["bash", "-c", script, "check", str(device)], capture_output=True
+                )
+                self.assertEqual(run.returncode == 0, accepted)
 
     def test_volume_probes_fail_closed(self):
         check = section('test -b "$device"\n', "mkdir -p /srv/road")
@@ -74,7 +132,6 @@ mode=$1
 signature=$2
 result=$3
 wipefs() { test "$signature" != failure || return 1; echo "$signature"; }
-blockdev() { echo 21474836480; }
 cmp() { return "$result"; }
 mkfs.xfs() { echo format; signature=xfs; }
 blkid() {

@@ -62,15 +62,19 @@ jobs:
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment:
+      name: production
+      url: https://${{ vars.DEPLOY_DOMAIN }}
     permissions:
       id-token: write
     steps:
       - uses: aws-actions/configure-aws-credentials@v5
         with:
-          role-to-assume: ${{ vars.DEPLOY_ROLE }}
+          role-to-assume: ${{ secrets.DEPLOY_ROLE }}
+          mask-aws-account-id: true
           aws-region: ${{ vars.DEPLOY_REGION }}
       - env:
-          INSTANCE: ${{ vars.DEPLOY_INSTANCE }}
+          INSTANCE: ${{ secrets.DEPLOY_INSTANCE }}
           DOCUMENT: ${{ vars.DEPLOY_DOCUMENT }}
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
@@ -83,9 +87,17 @@ jobs:
             status=$(aws ssm get-command-invocation --instance-id "$INSTANCE" --command-id "$command_id" \
               --query Status --output text) || continue
             case "$status" in
-              Success) exit 0 ;;
+              Success) break ;;
               Pending|InProgress|Delayed) ;;
               *) exit 1 ;;
             esac
           done
-          exit 1
+          test "$status" = Success
+      - env:
+          DOMAIN: ${{ vars.DEPLOY_DOMAIN }}
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 6 --max-time 10 \
+            "https://api.$DOMAIN/actuator/health" | jq -e '.status == "UP"'
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "https://admin.$DOMAIN/admin")
+          [[ $code =~ ^(30[1-9]|40[1-4])$ ]]

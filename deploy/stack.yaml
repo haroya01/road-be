@@ -53,6 +53,11 @@ Parameters:
     AllowedValues: [production, development]
     Default: production
     Description: TestFlight와 앱스토어는 production을 사용하세요. 개발용 샌드박스만 development입니다.
+  MonthlyBudget:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: 이 리전의 한 달 예산(USD)입니다. 80%를 쓰거나 월말에 넘을 것으로 보이면 Contact로 알립니다.
 
 Conditions:
   RunServer: !Not [!Equals [!Ref ServerMode, maintenance]]
@@ -76,6 +81,12 @@ Resources:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
               SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: Unfinished
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
 
   Backups:
     Type: AWS::S3::Bucket
@@ -102,6 +113,36 @@ Resources:
             ExpirationInDays: 30
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 1
+
+  PhotosPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Photos
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Photos.Arn, !Sub '${Photos.Arn}/*']
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  BackupsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Backups
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Backups.Arn, !Sub '${Backups.Arn}/*']
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
 
   HostRole:
     Type: AWS::IAM::Role
@@ -211,6 +252,7 @@ Resources:
             }
             trap 'signal FAILURE' ERR
             mode='${ServerMode}'
+            systemctl mask --now sshd.service sshd.socket
             dnf install -y docker diffutils python3
             volume=$(tr -d '-' <<< '${Data}')
             for _ in {1..120}; do
@@ -222,9 +264,7 @@ Resources:
             signatures=$(wipefs --no-act --noheadings --output TYPE "$device")
             if [[ -z $signatures ]]; then
               test "$mode" = initial
-              bytes=$(blockdev --getsize64 "$device")
-              test "$bytes" -gt 0
-              cmp -n "$bytes" "$device" /dev/zero
+              cmp -n 4096 "$device" /dev/zero
               mkfs.xfs "$device"
             else
               test "$signatures" = xfs
@@ -653,6 +693,23 @@ Resources:
       AllocationId: !GetAtt Address.AllocationId
       InstanceId: !Ref Server
 
+  Spending:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref MonthlyBudget, Unit: USD}
+        CostFilters:
+          Region: [!Ref AWS::Region]
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80, ThresholdType: PERCENTAGE}
+          Subscribers:
+            - {SubscriptionType: EMAIL, Address: !Ref Contact}
+        - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE}
+          Subscribers:
+            - {SubscriptionType: EMAIL, Address: !Ref Contact}
+
   Alerts:
     Type: AWS::SNS::Topic
 
@@ -862,6 +919,65 @@ Resources:
       AlarmActions: [!Ref Alerts]
       OKActions: [!Ref Alerts]
 
+  TrafficAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    Properties:
+      AlarmDescription: Server sent 3 GB or more in one hour
+      Namespace: AWS/EC2
+      MetricName: NetworkOut
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref Server
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 3000000000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref Alerts
+
+  HourlyTrafficStop:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    Properties:
+      AlarmDescription: Server sent 10 GB or more in one hour and is stopped
+      Namespace: AWS/EC2
+      MetricName: NetworkOut
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref Server
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 10000000000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref Alerts
+        - !Sub 'arn:${AWS::Partition}:automate:${AWS::Region}:ec2:stop'
+
+  DailyTrafficStop:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    Properties:
+      AlarmDescription: Server sent 40 GB or more in one day and is stopped
+      Namespace: AWS/EC2
+      MetricName: NetworkOut
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref Server
+      Statistic: Sum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 40000000000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref Alerts
+        - !Sub 'arn:${AWS::Partition}:automate:${AWS::Region}:ec2:stop'
+
   Deployment:
     Type: AWS::SSM::Document
     Properties:
@@ -904,8 +1020,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-              StringLike:
-                token.actions.githubusercontent.com:sub: repo:haroya01/road-be:ref:refs/tags/v*
+                token.actions.githubusercontent.com:sub: repo:haroya01/road-be:environment:production
       Policies:
         - PolicyName: Deploy
           PolicyDocument:
