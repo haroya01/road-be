@@ -655,8 +655,24 @@ Resources:
             [Install]
             WantedBy=timers.target
             UNIT
+            cat > /etc/systemd/system/road-stations.service <<'UNIT'
+            [Unit]
+            After=road.service network-online.target
+            ConditionPathExists=/srv/road/runtime/current
+            [Service]
+            Type=oneshot
+            ExecStart=/opt/road/control stations
+            TimeoutStartSec=30min
+            UNIT
+            cat > /etc/systemd/system/road-stations.timer <<'UNIT'
+            [Timer]
+            OnCalendar=Mon *-*-* 19:00:00 UTC
+            Persistent=true
+            [Install]
+            WantedBy=timers.target
+            UNIT
             systemctl daemon-reload
-            systemctl enable --now road.service road-backup.timer road-keys.timer road-metrics.timer
+            systemctl enable --now road.service road-backup.timer road-keys.timer road-metrics.timer road-stations.timer
             initial='${InitialTag}'
             if [[ $mode == initial && -n $initial && ! -s /srv/road/runtime/current ]]; then
               ./control deploy "$initial"
@@ -1020,7 +1036,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: repo:haroya01/road-be:environment:production
+                token.actions.githubusercontent.com:sub: repo:haroya01@128161745/road-be@1505653633:environment:production
       Policies:
         - PolicyName: Deploy
           PolicyDocument:

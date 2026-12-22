@@ -35,7 +35,7 @@ class StackTest(unittest.TestCase):
         role = section("  ReleaseRole:\n", "Outputs:")
         self.assertIn(
             "token.actions.githubusercontent.com:sub: "
-            "repo:haroya01/road-be:environment:production\n",
+            "repo:haroya01@128161745/road-be@1505653633:environment:production\n",
             role,
         )
         self.assertNotIn("StringLike", role)
@@ -48,6 +48,14 @@ class StackTest(unittest.TestCase):
             policy = section(f"  {bucket}Policy:\n", "aws:SecureTransport: 'false'")
             self.assertIn("Effect: Deny", policy)
             self.assertIn(f"Bucket: !Ref {bucket}", policy)
+
+    def test_station_data_refreshes_weekly_outside_service_hours(self):
+        service = section("road-stations.service <<'UNIT'\n", "UNIT\n")
+        timer = section("road-stations.timer <<'UNIT'\n", "UNIT\n")
+        self.assertIn("ExecStart=/opt/road/control stations\n", service)
+        self.assertIn("ConditionPathExists=/srv/road/runtime/current\n", service)
+        self.assertIn("OnCalendar=Mon *-*-* 19:00:00 UTC\n", timer)
+        self.assertIn("road-stations.timer\n", STACK.split("systemctl enable --now road.service", 1)[1])
 
     def test_runaway_traffic_stops_the_server(self):
         for name, following, threshold in (
