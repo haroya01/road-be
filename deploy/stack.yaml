@@ -391,7 +391,7 @@ Resources:
             }
             sync_keys() {
               local data
-              data=$(aws ssm get-parameters --names /road/odpt/token /road/odpt/challenge-token /road/apple/key /road/apple/key-id /road/apple/team-id --with-decryption --output json) || return 1
+              data=$(aws ssm get-parameters --names /road/odpt/token /road/odpt/challenge-token /road/apple/key /road/apple/key-id /road/apple/team-id --with-decryption --output json 2>/dev/null) || { echo "keys fetch_failed" >&2; return 1; }
               printf '%s' "$data" | python3 -c '
             import json, os, re, shutil, sys, tempfile
             from pathlib import Path
@@ -407,20 +407,30 @@ Resources:
             try:
                 os.umask(0o027)
                 changes = {}
-                for item in json.load(sys.stdin)["Parameters"]:
-                    name = names[item["Name"]]
-                    value = item["Value"]
+                response = json.load(sys.stdin)
+                for missing in response.get("InvalidParameters", []):
+                    if missing in names:
+                        print("keys", missing, "missing", file=sys.stderr)
+                rejected = False
+                for item in response["Parameters"]:
+                    path = item["Name"]
+                    name = names[path]
+                    value = item.get("Value", "")
                     identifier = name.startswith("APPLE_")
                     if item["Type"] != "SecureString" and not (identifier and item["Type"] == "String"):
-                        sys.exit(1)
-                    if value == "DISABLED":
+                        print("keys", path, "wrong_type", file=sys.stderr)
+                        rejected = True
+                    elif value == "DISABLED":
                         changes[name] = None
                     elif name == "signing.p8" and value.strip():
                         changes[name] = value
                     elif re.fullmatch("[A-Z0-9]{10}" if identifier else "[A-Za-z0-9]{16,128}", value):
                         changes[name] = value
                     else:
-                        sys.exit(1)
+                        print("keys", path, "invalid_format", file=sys.stderr)
+                        rejected = True
+                if rejected:
+                    sys.exit(1)
                 stage = Path(tempfile.mkdtemp(dir=root, prefix="set-"))
                 stage.chmod(0o2750)
                 try:
@@ -444,7 +454,7 @@ Resources:
                     if previous != stage:
                         shutil.rmtree(previous, ignore_errors=True)
             except Exception:
-                sys.exit(1)
+                sys.exit("keys snapshot_failed")
             ' "$STATE/keys"
             }
             send_archive() {
@@ -530,6 +540,14 @@ Resources:
               exit 0
             fi
             current_release
+            issued_secret=
+            if [[ $1 == admin ]]; then
+              [[ $# == 2 && $2 =~ ^(INITIAL|RECOVER)$ && -t 1 ]] || exit 1
+              id=$(python3 -c 'import uuid; print(uuid.uuid4())')
+              issued_secret=$(openssl rand -hex 32)
+              digest=$(printf %s "$issued_secret" | sha256sum | cut -d" " -f1)
+              set -- approve "$id" "$2" "$(date +%s)" "$digest"
+            fi
             case "$1" in
               boot) docker compose up -d --wait --wait-timeout 180 ;;
               stop) docker compose stop ;;
@@ -539,7 +557,8 @@ Resources:
                 file="$STATE/approvals/$2"
                 set -C
                 printf '%s %s %s' "$3" "$4" "$5" > "$file"
-                chown -h 10001:10001 "$file" ;;
+                chown -h 10001:10001 "$file"
+                if [[ -n $issued_secret ]]; then printf '%s  %s.%s\n' "$3" "$2" "$issued_secret"; fi ;;
               backup) save_backup backup ;;
               restore)
                 [[ $2 =~ ^[0-9]{8}T[0-9]{6}Z[.]tar$ ]] || exit 1

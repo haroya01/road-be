@@ -134,7 +134,7 @@ class FlagSyncTest {
   }
 
   @Test
-  void requiresAuthenticationAndRejectsWholeInvalidHistoriesBeforeAllocation() throws Exception {
+  void requiresAuthenticationAndRejectsMalformedHistoriesBeforeAllocation() throws Exception {
     var valid = event(HOME, TIME);
     assertThat(send(null, List.of()).getStatusCode().value()).isEqualTo(401);
     assertThat(
@@ -148,8 +148,7 @@ class FlagSyncTest {
             "[null]",
             "[] []",
             "[{\"verified\":false,\"verified\":true}]",
-            List.of(valid, event(HOME, TIME + 1)),
-            List.of(valid, event("unknown", TIME)),
+            json.writeValueAsString(List.of(valid, valid)).replaceFirst("true", "1"),
             json.writeValueAsString(List.of(valid)).replace("true", "\"true\""))) {
       assertThat(send(reader, body).getStatusCode().value()).isEqualTo(400);
     }
@@ -195,13 +194,18 @@ class FlagSyncTest {
       {"planted":[],"received":[{"id":%d,"station":"s005093","title":"title","expires":%d}]}
       """
                 .formatted(id, DAY + 7));
-    assertThat(sync(reader, alight)).isEqualTo(locked);
+    var stale = event("unknown", TIME);
+    var wrong = new Alight(HOME, "wrong", alight.ride(), TIME + 1, true);
+    assertThat(sync(reader, stale, wrong, event(HOME, TIME + 60001)).path("received").size())
+        .isZero();
+    assertThat(sync(reader, stale, event(HOME, TIME + 60000))).isEqualTo(locked);
     clock.set(NOW.plusMillis(1));
     assertThat(sync(reader, event(HOME, TIME - 1))).isEqualTo(locked);
     assertThat(sync(reader, alight)).isEqualTo(locked);
     assertThat(sync(reader, event("s005096", TIME + 1))).isEqualTo(locked);
     assertThat(photo(id)).isEqualTo(404);
-    var opened = sync(reader, event(HOME, TIME + 1), alight);
+    assertThat(sync(reader, wrong, stale)).isEqualTo(locked);
+    var opened = sync(reader, stale, event(HOME, TIME + 1), alight);
     assertThat(opened)
         .isEqualTo(
             json.readTree(

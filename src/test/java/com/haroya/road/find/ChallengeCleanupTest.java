@@ -75,7 +75,7 @@ class ChallengeCleanupTest {
       @Autowired TestClock clock, @Autowired ChallengeCleanup cleanup) {
     var task = scheduledCleanup();
     assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofMinutes(3));
-    assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofMinutes(1));
+    assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofSeconds(10));
     var now = Instant.parse("2026-12-22T01:02:03Z");
     clock.set(now);
     var cutoff = LocalDateTime.ofInstant(now, ZoneOffset.UTC);

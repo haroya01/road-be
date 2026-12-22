@@ -26,6 +26,8 @@ interface DeviceRepository extends JpaRepository<Device, UUID> {
     }
   }
 
+  Optional<Entry> findEntryById(UUID id);
+
   Optional<Entry> findByMark(String mark);
 
   List<Entry> findByIdIn(Collection<UUID> ids);

@@ -43,6 +43,7 @@ class SightingQuery {
 
   byte[] photo(UUID viewer, long id, SightingPhotoStore.Size size) {
     UUID owner = sightings.owner(id).orElseThrow(SightingError.NOT_FOUND::exception);
+    if (!devices.profileVisible(owner, viewer)) throw SightingError.NOT_FOUND.exception();
     requireAccess(viewer, owner);
     return photos.load(id, size).orElseThrow(SightingError.NOT_FOUND::exception);
   }
