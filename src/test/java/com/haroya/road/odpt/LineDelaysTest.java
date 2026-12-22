@@ -19,6 +19,11 @@ class LineDelaysTest {
   private final LineDelays delays = new LineDelays();
 
   static List<TrainBoard.Train> trains(Instant at, String direction, Integer... seconds) {
+    return trains(at, 120, direction, seconds);
+  }
+
+  private static List<TrainBoard.Train> trains(
+      Instant at, int lifetime, String direction, Integer... seconds) {
     var rows = new ArrayList<TrainBoard.Train>();
     for (int i = 0; i < seconds.length; i++) {
       String day = at.atZone(ZoneId.of("Asia/Tokyo")).minusHours(3).toLocalDate().toString();
@@ -38,7 +43,7 @@ class LineDelaysTest {
               seconds[i],
               "run",
               at,
-              at.plusSeconds(120),
+              at.plusSeconds(lifetime),
               "odpt.Railway:JR-East.Yamanote",
               direction,
               List.of(),
@@ -147,7 +152,7 @@ class LineDelaysTest {
       var e = sample(i, value, value, value, 0, 0);
       assertThat(e.trend()).isEqualTo(i < 4 ? "unknown" : trend);
     }
-    assertThat(sample(6, after, after, after, 0, 0).trend()).isEqualTo("unknown");
+    assertThat(sample(7, after, after, after, 0, 0).trend()).isEqualTo("unknown");
     assertThat(sample(178, 180, 180, 180, 180, 180).status()).isEqualTo("unknown");
     for (int i = 179; i <= 182; i++)
       assertThat(sample(i, 180, 180, 180, 180, 180).trend()).isEqualTo("unknown");
@@ -164,8 +169,8 @@ class LineDelaysTest {
         .isEmpty();
     assertThat(delays.current(START.plusSeconds(300)).getFirst().trend()).isEqualTo("steady");
     assertThat(delays.current(START.plusSeconds(360))).isEmpty();
-    for (int i = 6; i <= 10; i++) {
-      var e = i == 8 ? sample(i, 0, 0, 0, 0, 0) : sample(i, 0, 0, 0, 0, 0, 0, 0, 0);
+    for (int i = 7; i <= 11; i++) {
+      var e = i == 9 ? sample(i, 0, 0, 0, 0, 0) : sample(i, 0, 0, 0, 0, 0, 0, 0, 0);
       assertThat(e.trend()).isEqualTo("unknown");
     }
   }
@@ -255,6 +260,14 @@ class LineDelaysTest {
     assertThat(delays.current(START.plusSeconds(119))).hasSize(1);
     assertThat(delays.current(START.plusSeconds(120))).isEmpty();
     assertThat(new LineDelays().update(batch(START.plusSeconds(120), rows))).isEmpty();
+  }
+
+  @Test
+  void feedArrivingNinetySecondsLateLastsUntilTheNextMinute() {
+    var rows = trains(START, FeedTime.TRAIN_LIFETIME, INNER, 0, 0, 0, 0, 0);
+    delays.update(batch(START.plusSeconds(88), rows));
+    assertThat(delays.current(START.plusSeconds(158))).hasSize(1);
+    assertThat(delays.current(START.plusSeconds(180))).isEmpty();
   }
 
   @Test

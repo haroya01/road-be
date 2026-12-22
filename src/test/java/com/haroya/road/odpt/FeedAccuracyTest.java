@@ -116,7 +116,7 @@ class FeedAccuracyTest {
     assertThat(row.path("carComposition").asInt()).isEqualTo(12);
     assertThat(row.path("providerValidUntil").asString())
         .isEqualTo(NOW.plusSeconds(300).toString());
-    assertThat(result.items().getFirst().validUntil()).isEqualTo(NOW.plusSeconds(120));
+    assertThat(result.items().getFirst().validUntil()).isEqualTo(NOW.plusSeconds(180));
   }
 
   @Test
@@ -264,7 +264,7 @@ class FeedAccuracyTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"15,120", "60,120", "90,180", "150,300", "151,300", "2147483647,300"})
+  @CsvSource({"15,180", "60,180", "90,180", "120,240", "150,300", "151,300", "2147483647,300"})
   void lifetimeCoversTwoIntervalsWithinBounds(int frequency, int lifetime) throws IOException {
     String name = "Toei.Shinjuku";
     var result =
@@ -303,7 +303,7 @@ class FeedAccuracyTest {
     assertThat(item.positionAt()).isEqualTo(NOW);
     assertThat(item.delayAt()).isEqualTo(NOW);
     assertThat(item.serviceDay()).isEqualTo("2026-12-21");
-    assertThat(item.validUntil()).isEqualTo(NOW.plusSeconds(120));
+    assertThat(item.validUntil()).isEqualTo(NOW.plusSeconds(180));
     var rows =
         mapper.readTree(
             """

@@ -194,7 +194,7 @@ record TrainBoard(
     Instant stamp = FeedTime.reportedAt(row, now);
     if (stamp == null) return "invalidDate";
     Instant provider = FeedTime.validity(row);
-    int lifetime = Math.clamp(2L * FeedTime.frequency(row), 120, 300);
+    int lifetime = Math.clamp(2L * FeedTime.frequency(row), FeedTime.TRAIN_LIFETIME, 300);
     Instant expires =
         FeedTime.earlier(FeedTime.earlier(stamp.plusSeconds(lifetime), provider), accessEnd);
     if (!now.isBefore(expires)) return "expired";
