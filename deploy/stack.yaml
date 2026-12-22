@@ -9,7 +9,8 @@ Parameters:
     AllowedPattern: '([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}'
   Contact:
     Type: String
-    Description: TLS 인증서 발급과 갱신에 사용할 연락 메일 주소를 입력하세요.
+    Description: TLS 인증서와 장애 알림에 사용할 메일 주소입니다. SNS 구독 확인 메일에서 승인하세요.
+    MaxLength: 254
     AllowedPattern: '[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,63}'
   SupportEmail:
     Type: String
@@ -39,10 +40,12 @@ Parameters:
     Description: Apple 로그인용 팀 ID입니다. 나중에 /road/apple/team-id로 설정할 수도 있습니다.
   AppleBundleId:
     Type: String
+    MaxLength: 255
     AllowedPattern: '[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*'
     Description: Apple 로그인용 앱 번들 ID를 입력하세요.
   AppAttestAppId:
     Type: String
+    MaxLength: 266
     AllowedPattern: '[A-Z0-9]{10}\.[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*'
     Description: Apple 팀 ID 열 자리와 앱 번들 ID를 점으로 연결해 입력하세요.
   AppAttestEnvironment:
@@ -146,6 +149,12 @@ Resources:
                   - ssmmessages:OpenControlChannel
                   - ssmmessages:OpenDataChannel
                 Resource: '*'
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: Road/Host
               - Effect: Allow
                 Action: cloudformation:SignalResource
                 Resource: !Ref AWS::StackId
@@ -269,6 +278,86 @@ Resources:
             APP_ATTEST_APP_ID=${AppAttestAppId}
             APP_ATTEST_ENVIRONMENT=${AppAttestEnvironment}
             SETTINGS
+            mkdir -p /etc/systemd/journald.conf.d
+            printf '[Journal]\nSystemMaxUse=256M\nRuntimeMaxUse=64M\n' > /etc/systemd/journald.conf.d/road.conf
+            systemctl restart systemd-journald
+            cat > metrics.py <<'METRICS'
+            import json
+            import os
+            import subprocess
+            import time
+            from pathlib import Path
+
+            def pressure(now, memory, history):
+                mem = {k: int(v.split()[0]) for k, v in
+                       (line.split(":") for line in memory.read_text().splitlines())}
+                low = mem["MemAvailable"] * 10 <= mem["MemTotal"]
+                swap = mem["SwapTotal"] > 0 and mem["SwapFree"] * 10 <= mem["SwapTotal"]
+                rows = subprocess.check_output([
+                    "docker", "inspect", "--type", "container", "--format",
+                    "{{.Id}} {{.RestartCount}} {{.State.Running}}",
+                    "road-db-1", "road-app-1", "road-proxy-1"
+                ], text=True, timeout=10).splitlines()
+                if len(rows) != 3:
+                    raise ValueError()
+                old = json.loads(history.read_text()) if history.exists() else {}
+                current = {}
+                alarm = low or swap
+                for row in rows:
+                    key, restarts, running = row.split()
+                    count = int(restarts)
+                    last, times, until = old.get(key, (0, [], 0))
+                    times = [t for t in times if 0 <= now - t <= 600]
+                    times.extend([now] * min(3, count - last))
+                    if len(times) >= 3 and count > last:
+                        until = now + 600
+                    current[key] = count, times[-3:], until
+                    alarm |= now < until or running != "true"
+                tmp = history.with_suffix(".new")
+                tmp.write_text(json.dumps(current))
+                tmp.replace(history)
+                return int(alarm)
+
+            def used(path):
+                fs = os.statvfs(path)
+                return 100 * (fs.f_blocks - fs.f_bavail) / fs.f_blocks
+
+            def publish(now, data, memory, history):
+                if not os.path.ismount(data):
+                    raise RuntimeError()
+                age = now - int((data / "daily").stat().st_mtime) if (data / "daily").exists() else -1
+                values = {"DiskUsedPercent": max(used("/"), used(data)),
+                          "DailyBackupAge": age if age >= 0 else 93600}
+                try:
+                    values["RuntimePressure"] = pressure(now, memory, history)
+                except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+                    pass
+                points = [{"MetricName": k, "Value": v,
+                           "Dimensions": [{"Name": "VolumeId", "Value": "${Data}"}]}
+                          for k, v in values.items()]
+                subprocess.run(["aws", "cloudwatch", "put-metric-data", "--namespace", "Road/Host",
+                                "--metric-data", json.dumps(points)], check=True, timeout=20)
+
+            if __name__ == "__main__":
+                publish(int(time.time()), Path("/srv/road"), Path("/proc/meminfo"), Path("/run/road-counts"))
+            METRICS
+            cat > /etc/systemd/system/road-metrics.service <<'UNIT'
+            [Service]
+            Type=oneshot
+            Environment=AWS_DEFAULT_REGION=${AWS::Region}
+            ExecStart=/usr/bin/python3 /opt/road/metrics.py
+            TimeoutStartSec=45
+            StandardOutput=null
+            StandardError=null
+            UNIT
+            cat > /etc/systemd/system/road-metrics.timer <<'UNIT'
+            [Timer]
+            OnBootSec=60
+            OnUnitActiveSec=60
+            AccuracySec=1
+            [Install]
+            WantedBy=timers.target
+            UNIT
             cat > control <<'CONTROL'
             #!/bin/bash
             set -euo pipefail
@@ -281,6 +370,20 @@ Resources:
             exec 9>lock
             flock -w 120 9
             repo=ghcr.io/haroya01/road-be
+            prune_images() {
+              local current='' previous='' tag algorithm hash ref
+              if [[ -s current ]]; then current=$(<current); fi
+              if [[ -s previous ]]; then previous=$(<previous); fi
+              docker image ls --no-trunc --digests --format '{{.Tag}} {{.Digest}}' "$repo" |
+              while IFS=' :' read -r tag algorithm hash; do
+                [[ $algorithm == sha256 && $hash =~ ^[a-f0-9]{64}$ ]] || continue
+                ref=$repo@sha256:$hash
+                [[ $ref != "$current" && $ref != "$previous" ]] || continue
+                rm -rf "releases/$hash"
+                if [[ $tag != '<none>' ]]; then ref=$repo:$tag; fi
+                docker image rm "$ref"
+              done
+            }
             current_release() {
               IMAGE=$(<current)
               bundle=$PWD/releases/$(cut -d: -f2 <<< "$IMAGE")
@@ -347,15 +450,35 @@ Resources:
             send_archive() {
               aws s3 cp "$1" "s3://$BACKUPS/db/$1" --only-show-errors
             }
+            clean_backups() {
+              local archive work
+              for work in "$STATE"/backup.????????; do
+                [[ -d $work && ! -L $work ]] || continue
+                rm -f "$work"/{road.sql.gz,pepper,archive}
+                rmdir "$work" 2>/dev/null || :
+              done
+              for archive in *.tar; do
+                if [[ $archive =~ ^[0-9]{8}T[0-9]{6}Z[.]tar$ ]]; then rm -f "$archive"; fi
+              done
+            }
+            case "$1" in
+              boot|backup|deploy) clean_backups ;;
+            esac
             save_backup() (
               current_release
+              free=$(df -Pk . | awk 'END {print $4}')
+              limit=$(( (free - 1048576) / 2 ))
+              (( limit > 0 )) || exit 1
+              if (( limit > 2097152 )); then limit=2097152; fi
+              ulimit -f "$limit"
               archive=$(date -u +%Y%m%dT%H%M%SZ).tar
               trap 'rm -f "$archive"' EXIT
               bash "$bundle/backup.sh" "$archive"
               send_archive "$archive"
+              if [[ $1 == backup ]]; then touch "$STATE/daily"; fi
             )
             if [[ $1 == deploy && -s current ]]; then
-              save_backup
+              save_backup deploy
             fi
             if [[ $1 == boot ]]; then
               block() {
@@ -378,6 +501,13 @@ Resources:
                   v*) image="$repo:$2" ;;
                   *) exit 1 ;;
                 esac
+                container=
+                tmp=
+                trap '
+                  if [[ -n $container ]]; then docker rm "$container" >/dev/null; fi
+                  if [[ -n $tmp ]]; then rm -rf "$tmp"; fi
+                  prune_images >/dev/null
+                ' EXIT
                 docker pull "$image"
                 digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
                 [[ $digest == "$repo"@sha256:* ]] || exit 1
@@ -385,7 +515,6 @@ Resources:
                 if [[ ! -d $directory ]]; then
                   tmp=$(mktemp -d releases/new.XXXXXXXX)
                   container=$(docker create "$digest")
-                  trap 'docker rm "$container" >/dev/null' EXIT
                   docker cp "$container:/bundle/." "$tmp"
                   mv "$tmp" "$directory"
                 fi
@@ -411,7 +540,7 @@ Resources:
                 set -C
                 printf '%s %s %s' "$3" "$4" "$5" > "$file"
                 chown -h 10001:10001 "$file" ;;
-              backup) save_backup ;;
+              backup) save_backup backup ;;
               restore)
                 [[ $2 =~ ^[0-9]{8}T[0-9]{6}Z[.]tar$ ]] || exit 1
                 trap 'rm -f restore.tar' EXIT
@@ -442,6 +571,8 @@ Resources:
             [Service]
             Type=oneshot
             ExecStart=/opt/road/control backup
+            LimitFSIZE=2G
+            TimeoutStartSec=2h
             UNIT
             cat > /etc/systemd/system/road-backup.timer <<'UNIT'
             [Timer]
@@ -465,7 +596,7 @@ Resources:
             WantedBy=timers.target
             UNIT
             systemctl daemon-reload
-            systemctl enable --now road.service road-backup.timer road-keys.timer
+            systemctl enable --now road.service road-backup.timer road-keys.timer road-metrics.timer
             initial='${InitialTag}'
             if [[ $mode == initial && -n $initial && ! -s /srv/road/runtime/current ]]; then
               ./control deploy "$initial"
@@ -501,6 +632,215 @@ Resources:
     Properties:
       AllocationId: !GetAtt Address.AllocationId
       InstanceId: !Ref Server
+
+  Alerts:
+    Type: AWS::SNS::Topic
+
+  ContactSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref Alerts
+      Protocol: email
+      Endpoint: !Ref Contact
+
+  ProbeRole:
+    Condition: RunServer
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+
+  Probe:
+    Condition: RunServer
+    Type: AWS::Lambda::Function
+    Properties:
+      Role: !GetAtt ProbeRole.Arn
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 15
+      MemorySize: 128
+      Environment:
+        Variables:
+          HOST: !Sub 'api.${Domain}'
+      Code:
+        ZipFile: |
+          import http.client
+          import json
+          import os
+          import ssl
+          import time
+
+          def handler(event, context):
+              endpoint = http.client.HTTPSConnection(
+                  os.environ["HOST"], timeout=5, context=ssl.create_default_context())
+              try:
+                  endpoint.connect()
+                  expiry = ssl.cert_time_to_seconds(endpoint.sock.getpeercert()["notAfter"])
+                  if expiry <= time.time() + 7 * 86400:
+                      raise RuntimeError("TLS expiry")
+                  endpoint.request("GET", "/actuator/health")
+                  reply = endpoint.getresponse()
+                  if reply.status != 200 or json.loads(reply.read(4096)).get("status") != "UP":
+                      raise RuntimeError("Health check failed")
+              finally:
+                  endpoint.close()
+
+  ProbeScheduleRole:
+    Condition: RunServer
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/default'
+      Policies:
+        - PolicyName: InvokeProbe
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt Probe.Arn
+
+  ProbeRetries:
+    Condition: RunServer
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref Probe
+      Qualifier: '$LATEST'
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 60
+
+  ProbeSchedule:
+    Condition: RunServer
+    Type: AWS::Scheduler::Schedule
+    DependsOn: [Binding, ProbeRetries]
+    Properties:
+      ScheduleExpression: rate(1 minute)
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      Target:
+        Arn: !GetAtt Probe.Arn
+        Input: '{}'
+        RoleArn: !GetAtt ProbeScheduleRole.Arn
+        RetryPolicy:
+          MaximumRetryAttempts: 0
+
+  ExternalAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    DependsOn: ProbeSchedule
+    Properties:
+      AlarmDescription: Public health, TLS validation or expiry within 7 days, or missing probe
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Probe
+      Statistic: Sum
+      Period: 120
+      EvaluationPeriods: 4
+      DatapointsToAlarm: 4
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+
+  StatusAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    Properties:
+      AlarmDescription: EC2 status check failed or missing
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref Server
+      Statistic: Maximum
+      Period: 120
+      EvaluationPeriods: 4
+      DatapointsToAlarm: 4
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+
+  DiskAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    DependsOn: Server
+    Properties:
+      AlarmDescription: Root or data disk at 80 percent or missing sample
+      Namespace: Road/Host
+      MetricName: DiskUsedPercent
+      Dimensions:
+        - Name: VolumeId
+          Value: !Ref Data
+      Statistic: Maximum
+      Period: 120
+      EvaluationPeriods: 4
+      DatapointsToAlarm: 4
+      Threshold: 80
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+
+  PressureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    DependsOn: Server
+    Properties:
+      AlarmDescription: Available memory or free swap at 10 percent, repeated restarts or missing sample
+      Namespace: Road/Host
+      MetricName: RuntimePressure
+      Dimensions:
+        - Name: VolumeId
+          Value: !Ref Data
+      Statistic: Maximum
+      Period: 120
+      EvaluationPeriods: 4
+      DatapointsToAlarm: 4
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+
+  BackupAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    DependsOn: Server
+    Properties:
+      AlarmDescription: No successful daily upload in 26 hours or missing sample
+      Namespace: Road/Host
+      MetricName: DailyBackupAge
+      Dimensions:
+        - Name: VolumeId
+          Value: !Ref Data
+      Statistic: Maximum
+      Period: 120
+      EvaluationPeriods: 4
+      DatapointsToAlarm: 4
+      Threshold: 93600
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
 
   Deployment:
     Type: AWS::SSM::Document
