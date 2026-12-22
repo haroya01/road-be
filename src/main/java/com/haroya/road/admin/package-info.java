@@ -1,6 +1,6 @@
 @RoadModule(
     name = "admin",
-    allowedDependencies = {"moderation", "device", "community", "flag", "note", "legacy"},
+    allowedDependencies = {"odpt", "moderation", "device", "community", "flag", "note", "legacy"},
     exposedPackages = {},
     tables = {"admin_operator", "admin_credentials", "admin_approvals", "admin_audit"})
 package com.haroya.road.admin;

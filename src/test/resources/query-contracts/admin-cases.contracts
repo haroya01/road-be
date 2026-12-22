@@ -1,8 +1,8 @@
 @junit | admin-cases-detail | 6 | 0 | 0 | 0 | 6
-@junit | admin-cases-one | 3 | 0 | 0 | 0 | 3
+@junit | admin-cases-one | 4 | 0 | 0 | 0 | 4
 @junit | admin-cases-photo | 5 | 1 | 0 | 0 | 6
 @junit | admin-cases-reply | 6 | 2 | 2 | 0 | 10
-@junit | admin-cases-full | 3 | 0 | 0 | 0 | 3
+@junit | admin-cases-full | 4 | 0 | 0 | 0 | 4
 @junit | admin-cases-hide | 5 | 2 | 2 | 0 | 9
 @junit | admin-cases-card-detail | 6 | 0 | 0 | 0 | 6
 @junit | admin-cases-card-visibility | 5 | 2 | 2 | 0 | 9

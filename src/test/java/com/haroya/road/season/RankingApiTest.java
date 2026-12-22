@@ -619,13 +619,7 @@ class RankingApiTest {
   private void register(int count) throws Exception {
     for (int i = 0; i < count; i++) {
       String name = UUID.randomUUID().toString().substring(0, 12);
-      var issued =
-          client
-              .post()
-              .uri("/devices")
-              .body(Map.of("nickname", name))
-              .retrieve()
-              .body(JsonNode.class);
+      var issued = DeviceFixture.issue(jdbc, name);
       String token = issued.get("token").asString();
       byte[] hash =
           MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));

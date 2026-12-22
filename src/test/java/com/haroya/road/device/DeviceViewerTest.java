@@ -148,7 +148,7 @@ class DeviceViewerTest {
   }
 
   private Devices.Issued register(String nickname) {
-    var issued = devices.register(nickname);
+    var issued = devices.register(java.util.UUID.randomUUID(), nickname);
     fixture.track(DeviceHashes.tokenHash(issued.token()));
     return issued;
   }

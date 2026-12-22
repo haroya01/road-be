@@ -36,10 +36,9 @@ class Devices {
   record Updated(String nickname, String mark) {}
 
   @Transactional
-  Issued register(String rawNickname) {
+  Issued register(UUID id, String rawNickname) {
     Nickname name = new Nickname(rawNickname);
     UUID token = UUID.randomUUID();
-    UUID id = UUID.randomUUID();
     String mark = hashes.mark(id);
     Device device = new Device(id, DeviceHashes.tokenHash(token), name, mark, now());
     try {

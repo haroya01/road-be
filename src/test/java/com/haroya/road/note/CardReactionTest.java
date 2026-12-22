@@ -86,13 +86,7 @@ class CardReactionTest {
   }
 
   private User register() throws Exception {
-    var issued =
-        client
-            .post()
-            .uri("/devices")
-            .body(Map.of("nickname", "card" + UUID.randomUUID().toString().substring(0, 7)))
-            .retrieve()
-            .body(JsonNode.class);
+    var issued = DeviceFixture.issue(jdbc, "card" + UUID.randomUUID().toString().substring(0, 7));
     String token = issued.get("token").asString();
     byte[] hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(UTF_8));
     devices.track(hash);

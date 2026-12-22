@@ -18,19 +18,48 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
-final class OdptTokens {
+final class OdptTokens implements com.haroya.road.odpt.api.OdptStatus {
   private static final Pattern FORMAT = Pattern.compile("[A-Za-z0-9]{16,128}");
   private static final Duration RETRY_AFTER_DENIAL = Duration.ofHours(1);
   private final String standard;
   private final String challenge;
-  private final String file;
-  private FileTime modified;
+  private final String standardFile;
+  private final String challengeFile;
+  private final Map<Boolean, FileTime> modified = new HashMap<>();
   private final Map<Operator, Feed> current = new HashMap<>();
 
   OdptTokens(String token, String challengeToken, String file) {
+    this(token, challengeToken, "", file);
+  }
+
+  OdptTokens(String token, String challengeToken, String standardFile, String challengeFile) {
     standard = token.strip();
     challenge = challengeToken.strip();
-    this.file = file;
+    this.standardFile = standardFile;
+    this.challengeFile = challengeFile;
+  }
+
+  @Override
+  public synchronized State standard() {
+    return state(false);
+  }
+
+  @Override
+  public synchronized State challenge() {
+    return state(true);
+  }
+
+  private State state(boolean isChallenge) {
+    String token = read(isChallenge);
+    if (token.isEmpty()) return State.MISSING;
+    boolean denied =
+        current.values().stream()
+            .anyMatch(
+                feed ->
+                    feed.operator.challenge() == isChallenge
+                        && token.equals(feed.token)
+                        && (feed.retryAt != null || feed.recheck));
+    return denied ? State.REJECTED : State.PRESENT;
   }
 
   static final class Feed {
@@ -91,10 +120,11 @@ final class OdptTokens {
   }
 
   synchronized List<Feed> feeds(List<Operator> operators, InstantSource clock, FeedPolicy policy) {
-    String challengeToken = file.isBlank() ? challenge : read();
+    String challengeToken = read(true);
+    String standardToken = read(false);
     var feeds = new ArrayList<Feed>();
     for (var operator : operators) {
-      String token = operator.challenge() ? challengeToken : standard;
+      String token = operator.challenge() ? challengeToken : standardToken;
       var feed = current.get(operator);
       boolean recheck = feed != null && feed.retryDue();
       if (feed == null || !feed.token().equals(token) || recheck) {
@@ -107,14 +137,15 @@ final class OdptTokens {
     return feeds;
   }
 
-  private String read() {
+  private String read(boolean isChallenge) {
+    String file = isChallenge ? challengeFile : standardFile;
+    if (file.isBlank()) return isChallenge ? challenge : standard;
     try {
       Path path = Path.of(file);
       if (!Files.isRegularFile(path)) return "";
       var stamp = Files.getLastModifiedTime(path);
-      if (!stamp.equals(modified)) {
-        current.keySet().removeIf(Operator::challenge);
-        modified = stamp;
+      if (!stamp.equals(modified.put(isChallenge, stamp))) {
+        current.keySet().removeIf(op -> op.challenge() == isChallenge);
       }
       try (var in = Files.newInputStream(path)) {
         byte[] bytes = in.readNBytes(257);

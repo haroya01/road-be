@@ -18,7 +18,6 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,8 +32,6 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.client.RestClient;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @IntegrationTest
@@ -66,13 +63,7 @@ class PublicRecordsTest {
     other = new TransactionTemplate(tx.getTransactionManager());
     other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     devices = new DeviceFixture(jdbc);
-    var issued =
-        RestClient.create("http://localhost:" + port)
-            .post()
-            .uri("/api/devices")
-            .body(Map.of("nickname", UUID.randomUUID().toString().substring(0, 12)))
-            .retrieve()
-            .body(JsonNode.class);
+    var issued = DeviceFixture.issue(jdbc, UUID.randomUUID().toString().substring(0, 12));
     byte[] hash =
         MessageDigest.getInstance("SHA-256")
             .digest(issued.path("token").asString().getBytes(StandardCharsets.UTF_8));

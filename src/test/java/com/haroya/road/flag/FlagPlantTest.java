@@ -24,7 +24,6 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -91,13 +90,7 @@ class FlagPlantTest {
   }
 
   private String register(String nickname) throws Exception {
-    var response =
-        client
-            .post()
-            .uri("/api/devices")
-            .body(Map.of("nickname", nickname))
-            .retrieve()
-            .body(JsonNode.class);
+    var response = DeviceFixture.issue(jdbc, nickname);
     String bearer = response.get("token").asString();
     var hash = MessageDigest.getInstance("SHA-256").digest(bearer.getBytes(StandardCharsets.UTF_8));
     devices.track(hash);

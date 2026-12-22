@@ -87,13 +87,7 @@ class CommunityApiTest {
   }
 
   private Member register(String name) throws Exception {
-    var issued =
-        client
-            .post()
-            .uri("/api/devices")
-            .body(Map.of("nickname", name))
-            .retrieve()
-            .body(JsonNode.class);
+    var issued = DeviceFixture.issue(jdbc, name);
     var token = issued.path("token").asString();
     var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
     devices.track(hash);

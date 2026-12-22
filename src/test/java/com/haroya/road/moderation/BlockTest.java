@@ -23,7 +23,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -289,13 +288,7 @@ class BlockTest {
   }
 
   private Member register(String name) throws Exception {
-    var issued =
-        client
-            .post()
-            .uri("/api/devices")
-            .body(Map.of("nickname", name))
-            .retrieve()
-            .body(JsonNode.class);
+    var issued = DeviceFixture.issue(jdbc, name);
     String token = issued.path("token").asString();
     var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
     devices.track(hash);

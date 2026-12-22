@@ -1,3 +1,4 @@
+import json
 import re
 import subprocess
 import tempfile
@@ -100,50 +101,73 @@ blkid() {
                 )
                 self.assertEqual(run.returncode != 0, expected == "stop")
 
-    def test_optional_tokens(self):
-        parse = section("write_tokens() {\n", "\n            }")
+    def test_optional_credentials_are_read_from_the_mounted_directory(self):
+        compose = (ROOT / "compose.yaml").read_text()
+        for name in ("APPLE_TEAM_ID", "APPLE_BUNDLE_ID", "APPLE_PRIVATE_KEY_FILE",
+                     "ODPT_TOKEN_FILE", "ODPT_CHALLENGE_TOKEN_FILE"):
+            self.assertIn(name + ":", compose)
+        self.assertNotIn("APPLE_KEY_ID: ${APPLE_KEY_ID:?}", compose)
+        self.assertIn("/keys:/run/keys:ro", compose)
+        self.assertIn("ExecStart=/opt/road/control keys", STACK)
+        self.assertIn("OnCalendar=hourly", STACK)
+        self.assertIn("systemctl enable --now road.service road-backup.timer road-keys.timer", STACK)
+
+    def test_control_keys_replaces_a_snapshot_only_after_a_successful_read(self):
+        script = section("            sync_keys() {\n", "\n            }\n            send_archive")
         with tempfile.TemporaryDirectory(dir=ROOT.parent) as directory:
-            target = Path(directory)
-            for rows, valid in [
-                ("", True),
-                ("/road/odpt/challenge-token SecureString " + "a" * 16, True),
-                ("/road/odpt/token SecureString " + "b" * 128, True),
-                (
-                    "/road/odpt/token\tSecureString\t"
-                    + "c" * 16
-                    + "\n/road/odpt/challenge-token\tSecureString\t"
-                    + "d" * 32,
-                    True,
-                ),
-                ("/road/odpt/token String " + "c" * 16, False),
-                ("/road/odpt/token SecureString " + "d" * 15, False),
-                ("/road/odpt/challenge-token SecureString " + "e" * 129, False),
-            ]:
-                script = (
-                    "set -euo pipefail\nchown() { :; }\nwrite_tokens() {\n"
-                    + parse
-                    + "\n}\nwrite_tokens"
-                )
+            keys = Path(directory, "keys")
+            keys.mkdir()
+            active = keys / "current"
+
+            def sync(rows, status=0, success=True):
+                data = {"Parameters": [
+                    {"Name": "/road/" + name, "Type": kind, "Value": value}
+                    for name, kind, value in rows
+                ]}
                 run = subprocess.run(
-                    ["bash", "-c", script],
-                    cwd=target,
-                    input=rows + "\n",
-                    capture_output=True,
-                    check=False,
-                    text=True,
+                    ["bash", "-c", """
+set -euo pipefail
+STATE=$PWD
+status=$1
+aws() { cat; return "$status"; }
+sync_keys() {
+""" + script + "\n}\nsync_keys", "keys", str(status)],
+                    input=json.dumps(data), text=True, capture_output=True, cwd=directory,
                 )
-                self.assertEqual(run.returncode == 0, valid, run.stderr)
+                self.assertEqual(run.returncode == 0, success)
                 self.assertEqual(run.stdout + run.stderr, "")
-                if valid:
-                    for name, path in (
-                        ("token", "ODPT_TOKEN"),
-                        ("challenge-token", "challenge"),
-                    ):
-                        values = {
-                            row.split()[0]: row.split()[-1] for row in rows.splitlines()
-                        }
-                        value = values.get("/road/odpt/" + name, "")
-                        self.assertEqual((target / path).read_text(), value)
+
+            secure = "SecureString"
+            sync([])
+            self.assertFalse((active / "signing.p8").exists())
+            for bad in [("odpt/token", "String", "a"*16), ("odpt/token", secure, "b"*15),
+                        ("odpt/challenge-token", secure, "c"*129), ("apple/key", "String", "x")]:
+                sync([bad], success=False)
+            sync([("odpt/token", secure, "d"*16), ("odpt/challenge-token", secure, "e"*128),
+                  ("apple/key", secure, "first\nsecond"), ("apple/key-id", "String", "B"*10)])
+            self.assertEqual((active / "signing.p8").read_text(), "first\nsecond")
+            self.assertEqual((active / "APPLE_KEY_ID").read_text(), "B"*10)
+            self.assertEqual((active / "standard").read_text(), "d"*16)
+            self.assertEqual((active / "challenge").read_text(), "e"*128)
+            original = active.resolve()
+            sync([("odpt/token", secure, "x"*16)], 1, False)
+            sync([("apple/key", secure, "changed"), ("odpt/token", secure, "?")], success=False)
+            self.assertEqual(active.resolve(), original)
+            sync([])
+            self.assertEqual((active / "signing.p8").read_text(), "first\nsecond")
+            sync([("odpt/token", secure, "x"*16), ("apple/key", secure, "DISABLED")])
+            self.assertFalse((active / "signing.p8").exists())
+            self.assertEqual((active / "standard").read_text(), "x"*16)
+            self.assertEqual((active / "challenge").read_text(), "e"*128)
+
+    def test_privacy_describes_apple_registration_and_revocation(self):
+        page = (ROOT / "site/privacy.html").read_text()
+        registration = page.split("登録と認証</dt>")[1].split("</dd>")[0]
+        for term in ("Appleでサインイン", "メールアドレスと氏名", "元に戻せない", "暗号化", "ログアウト"):
+            self.assertIn(term, registration)
+        deletion = page.split('id="deletion"')[1].split("<h2>")[0]
+        for term in ("Appleとの連携", "最長7日間", "トークンを削除"):
+            self.assertIn(term, deletion)
 
     def test_site_is_in_image_and_mounted_by_release(self):
         for page in ("index", "privacy", "terms", "contact"):

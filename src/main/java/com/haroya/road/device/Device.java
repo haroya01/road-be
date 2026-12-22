@@ -22,7 +22,7 @@ public class Device implements Persistable<UUID> {
   private UUID id;
 
   @JdbcTypeCode(SqlTypes.BINARY)
-  @Column(name = "token_hash", nullable = false, length = 32, updatable = false)
+  @Column(name = "token_hash", nullable = false, length = 32)
   private byte[] tokenHash;
 
   @Column(nullable = false, length = 12)

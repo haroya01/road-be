@@ -94,13 +94,7 @@ class SightingApiTest {
   }
 
   private String register(String nickname) throws Exception {
-    var registered =
-        client
-            .post()
-            .uri("/api/devices")
-            .body(Map.of("nickname", nickname))
-            .retrieve()
-            .body(JsonNode.class);
+    var registered = DeviceFixture.issue(jdbc, nickname);
     String bearer = registered.get("token").asString();
     marks.put(bearer, registered.get("mark").asString());
     var hash = MessageDigest.getInstance("SHA-256").digest(bearer.getBytes(StandardCharsets.UTF_8));

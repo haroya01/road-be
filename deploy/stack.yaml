@@ -32,6 +32,15 @@ Parameters:
     AllowedValues: [create, existing]
     Default: create
     Description: 계정에 GitHub OIDC 공급자가 이미 있으면 existing을 선택하세요. 없으면 create로 만듭니다.
+  AppleTeamId:
+    Type: String
+    Default: ''
+    AllowedPattern: '(^$|[A-Z0-9]{10})'
+    Description: Apple 로그인용 팀 ID입니다. 나중에 /road/apple/team-id로 설정할 수도 있습니다.
+  AppleBundleId:
+    Type: String
+    AllowedPattern: '[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*'
+    Description: Apple 로그인용 앱 번들 ID를 입력하세요.
   AppAttestAppId:
     Type: String
     AllowedPattern: '[A-Z0-9]{10}\.[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*'
@@ -124,6 +133,9 @@ Resources:
               - Effect: Allow
                 Action: ssm:GetParameters
                 Resource:
+                  - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/road/apple/key'
+                  - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/road/apple/key-id'
+                  - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/road/apple/team-id'
                   - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/road/odpt/token'
                   - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/road/odpt/challenge-token'
               - Effect: Allow
@@ -190,7 +202,7 @@ Resources:
             }
             trap 'signal FAILURE' ERR
             mode='${ServerMode}'
-            dnf install -y docker diffutils
+            dnf install -y docker diffutils python3
             volume=$(tr -d '-' <<< '${Data}')
             for _ in {1..120}; do
               device=$(lsblk -dno PATH,SERIAL | awk -v id="$volume" '$2==id {print $1}')
@@ -231,7 +243,7 @@ Resources:
               test -d /srv/road/mysql
             fi
             mkdir -p /srv/road/{runtime/releases,secrets,mysql,caddy}
-            install -d -m 750 -g 10001 /srv/road/odpt
+            install -d -m 2750 -g 10001 /srv/road/keys
             install -d -m 700 -o 10001 -g 10001 /srv/road/approvals
             for key in DB_PASSWORD root pepper; do
               file=/srv/road/secrets/$key
@@ -252,6 +264,8 @@ Resources:
             DOMAIN=${Domain}
             CONTACT=${Contact}
             SUPPORT_EMAIL=${SupportEmail}
+            APPLE_TEAM_ID=${AppleTeamId}
+            APPLE_BUNDLE_ID=${AppleBundleId}
             APP_ATTEST_APP_ID=${AppAttestAppId}
             APP_ATTEST_ENVIRONMENT=${AppAttestEnvironment}
             SETTINGS
@@ -272,22 +286,63 @@ Resources:
               bundle=$PWD/releases/$(cut -d: -f2 <<< "$IMAGE")
               export IMAGE COMPOSE_FILE="$bundle/compose.yaml" COMPOSE_PROJECT_NAME=road
             }
-            write_tokens() {
-              local name kind value standard='' challenge=''
-              while read -r name kind value; do
-                if [[ -z $name ]]; then continue; fi
-                [[ $kind == SecureString && $value =~ ^[A-Za-z0-9]{16,128}$ ]] || return 1
-                case "$name" in
-                  /road/odpt/token) standard=$value ;;
-                  /road/odpt/challenge-token) challenge=$value ;;
-                  *) return 1 ;;
-                esac
-              done
-              printf '%s' "$standard" > ODPT_TOKEN.new
-              printf '%s' "$challenge" > challenge.new
-              chown 10001:10001 ODPT_TOKEN.new challenge.new
-              mv ODPT_TOKEN.new ODPT_TOKEN
-              mv challenge.new challenge
+            sync_keys() {
+              local data
+              data=$(aws ssm get-parameters --names /road/odpt/token /road/odpt/challenge-token /road/apple/key /road/apple/key-id /road/apple/team-id --with-decryption --output json) || return 1
+              printf '%s' "$data" | python3 -c '
+            import json, os, re, shutil, sys, tempfile
+            from pathlib import Path
+            root = Path(sys.argv[1])
+            active = root / "current"
+            names = {
+                "/road/odpt/token": "standard",
+                "/road/odpt/challenge-token": "challenge",
+                "/road/apple/key": "signing.p8",
+                "/road/apple/key-id": "APPLE_KEY_ID",
+                "/road/apple/team-id": "APPLE_TEAM_ID",
+            }
+            try:
+                os.umask(0o027)
+                changes = {}
+                for item in json.load(sys.stdin)["Parameters"]:
+                    name = names[item["Name"]]
+                    value = item["Value"]
+                    identifier = name.startswith("APPLE_")
+                    if item["Type"] != "SecureString" and not (identifier and item["Type"] == "String"):
+                        sys.exit(1)
+                    if value == "DISABLED":
+                        changes[name] = None
+                    elif name == "signing.p8" and value.strip():
+                        changes[name] = value
+                    elif re.fullmatch("[A-Z0-9]{10}" if identifier else "[A-Za-z0-9]{16,128}", value):
+                        changes[name] = value
+                    else:
+                        sys.exit(1)
+                stage = Path(tempfile.mkdtemp(dir=root, prefix="set-"))
+                stage.chmod(0o2750)
+                try:
+                    for name in names.values():
+                        old = active / name
+                        new = stage / name
+                        if name in changes and changes[name] is None:
+                            continue
+                        if old.exists() and (name not in changes or old.read_text() == changes[name]):
+                            os.link(old, new)
+                        elif name in changes:
+                            new.write_text(changes[name])
+                    link = root / "next"
+                    link.unlink(missing_ok=True)
+                    link.symlink_to(stage.name)
+                    os.replace(link, active)
+                except Exception:
+                    shutil.rmtree(stage)
+                    raise
+                for previous in root.glob("set-*"):
+                    if previous != stage:
+                        shutil.rmtree(previous, ignore_errors=True)
+            except Exception:
+                sys.exit(1)
+            ' "$STATE/keys"
             }
             send_archive() {
               aws s3 cp "$1" "s3://$BACKUPS/db/$1" --only-show-errors
@@ -313,10 +368,10 @@ Resources:
               block -i road-edge -d 169.254.169.254 -m mac --mac-source 02:00:00:00:01:37
             fi
             if [[ $1 == deploy || $1 == boot ]]; then
-              data=$(aws ssm get-parameters --names /road/odpt/token /road/odpt/challenge-token --with-decryption --query 'Parameters[].[Name,Type,Value]' --output text)
-              (cd "$STATE/odpt" && write_tokens <<< "$data")
+              sync_keys || :
             fi
             case "$1" in
+              keys) sync_keys; exit ;;
               deploy)
                 case "$2" in
                   sha256:*) image="$repo@$2" ;;
@@ -395,8 +450,22 @@ Resources:
             [Install]
             WantedBy=timers.target
             UNIT
+            cat > /etc/systemd/system/road-keys.service <<'UNIT'
+            [Unit]
+            After=road.service network-online.target
+            [Service]
+            Type=oneshot
+            ExecStart=/opt/road/control keys
+            UNIT
+            cat > /etc/systemd/system/road-keys.timer <<'UNIT'
+            [Timer]
+            OnCalendar=hourly
+            Persistent=true
+            [Install]
+            WantedBy=timers.target
+            UNIT
             systemctl daemon-reload
-            systemctl enable --now road.service road-backup.timer
+            systemctl enable --now road.service road-backup.timer road-keys.timer
             initial='${InitialTag}'
             if [[ $mode == initial && -n $initial && ! -s /srv/road/runtime/current ]]; then
               ./control deploy "$initial"

@@ -2,6 +2,7 @@ package com.haroya.road.storage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.storage.api.PhotoObjects;
 import com.haroya.road.support.*;
 import java.time.*;
@@ -12,7 +13,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.client.RestClient;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
-import tools.jackson.databind.JsonNode;
 
 @IntegrationTest
 class ErasedPhotosTest {
@@ -25,12 +25,7 @@ class ErasedPhotosTest {
   @Test
   void failedPostCommitDeletionIsRetriedByTheSweep(@LocalServerPort int port) {
     var api = RestClient.create("http://localhost:" + port + "/api");
-    var user =
-        api.post()
-            .uri("/devices")
-            .body(Map.of("nickname", UUID.randomUUID().toString().substring(0, 10)))
-            .retrieve()
-            .body(JsonNode.class);
+    var user = DeviceFixture.issue(jdbc, UUID.randomUUID().toString().substring(0, 10));
     String mark = user.get("mark").asString();
     jdbc.update(
         "insert into people_flags(author,request_hash,station,title,body,created_at) select id,random_bytes(32),'s','title','body',utc_timestamp() from devices where mark=?",

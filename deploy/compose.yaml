@@ -53,8 +53,12 @@ services:
     networks: [edge, database]
     environment:
       SPRING_PROFILES_ACTIVE: prod
-      SPRING_CONFIG_IMPORT: configtree:/run/secrets/,configtree:/run/odpt/
-      ODPT_CHALLENGE_TOKEN_FILE: /run/odpt/challenge
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      ODPT_TOKEN_FILE: /run/keys/current/standard
+      ODPT_CHALLENGE_TOKEN_FILE: /run/keys/current/challenge
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      APPLE_PRIVATE_KEY_FILE: /run/keys/current/signing.p8
+      APPLE_BUNDLE_ID: ${APPLE_BUNDLE_ID:?}
       APP_ATTEST_APP_ID: ${APP_ATTEST_APP_ID:?}
       APP_ATTEST_ENVIRONMENT: ${APP_ATTEST_ENVIRONMENT:?}
       DB_URL: jdbc:mysql://db:3306/road?sslMode=REQUIRED
@@ -72,7 +76,7 @@ services:
     volumes:
       - ${STATE}/secrets/pepper:/run/secrets/pepper:ro
       - ${STATE}/secrets/DB_PASSWORD:/run/secrets/DB_PASSWORD:ro
-      - ${STATE}/odpt:/run/odpt:ro
+      - ${STATE}/keys:/run/keys:ro
       - ${STATE}/approvals:/run/road-admin
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -H \"Host: $$ROAD_API_HOST\" http://127.0.0.1:8080/actuator/health >/dev/null"]

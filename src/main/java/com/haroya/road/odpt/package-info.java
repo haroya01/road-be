@@ -1,7 +1,7 @@
 @RoadModule(
     name = "odpt",
     allowedDependencies = {},
-    exposedPackages = {},
+    exposedPackages = "com.haroya.road.odpt.api",
     tables = {"odpt_feeds"})
 package com.haroya.road.odpt;
 

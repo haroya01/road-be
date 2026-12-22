@@ -22,7 +22,6 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -40,7 +39,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.client.RestClient;
-import tools.jackson.databind.JsonNode;
 
 @IntegrationTest
 class FlagDaysTest {
@@ -73,13 +71,7 @@ class FlagDaysTest {
   }
 
   private Viewer register(String name) throws Exception {
-    var response =
-        client
-            .post()
-            .uri("/api/devices")
-            .body(Map.of("nickname", name))
-            .retrieve()
-            .body(JsonNode.class);
+    var response = DeviceFixture.issue(jdbc, name);
     token = response.get("token").asString();
     var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
     devices.track(hash);

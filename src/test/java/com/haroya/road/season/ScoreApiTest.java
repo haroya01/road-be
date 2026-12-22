@@ -64,13 +64,7 @@ class ScoreApiTest {
         RestClient.builder()
             .baseUrl("http://localhost:" + port + "/api")
             .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {});
-    var issued =
-        base.build()
-            .post()
-            .uri("/devices")
-            .body(Map.of("nickname", UUID.randomUUID().toString().substring(0, 12)))
-            .retrieve()
-            .body(JsonNode.class);
+    var issued = DeviceFixture.issue(jdbc, UUID.randomUUID().toString().substring(0, 12));
     String token = issued.get("token").asString();
     byte[] hash =
         MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));

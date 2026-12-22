@@ -27,9 +27,15 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
   public static final Set<String> METHODS =
       Set.of("HEAD", "GET", "PUT", "POST", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT");
   public static final Set<String> EXPECTED_503 =
-      Set.of("season_unavailable", "odpt_unavailable", "photo_storage_unavailable");
+      Set.of(
+          "apple_unavailable",
+          "season_unavailable",
+          "odpt_unavailable",
+          "photo_storage_unavailable");
   public static final Set<String> CODES =
       Set.of(
+          "apple_unavailable",
+          "apple_limit",
           "forbidden",
           "not_found",
           "block_target",
