@@ -13,7 +13,7 @@
   <h1>관리자 로그인</h1>
   <button th:unless="${granted}" data-passkey="/admin/auth">패스키로 로그인</button>
   <form th:if="${granted}" method="post" action="/admin/logout">
-    <p>로그인했습니다.</p>
+    <p><a href="/admin/cases">신고함 열기</a></p>
     <input type="hidden" name="_csrf" th:value="${_csrf.token}">
     <button>로그아웃</button>
   </form>

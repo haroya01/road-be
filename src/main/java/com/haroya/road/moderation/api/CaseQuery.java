@@ -9,6 +9,8 @@ import java.util.UUID;
 public interface CaseQuery {
   enum Queue {
     PENDING,
+    AUTO,
+    CLOSED,
     HIDDEN
   }
 
@@ -34,9 +36,15 @@ public interface CaseQuery {
       long version,
       HiddenBy hiddenBy,
       LocalDateTime hiddenAt,
-      List<Reason> reasons) {}
+      LocalDateTime closedAt,
+      List<Reason> reasons) {
+    public long latestRound() {
+      return pending == 0 ? round - 1 : round;
+    }
+  }
 
-  record Page(List<Summary> items, Cursor next) {}
+  record Page(
+      List<Summary> items, Cursor next, long pending, long automatic, LocalDateTime oldest) {}
 
   record Entry(long id, String reason, String note, LocalDateTime createdAt) {
     @Override
@@ -52,7 +60,15 @@ public interface CaseQuery {
 
   Page page(Queue queue, Kind kind, Cursor after);
 
-  Optional<Summary> detail(UUID number);
+  record Target(Kind kind, String key) {}
+
+  Optional<Target> target(UUID number);
+
+  default Optional<Summary> detail(UUID number) {
+    return detail(number, null);
+  }
+
+  Optional<Summary> detail(UUID number, Long round);
 
   History history(UUID number, long round, long afterId);
 }

@@ -125,11 +125,11 @@ class AdminAuthentication {
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
-  void authorizeRestore(AdminSession session, Target target) {
+  void authorizeCase(AdminSession session) {
     var operator = lock();
     var now = clock.instant();
     operator.check(session.generation, false, now);
-    session.consume(target, now);
+    require(!session.internal && session.valid(now));
   }
 
   private static String reference(Operator operator) {

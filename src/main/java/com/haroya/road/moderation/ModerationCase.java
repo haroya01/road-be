@@ -76,12 +76,15 @@ class ModerationCase {
         switch (decision) {
           case HIDE -> pendingCount > 0;
           case DISMISS -> pendingCount > 0 && hiddenBy == HiddenBy.NONE;
+          case CLOSE -> pendingCount > 0;
           case RESTORE -> hiddenBy != HiddenBy.NONE;
         };
     if (!allowed) throw ApiException.conflict("case_decision");
     var outcome = new CaseDecision(number, roundNo, decision, hiddenBy, now);
-    hiddenBy = decision == Decision.HIDE ? HiddenBy.MANUAL : HiddenBy.NONE;
-    hiddenAt = decision == Decision.HIDE ? now : null;
+    if (decision != Decision.CLOSE) {
+      hiddenBy = decision == Decision.HIDE ? HiddenBy.MANUAL : HiddenBy.NONE;
+      hiddenAt = decision == Decision.HIDE ? now : null;
+    }
     pendingCount = 0;
     firstAt = null;
     lastAt = null;
@@ -90,6 +93,10 @@ class ModerationCase {
   }
 
   Summary summary(List<Reason> reasons) {
+    return summary(reasons, null);
+  }
+
+  Summary summary(List<Reason> reasons, LocalDateTime closedAt) {
     return new Summary(
         number,
         Kind.valueOf(kind.toUpperCase(Locale.ROOT)),
@@ -102,6 +109,7 @@ class ModerationCase {
         version,
         hiddenBy,
         hiddenAt,
+        closedAt,
         List.copyOf(reasons));
   }
 }

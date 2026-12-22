@@ -1,0 +1,6 @@
+@junit | note-reaction-like | 5 | 1 | 0 | 0 | 6
+@junit | note-reaction-repeat | 5 | 0 | 0 | 0 | 5
+@junit | note-reaction-unlike | 4 | 0 | 0 | 1 | 5
+@junit | note-reaction-report | 5 | 2 | 0 | 0 | 7
+@junit | note-reaction-duplicate | 4 | 0 | 0 | 0 | 4
+@junit | note-reaction-fourth | 5 | 1 | 2 | 0 | 8
