@@ -68,7 +68,7 @@ record CommunityDraft(String line, String kind, String status, String body) {
         };
     try {
       Instant at = Instant.parse(required(access.path("at")));
-      if (at.isAfter(now) || !at.isAfter(now.minus(window))) {
+      if (at.isAfter(now.plusSeconds(60)) || !at.isAfter(now.minus(window))) {
         throw CommunityError.FORBIDDEN.exception();
       }
     } catch (DateTimeParseException e) {

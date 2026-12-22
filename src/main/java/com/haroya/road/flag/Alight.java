@@ -20,6 +20,12 @@ record Alight(String station, String line, String ride, long time, boolean verif
     FUTURE_TIME
   }
 
+  Alight atMost(Instant now) {
+    return time > now.toEpochMilli()
+        ? new Alight(station, line, ride, now.toEpochMilli(), verified)
+        : this;
+  }
+
   static Validation validate(Alight input, Map<String, Station> stations, Instant now) {
     if (input == null) {
       return Validation.MISSING;
@@ -40,6 +46,8 @@ record Alight(String station, String line, String ride, long time, boolean verif
     if (input.time <= 0) {
       return Validation.NON_POSITIVE_TIME;
     }
-    return input.time > now.toEpochMilli() ? Validation.FUTURE_TIME : Validation.VALID;
+    return input.time > now.plusSeconds(60).toEpochMilli()
+        ? Validation.FUTURE_TIME
+        : Validation.VALID;
   }
 }

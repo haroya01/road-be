@@ -1,8 +1,10 @@
 package com.haroya.road.flag;
 
+import com.haroya.road.config.UploadLimit;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.TextPolicy;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
@@ -39,16 +41,23 @@ class FlagController {
   private final FlagShelf shelf;
   private final FlagRepository flags;
   private final Clock clock;
+  private final UploadLimit uploads;
   private final JsonMapper mapper;
   private final Map<String, Station> stations;
 
   FlagController(
-      FlagRepository flags, FlagDays days, FlagShelf shelf, Clock clock, JsonMapper mapper)
+      FlagRepository flags,
+      FlagDays days,
+      FlagShelf shelf,
+      Clock clock,
+      JsonMapper mapper,
+      UploadLimit uploads)
       throws IOException {
     this.days = days;
     this.shelf = shelf;
     this.flags = flags;
     this.clock = clock;
+    this.uploads = uploads;
     this.mapper = mapper;
     stations = Station.load();
   }
@@ -67,7 +76,8 @@ class FlagController {
 
   @PostMapping(value = "/api/flags", consumes = MediaType.APPLICATION_JSON_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
-  PeopleFlag.Planted plant(CurrentDevice device, InputStream input) throws IOException {
+  PeopleFlag.Planted plant(CurrentDevice device, InputStream input, HttpServletResponse response)
+      throws IOException {
     JsonNode post = read(input, MAX_JSON_BYTES);
     if (!post.isObject()) throw FlagError.UNREADABLE.exception();
     Instant now = clock.instant();
@@ -77,18 +87,21 @@ class FlagController {
     UUID requestId = requestId(post.path("requestId"));
     String title = text(post.path("title"), TextPolicy.SINGLE_LINE, PeopleFlag.MAX_TITLE_GRAPHEMES);
     String body = text(post.path("body"), TextPolicy.MULTILINE_LF, PeopleFlag.MAX_BODY_GRAPHEMES);
-    byte[] jpeg = FlagJpeg.prepare(post.path("photo"));
-    var flag = new PeopleFlag(device.id(), requestId, claim.station(), title, body, jpeg, now);
-    try {
-      flags.insert(flag, jpeg);
-      return flag.planted(device.nickname());
-    } catch (DataIntegrityViolationException e) {
-      if (!(e.getCause() instanceof ConstraintViolationException violation)
-          || violation.getErrorCode() != 1062
-          || !"people_flags.people_flags_request".equals(violation.getConstraintName())) throw e;
-      var previous = flags.existing(device.id(), flag.requestHash());
-      if (!previous.matches(flag)) throw FlagError.CONFLICT.exception();
-      return previous.planted(device.nickname());
+    var photo = post.path("photo");
+    try (var slot = photo.isMissingNode() || photo.isNull() ? null : uploads.acquire(response)) {
+      byte[] jpeg = FlagJpeg.prepare(photo);
+      var flag = new PeopleFlag(device.id(), requestId, claim.station(), title, body, jpeg, now);
+      try {
+        flags.insert(flag, jpeg);
+        return flag.planted(device.nickname());
+      } catch (DataIntegrityViolationException e) {
+        if (!(e.getCause() instanceof ConstraintViolationException violation)
+            || violation.getErrorCode() != 1062
+            || !"people_flags.people_flags_request".equals(violation.getConstraintName())) throw e;
+        var previous = flags.existing(device.id(), flag.requestHash());
+        if (!previous.matches(flag)) throw FlagError.CONFLICT.exception();
+        return previous.planted(device.nickname());
+      }
     }
   }
 

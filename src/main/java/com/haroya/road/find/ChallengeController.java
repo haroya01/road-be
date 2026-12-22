@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class ChallengeController {
-  private static final int PER_SECOND = 10;
+  private static final int PER_SECOND = 50;
   private final ArrayDeque<Instant> issued = new ArrayDeque<>();
   private final SecureRandom random = new SecureRandom();
   private final Challenges challenges;

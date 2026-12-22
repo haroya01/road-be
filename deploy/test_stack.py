@@ -119,8 +119,8 @@ blkid() {
             keys.mkdir()
             active = keys / "current"
 
-            def sync(rows, status=0, success=True):
-                data = {"Parameters": [
+            def sync(rows, status=0, success=True, missing=(), expected=None):
+                data = {"InvalidParameters": missing, "Parameters": [
                     {"Name": "/road/" + name, "Type": kind, "Value": value}
                     for name, kind, value in rows
                 ]}
@@ -129,15 +129,29 @@ blkid() {
 set -euo pipefail
 STATE=$PWD
 status=$1
-aws() { cat; return "$status"; }
+aws() { cat; echo hidden >&2; return "$status"; }
 sync_keys() {
 """ + script + "\n}\nsync_keys", "keys", str(status)],
                     input=json.dumps(data), text=True, capture_output=True, cwd=directory,
                 )
                 self.assertEqual(run.returncode == 0, success)
-                self.assertEqual(run.stdout + run.stderr, "")
+                self.assertEqual(run.stdout, "")
+                if expected is not None:
+                    self.assertEqual(run.stderr, expected)
+                elif success:
+                    self.assertEqual(run.stderr, "")
+                elif status:
+                    self.assertEqual(run.stderr, "keys fetch_failed\n")
+                else:
+                    name, kind, value = rows[-1]
+                    reason = "wrong_type" if kind == "String" else "invalid_format"
+                    self.assertEqual(run.stderr, f"keys /road/{name} {reason}\n")
 
             secure = "SecureString"
+            sync([], missing=["hidden", "/road/apple/key"], expected="keys /road/apple/key missing\n")
+            sync([("apple/team-id", "String", "bad"), ("apple/key", "String", "bad")],
+                 success=False, expected="keys /road/apple/team-id invalid_format\nkeys /road/apple/key wrong_type\n")
+            sync([("hidden", secure, "hidden")], success=False, expected="keys snapshot_failed\n")
             sync([])
             self.assertFalse((active / "signing.p8").exists())
             for bad in [("odpt/token", "String", "a"*16), ("odpt/token", secure, "b"*15),

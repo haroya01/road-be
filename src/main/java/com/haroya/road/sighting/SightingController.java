@@ -1,6 +1,8 @@
 package com.haroya.road.sighting;
 
+import com.haroya.road.config.UploadLimit;
 import com.haroya.road.device.api.CurrentDevice;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -30,13 +32,16 @@ class SightingController {
   private final SightingRepository sightings;
   private final SightingQuery query;
   private final Clock clock;
+  private final UploadLimit uploads;
   private final Set<String> types;
 
-  SightingController(SightingRepository sightings, SightingQuery query, Clock clock)
+  SightingController(
+      SightingRepository sightings, SightingQuery query, Clock clock, UploadLimit uploads)
       throws IOException {
     this.query = query;
     this.sightings = sightings;
     this.clock = clock;
+    this.uploads = uploads;
     types =
         Set.copyOf(
             new ClassPathResource("sighting-types.txt")
@@ -74,6 +79,7 @@ class SightingController {
   @ResponseStatus(HttpStatus.CREATED)
   Sighting.Item submit(
       CurrentDevice device,
+      HttpServletResponse response,
       @RequestParam String typeId,
       @RequestPart MultipartFile photo,
       @RequestParam(required = false) String takenAt) {
@@ -82,7 +88,9 @@ class SightingController {
     var submission =
         new Sighting.Submission(
             device.id(), typeId, takenAt(takenAt, now), now.truncatedTo(ChronoUnit.MICROS));
-    return save(submission, SightingPhoto.prepare(photo));
+    try (var slot = uploads.acquire(response)) {
+      return save(submission, SightingPhoto.prepare(photo));
+    }
   }
 
   private Sighting.Item save(Sighting.Submission submission, SightingPhoto photo) {
@@ -104,9 +112,9 @@ class SightingController {
     if (value == null) return null;
     try {
       Instant taken = Instant.parse(value);
-      if (taken.isBefore(Instant.parse("1000-01-01T00:00:00Z")) || taken.isAfter(now))
-        throw SightingError.TAKEN_AT.exception();
-      return taken.truncatedTo(ChronoUnit.MICROS);
+      if (taken.isBefore(Instant.parse("1000-01-01T00:00:00Z"))
+          || taken.isAfter(now.plusSeconds(60))) throw SightingError.TAKEN_AT.exception();
+      return (taken.isAfter(now) ? now : taken).truncatedTo(ChronoUnit.MICROS);
     } catch (DateTimeParseException e) {
       throw SightingError.TAKEN_AT.exception();
     }

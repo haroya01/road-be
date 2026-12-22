@@ -41,17 +41,16 @@ class FlagDays {
   }
 
   void distribute(Viewer viewer, Instant now, List<Alight> history) {
-    if (history.isEmpty()) return;
-    if (handout.validate(now, history) != Alight.Validation.VALID) {
-      throw FlagError.SYNC_ALIGHT.exception();
-    }
+    if (history.size() > FlagHandout.MAX_HISTORY) throw FlagError.SYNC_ALIGHT.exception();
+    var valid = handout.accepted(now, history);
+    if (valid.isEmpty()) return;
     try {
-      transaction.executeWithoutResult(status -> distributeAndOpen(viewer, now, history));
+      transaction.executeWithoutResult(status -> distributeAndOpen(viewer, now, valid));
     } catch (DataIntegrityViolationException e) {
       if (!(e.getCause() instanceof ConstraintViolationException violation)
           || violation.getErrorCode() != 1062
           || !"flag_days.PRIMARY".equals(violation.getConstraintName())) throw e;
-      transaction.executeWithoutResult(status -> distributeAndOpen(viewer, now, history));
+      transaction.executeWithoutResult(status -> distributeAndOpen(viewer, now, valid));
     }
   }
 
