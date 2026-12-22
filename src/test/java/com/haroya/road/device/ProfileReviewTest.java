@@ -28,7 +28,7 @@ class ProfileReviewTest {
   @BeforeEach
   void setup(@Autowired Devices devices) {
     fixture = new DeviceFixture(jdbc);
-    var issued = devices.register("author");
+    var issued = devices.register(java.util.UUID.randomUUID(), "author");
     fixture.track(DeviceHashes.tokenHash(issued.token()));
     mark = issued.mark();
   }

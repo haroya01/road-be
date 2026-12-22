@@ -15,6 +15,7 @@
       <button class="plain">로그아웃</button>
     </form>
   </header>
+  <p th:text="${credentials}"></p>
   <section class="totals">
     <strong th:text="|미처리 ${page.pending}건|"></strong>
     <a href="/admin/cases?queue=AUTO" th:text="|자동 숨김 ${page.automatic}건|"></a>

@@ -185,7 +185,13 @@ class AdminCasesTest extends AdminWebTest {
   @Test
   void inbox() throws Exception {
     int reads = s3.reads();
-    assertThat(get(ROOT)).contains("신고가 없습니다", ">노선 글</option>", ">사람 깃발</option>");
+    assertThat(get(ROOT))
+        .contains(
+            "애플 연결 해제 키 없음 · 대기 0건",
+            "ODPT 일반 없음 · 챌린지 없음",
+            "신고가 없습니다",
+            ">노선 글</option>",
+            ">사람 깃발</option>");
     var ids = new ArrayList<String>();
     for (int i = 0; i < 21; i++) {
       ids.add(report(Kind.CARD, String.valueOf(i + 1), 0));

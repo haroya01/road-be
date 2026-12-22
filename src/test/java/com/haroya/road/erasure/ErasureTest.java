@@ -2,6 +2,7 @@ package com.haroya.road.erasure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.note.fixture.CardFixture;
@@ -30,11 +31,13 @@ class ErasureTest {
   record User(String id, String mark, String token) {}
 
   User owner, other;
+  final List<byte[]> encrypted = new ArrayList<>();
   final List<User> users = new ArrayList<>();
   final List<String> keys = new ArrayList<>();
   static final List<String> DELETE =
       List.of(
           "devices.id",
+          "apple_identities.device",
           "device_records.device",
           "monthly_scores.device",
           "all_time_scores.device",
@@ -94,7 +97,25 @@ class ErasureTest {
             """,
                 String.class))
         .containsExactlyInAnyOrderElementsOf(columns);
+    assertThat(
+            jdbc.queryForList(
+                "select column_name from information_schema.columns where table_schema=database() and table_name='apple_revocations'",
+                String.class))
+        .containsExactlyInAnyOrder("id", "ciphertext", "retry_at", "expires_at");
+    assertThat(
+            jdbc.queryForList(
+                "select column_name from information_schema.columns where table_schema=database() and table_name='apple_identities'",
+                String.class))
+        .containsExactlyInAnyOrder(
+            "subject_hash", "device", "ticket_hash", "expires_at", "ciphertext", "authorized_at");
     var tables = new HashSet<>(UNRELATED);
+    assertThat(
+            jdbc.queryForList(
+                "select column_name from information_schema.columns where table_schema=database() and table_name='apple_receipts'",
+                String.class))
+        .containsExactlyInAnyOrder("event_hash", "expires_at");
+    tables.add("apple_receipts");
+    tables.add("apple_revocations");
     tables.addAll(INDIRECT);
     columns.forEach(c -> tables.add(c.split("[.]")[0]));
     assertThat(
@@ -106,13 +127,7 @@ class ErasureTest {
 
   User user() {
     String nickname = UUID.randomUUID().toString().substring(0, 10);
-    var result =
-        client
-            .post()
-            .uri("/devices")
-            .body(Map.of("nickname", nickname))
-            .retrieve()
-            .body(JsonNode.class);
+    var result = DeviceFixture.issue(jdbc, nickname);
     var mark = result.get("mark").asString();
     var user =
         new User(
@@ -120,6 +135,13 @@ class ErasureTest {
                 "select bin_to_uuid(id) from devices where mark=?", String.class, mark),
             mark,
             result.get("token").asString());
+    byte[] ciphertext =
+        UUID.randomUUID().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    jdbc.update(
+        "insert into apple_identities(subject_hash,device,ciphertext,authorized_at) values(random_bytes(32),uuid_to_bin(?),?,1)",
+        user.id,
+        ciphertext);
+    encrypted.add(ciphertext);
     users.add(user);
     return user;
   }
@@ -164,6 +186,8 @@ class ErasureTest {
       }
     }
     for (var u : users) if (count("devices where mark=?", u.mark) > 0) erase(u);
+    for (var data : encrypted)
+      jdbc.update("delete from apple_revocations where ciphertext=?", data);
     keys.forEach(objects::delete);
   }
 
@@ -358,7 +382,7 @@ class ErasureTest {
         full,
         thumb,
         id);
-    assertThat(measuredErase(owner)).isBetween(1, 49);
+    assertThat(measuredErase(owner)).isBetween(1, 51);
     absent(owner);
     assertThat(count("ranking_reports where reporter is null and subject=uuid_to_bin(?)", other.id))
         .isOne();
@@ -456,6 +480,7 @@ class ErasureTest {
     try {
       jdbc.update("insert into stop_erasure values(uuid_to_bin(?))", owner.id);
       assertThat(erase(owner)).isEqualTo(500);
+      assertThat(count("apple_revocations where ciphertext=?", encrypted.getFirst())).isZero();
       assertThat(count("notes where id=?", root)).isOne();
       assertThat(count("flag_photos where flag=?", flag)).isOne();
       assertThat(
@@ -493,7 +518,7 @@ class ErasureTest {
   @Test
   void constantSql() throws Exception {
     int one = queries(1);
-    assertThat(one).isBetween(1, 49);
+    assertThat(one).isBetween(1, 51);
     assertThat(queries(32)).isEqualTo(one);
   }
 

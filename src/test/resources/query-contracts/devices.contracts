@@ -1,2 +1,2 @@
-@junit | device-register | 0 | 1 | 0 | 0 | 1
+@junit | device-register | 1 | 1 | 1 | 0 | 3
 @junit | device-rename | 1 | 0 | 1 | 0 | 2

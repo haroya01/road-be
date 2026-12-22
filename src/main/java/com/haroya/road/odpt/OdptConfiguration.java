@@ -33,6 +33,15 @@ class OdptConfiguration {
   }
 
   @Bean
+  OdptTokens odptTokens(
+      @Value("${ODPT_TOKEN:}") String token,
+      @Value("${ODPT_CHALLENGE_TOKEN:}") String challenge,
+      @Value("${ODPT_CHALLENGE_TOKEN_FILE:}") String file,
+      @Value("${ODPT_TOKEN_FILE:}") String standardFile) {
+    return new OdptTokens(token, challenge, standardFile, file);
+  }
+
+  @Bean
   OdptRelay odptRelay(
       Clock clock,
       ObjectMapper mapper,
@@ -40,16 +49,14 @@ class OdptConfiguration {
       FeedPolicy policy,
       OdptClient client,
       FeedStore store,
-      @Value("${ODPT_TOKEN:}") String token,
-      @Value("${ODPT_CHALLENGE_TOKEN:}") String challenge,
-      @Value("${ODPT_CHALLENGE_TOKEN_FILE:}") String file,
+      OdptTokens tokens,
       @Value("${odpt.operators:}") String operators)
       throws IOException {
     return new OdptRelay(
         clock,
         client,
         store,
-        new OdptTokens(token, challenge, file),
+        tokens,
         Operator.select(mapper, operators, environment.getProperty("ODPT_CHALLENGE_OPERATORS")),
         policy);
   }

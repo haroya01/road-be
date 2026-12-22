@@ -74,14 +74,7 @@ class RecordApiTest {
             .baseUrl("http://localhost:" + port)
             .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {})
             .build();
-    var issued =
-        client
-            .post()
-            .uri("/api/devices")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(Map.of("nickname", UUID.randomUUID().toString().substring(0, 12)))
-            .retrieve()
-            .body(JsonNode.class);
+    var issued = DeviceFixture.issue(jdbc, UUID.randomUUID().toString().substring(0, 12));
     String token = issued.path("token").asString();
     byte[] hash =
         MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));

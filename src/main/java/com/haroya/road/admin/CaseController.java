@@ -1,9 +1,11 @@
 package com.haroya.road.admin;
 
+import com.haroya.road.device.api.AppleStatus;
 import com.haroya.road.moderation.api.CaseActions.Decision;
 import com.haroya.road.moderation.api.CaseQuery;
 import com.haroya.road.moderation.api.CaseQuery.*;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
+import com.haroya.road.odpt.api.OdptStatus;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.*;
@@ -21,6 +23,8 @@ import org.springframework.web.bind.annotation.*;
 @ConditionalOnBooleanProperty("road.admin.enabled")
 @RequestMapping("/admin/cases")
 class CaseController {
+  private final AppleStatus apple;
+  private final OdptStatus odpt;
   private final CaseQuery cases;
   private final AdminCases service;
   private final Clock clock;
@@ -49,7 +53,10 @@ class CaseController {
           Decision.CLOSE,
           "종결");
 
-  CaseController(CaseQuery cases, AdminCases service, Clock clock) {
+  CaseController(
+      CaseQuery cases, AdminCases service, Clock clock, AppleStatus apple, OdptStatus odpt) {
+    this.apple = apple;
+    this.odpt = odpt;
     this.cases = cases;
     this.service = service;
     this.clock = clock;
@@ -100,6 +107,22 @@ class CaseController {
       response.setHeader("Location", "/admin/cases/" + page.items().getFirst().number());
       return null;
     }
+    var key =
+        switch (apple.key()) {
+          case MISSING -> "없음";
+          case PRESENT -> "있음";
+          case REJECTED -> "거절";
+        };
+    model.addAttribute(
+        "credentials",
+        "애플 연결 해제 키 "
+            + key
+            + " · 대기 "
+            + apple.pending()
+            + "건 · ODPT 일반 "
+            + label(odpt.standard())
+            + " · 챌린지 "
+            + label(odpt.challenge()));
     model.addAttribute("page", page);
     model.addAttribute("queue", queue.name());
     model.addAttribute("kind", kind);
@@ -116,6 +139,14 @@ class CaseController {
     if (page.next() != null)
       model.addAttribute("next", page.next().time() + "_" + page.next().number());
     return "admin/cases";
+  }
+
+  private static String label(OdptStatus.State state) {
+    return switch (state) {
+      case MISSING -> "없음";
+      case PRESENT -> "있음";
+      case REJECTED -> "거절";
+    };
   }
 
   private Cursor decode(String cursor) {

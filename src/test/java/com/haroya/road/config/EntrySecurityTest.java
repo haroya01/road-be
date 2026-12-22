@@ -14,7 +14,6 @@ import java.net.Socket;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import org.apache.catalina.connector.Connector;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,8 +36,6 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.web.authentication.ui.DefaultLoginPageGeneratingFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.web.client.RestClient;
-import tools.jackson.databind.JsonNode;
 
 @IntegrationTest
 class EntrySecurityTest {
@@ -230,14 +227,7 @@ class AdminEntrySecurityTest extends EntrySecurityTest {
   @Test
   void deviceCannotActAtEitherAdminEntrance(@Autowired JdbcTemplate jdbc) throws Exception {
     try (var devices = new DeviceFixture(jdbc)) {
-      var client = RestClient.create("http://localhost:" + port);
-      var issued =
-          client
-              .post()
-              .uri("/api/devices")
-              .body(Map.of("nickname", "entry"))
-              .retrieve()
-              .body(JsonNode.class);
+      var issued = DeviceFixture.issue(jdbc, "entry");
       String credential = issued.get("token").asString();
       devices.track(MessageDigest.getInstance("SHA-256").digest(credential.getBytes(US_ASCII)));
       String header = "Authorization: Bearer " + credential + "\r\n";

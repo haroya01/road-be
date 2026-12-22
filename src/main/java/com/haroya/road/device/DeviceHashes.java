@@ -26,7 +26,7 @@ class DeviceHashes {
     return digest(token.toString());
   }
 
-  private static byte[] digest(String value) {
+  static byte[] digest(String value) {
     try {
       return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
     } catch (NoSuchAlgorithmException e) {

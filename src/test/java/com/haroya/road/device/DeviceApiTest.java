@@ -63,8 +63,12 @@ class DeviceApiTest {
             .build();
   }
 
+  final java.util.Queue<byte[]> pending = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
   @AfterEach
   void cleanup() {
+    for (byte[] hash : pending)
+      jdbc.update("delete from apple_identities where ticket_hash=?", hash);
     devices.close();
   }
 
@@ -82,7 +86,7 @@ class DeviceApiTest {
   @RepeatedTest(2)
   void cleanupPreservesAnotherOwnersDevice() {
     try (var other = new DeviceFixture(jdbc)) {
-      var marker = post(other, Map.of("nickname", "marker")).getBody();
+      var marker = post(other, signup("marker")).getBody();
       var owned = registerToken("owned");
       devices.close();
       assertThatThrownBy(() -> authentication.require("Bearer " + owned))
@@ -124,7 +128,8 @@ class DeviceApiTest {
 
   @Test
   void deviceLifecycleAndQueries(@Autowired QueryContracts contracts) throws Exception {
-    var registration = contracts.capture("device-register", () -> register("　か\u3099🚃 "));
+    var body = signup("　か\u3099🚃 ");
+    var registration = contracts.capture("device-register", () -> post(devices, body));
     var issued = registration.value().getBody();
     String token = issued.path("token").asString();
     String mark = issued.path("mark").asString();
@@ -187,7 +192,7 @@ class DeviceApiTest {
     String length = "{\"error\":\"nickname_length\",\"max\":12}";
     assertResponse(register("🚃".repeat(13)), 400, length);
     assertResponse(rename(bearer, "　 "), 400, length);
-    assertResponse(post(devices, "{}"), 400, length);
+    assertResponse(post(devices, "{}"), 401, "{\"error\":\"unauthorized\"}");
     String control = "{\"error\":\"nickname_control\"}";
     assertResponse(register("ab\tcd"), 400, control);
     assertResponse(rename(bearer, "ab\ncd"), 400, control);
@@ -322,12 +327,29 @@ class DeviceApiTest {
   }
 
   private ResponseEntity<JsonNode> register(String nickname) {
-    return post(devices, Map.of("nickname", nickname));
+    return post(devices, signup(nickname));
+  }
+
+  private Map<String, Object> signup(String nickname) {
+    var ticket = UUID.randomUUID();
+    byte[] hash = DeviceHashes.tokenHash(ticket);
+    jdbc.update(
+        "insert into apple_identities(subject_hash,ticket_hash,expires_at,ciphertext,authorized_at) values(random_bytes(32),?,?,random_bytes(64),?)",
+        hash,
+        clock.instant().getEpochSecond() + 600,
+        clock.instant().getEpochSecond());
+    pending.add(hash);
+    return Map.of("nickname", nickname, "signupToken", ticket);
   }
 
   private ResponseEntity<JsonNode> post(DeviceFixture owner, Object body) {
     var response =
-        send(client.post().uri("/api/devices").contentType(MediaType.APPLICATION_JSON).body(body));
+        send(
+            client
+                .post()
+                .uri("/api/auth/apple/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body));
     if (response.getStatusCode().value() == 201) {
       owner.track(
           DeviceHashes.tokenHash(UUID.fromString(response.getBody().path("token").asString())));

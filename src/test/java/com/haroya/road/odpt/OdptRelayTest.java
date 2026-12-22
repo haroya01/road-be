@@ -280,6 +280,32 @@ class OdptRelayTest {
   }
 
   @Test
+  void standardFileChangesAndDenialsAreVisible(@TempDir Path dir) throws IOException {
+    var standard = dir.resolve("ordinary");
+    var challenge = dir.resolve("challenge");
+    var tokens = new OdptTokens(key, key, standard.toString(), challenge.toString());
+    var both = create(tokens, "Toei,Keio", 3000);
+    assertThat(tokens.standard().name()).isEqualTo("MISSING");
+    assertThat(tokens.challenge().name()).isEqualTo("MISSING");
+    unavailable(both::trains);
+    Files.writeString(standard, key);
+    Files.writeString(challenge, randomKey());
+    server.status = 403;
+    unavailable(both::trains);
+    assertThat(tokens.standard().name()).isEqualTo("REJECTED");
+    assertThat(tokens.challenge().name()).isEqualTo("REJECTED");
+    Files.writeString(standard, randomKey());
+    assertThat(tokens.standard().name()).isEqualTo("PRESENT");
+    assertThat(tokens.challenge().name()).isEqualTo("REJECTED");
+    server.status = 200;
+    server.body = TRAIN;
+    assertThat(both.trains().items()).hasSize(1);
+    Files.delete(standard);
+    assertThat(tokens.standard().name()).isEqualTo("MISSING");
+    unavailable(both::trains);
+  }
+
+  @Test
   void fileArrivalReplacementAndRemovalChangeAccessImmediately(
       @TempDir Path dir, CapturedOutput output) throws IOException {
     Path file = dir.resolve("challenge");

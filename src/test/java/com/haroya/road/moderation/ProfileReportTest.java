@@ -498,16 +498,7 @@ class ProfileReportTest {
   }
 
   private JsonNode register(String nickname) throws Exception {
-    var response =
-        client
-            .post()
-            .uri("/api/devices")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(Map.of("nickname", nickname))
-            .retrieve()
-            .toEntity(JsonNode.class);
-    assertThat(response.getStatusCode().value()).isEqualTo(201);
-    var issued = response.getBody();
+    var issued = DeviceFixture.issue(jdbc, nickname);
     devices.track(hash(issued.path("token").asString()));
     return issued;
   }

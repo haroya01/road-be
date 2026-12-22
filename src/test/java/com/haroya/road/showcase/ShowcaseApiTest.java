@@ -84,13 +84,7 @@ class ShowcaseApiTest {
   }
 
   private JsonNode register() throws Exception {
-    var issued =
-        anonymous
-            .post()
-            .uri("/devices")
-            .body(Map.of("nickname", UUID.randomUUID().toString().substring(0, 12)))
-            .retrieve()
-            .body(JsonNode.class);
+    var issued = DeviceFixture.issue(jdbc, UUID.randomUUID().toString().substring(0, 12));
     byte[] hash =
         MessageDigest.getInstance("SHA-256")
             .digest(issued.path("token").asString().getBytes(StandardCharsets.UTF_8));

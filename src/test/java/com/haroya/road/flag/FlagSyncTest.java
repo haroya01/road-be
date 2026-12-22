@@ -77,13 +77,7 @@ class FlagSyncTest {
   }
 
   private User register(String name) throws Exception {
-    var response =
-        client
-            .post()
-            .uri("/api/devices")
-            .body(Map.of("nickname", name))
-            .retrieve()
-            .body(JsonNode.class);
+    var response = DeviceFixture.issue(jdbc, name);
     String token = response.get("token").asString();
     var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
     devices.track(hash);

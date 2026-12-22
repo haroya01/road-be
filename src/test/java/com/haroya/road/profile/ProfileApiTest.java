@@ -430,13 +430,7 @@ class ProfileApiTest {
   }
 
   private Member register(String nickname) throws Exception {
-    var issued =
-        client
-            .post()
-            .uri("/api/devices")
-            .body(Map.of("nickname", nickname))
-            .retrieve()
-            .body(JsonNode.class);
+    var issued = DeviceFixture.issue(jdbc, nickname);
     String token = issued.get("token").asString();
     var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
     devices.track(hash);

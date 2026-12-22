@@ -35,7 +35,6 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -105,13 +104,7 @@ class CardScheduleTest {
   }
 
   private String register() throws Exception {
-    var issued =
-        client
-            .post()
-            .uri("/api/devices")
-            .body(Map.of("nickname", "card" + UUID.randomUUID().toString().substring(0, 7)))
-            .retrieve()
-            .body(JsonNode.class);
+    var issued = DeviceFixture.issue(jdbc, "card" + UUID.randomUUID().toString().substring(0, 7));
     String bearer = issued.path("token").asString();
     var hash = MessageDigest.getInstance("SHA-256").digest(bearer.getBytes(UTF_8));
     devices.track(hash);
