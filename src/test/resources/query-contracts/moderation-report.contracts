@@ -1,4 +1,4 @@
-@junit | moderation-report-create | 4 | 2 | 0 | 0 | 6
+@junit | moderation-report-create | 5 | 2 | 0 | 0 | 7
 @junit | moderation-report-repeat | 3 | 0 | 0 | 0 | 3
 @junit | moderation-report-anonymous | 0 | 0 | 0 | 0 | 0
 @junit | moderation-report-unknown-token | 1 | 0 | 0 | 0 | 1
@@ -9,5 +9,5 @@
 @junit | moderation-report-targets | 1 | 0 | 0 | 0 | 1
 @junit | moderation-report-count | 1 | 0 | 0 | 0 | 1
 @junit | moderation-report-intake-repeat | 1 | 0 | 0 | 0 | 1
-@junit | moderation-report-fourth | 4 | 1 | 2 | 0 | 7
+@junit | moderation-report-fourth | 5 | 1 | 2 | 0 | 8
 @junit | moderation-report-invalid-mark | 1 | 0 | 0 | 0 | 1

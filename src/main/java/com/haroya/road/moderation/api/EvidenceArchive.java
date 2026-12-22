@@ -9,7 +9,11 @@ import java.util.UUID;
 public interface EvidenceArchive {
   void erase(CurrentDevice device);
 
-  record Original(long id, String body, String photo) {}
+  record Original(long id, String body, String photo, boolean visiblePhoto) {
+    public Original(long id, String body, String photo) {
+      this(id, body, photo, true);
+    }
+  }
 
   record Evidence(String body, int photos) {}
 

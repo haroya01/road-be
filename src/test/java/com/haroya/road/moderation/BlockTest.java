@@ -313,8 +313,16 @@ class BlockTest {
     var response = contracts.capture(id, () -> request(GET, viewer.token(), LIST + query)).value();
     assertThat(response.getStatusCode().value()).isEqualTo(200);
     var body = response.getBody();
-    assertThat(body.propertyNames()).containsExactlyInAnyOrder("marks", "nextCursor");
+    assertThat(body.propertyNames()).containsExactlyInAnyOrder("marks", "nextCursor", "people");
     assertThat(body.get("marks")).isEqualTo(json.valueToTree(marks));
+    assertThat(body.path("people").size()).isEqualTo(marks.size());
+    for (int i = 0; i < marks.size(); i++) {
+      var person = body.path("people").get(i);
+      assertThat(person.propertyNames()).containsExactlyInAnyOrder("mark", "nickname");
+      assertThat(person.path("mark").asString()).isEqualTo(marks.get(i));
+      if (marks.get(i).equals(other.mark()))
+        assertThat(person.path("nickname").asString()).isEqualTo("author");
+    }
     var cursor = body.get("nextCursor");
     if (!hasNext) {
       assertThat(cursor.isNull()).isTrue();

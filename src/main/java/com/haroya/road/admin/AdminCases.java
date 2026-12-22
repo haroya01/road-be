@@ -8,7 +8,6 @@ import com.haroya.road.moderation.api.CaseActions.Decision;
 import com.haroya.road.moderation.api.CaseQuery;
 import com.haroya.road.moderation.api.CaseQuery.*;
 import com.haroya.road.moderation.api.EvidenceArchive;
-import com.haroya.road.moderation.api.ReportIntake.Kind;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.util.UUID;
@@ -59,7 +58,7 @@ class AdminCases {
     }
   }
 
-  record Material(Source source, boolean archived, int photos) {}
+  record Material(Source source, boolean archived) {}
 
   private Material material(UUID number, Source source) {
     if (source.gone()) {
@@ -67,13 +66,11 @@ class AdminCases {
       if (copy.isPresent()) {
         var e = copy.get();
         return new Material(
-            new Source(
-                "탈퇴 계정 신고 보관본", e.body(), e.photos() > 0, false, CaseSources.Availability.GONE),
-            true,
-            e.photos());
+            new Source("삭제된 원문 신고 보관본", e.body(), e.photos(), false, CaseSources.Availability.GONE),
+            true);
       }
     }
-    return new Material(source, false, source.photo() ? 1 : 0);
+    return new Material(source, false);
   }
 
   private static boolean allowed(Summary item, Material material, Decision action) {
@@ -182,12 +179,11 @@ class AdminCases {
     var target = cases.target(number).orElseThrow(Missing::new);
     var source = sources.read(target.kind(), target.key(), true);
     boolean archived = source.gone();
-    if (!archived && (position != 0 || target.kind() != Kind.FLAG)) throw new Missing();
     var item = locked(number, version, target);
     var image =
         archived
             ? archive.photo(number, position).orElseThrow(Missing::new)
-            : sources.photo(item.target());
+            : sources.photo(item.kind(), item.target(), position);
     audit.persist(number.toString(), "VIEW_PHOTO", "EVIDENCE", state(item), "VIEWED");
     return image;
   }

@@ -34,12 +34,6 @@ class DatabaseDeviceDirectory implements DeviceDirectory {
         .map(entry -> new Author(entry.id(), entry.nickname(), entry.mark()));
   }
 
-  @Override
-  public boolean profileVisible(UUID owner, UUID viewer) {
-    return owner.equals(viewer)
-        || repository.findEntryById(owner).filter(entry -> visible(entry, viewer)).isPresent();
-  }
-
   private static boolean visible(Entry entry, UUID viewer) {
     return !entry.moderationHidden() || entry.id().equals(viewer);
   }

@@ -1,4 +1,4 @@
-@junit | community-moderation-delete | 2 | 0 | 0 | 1 | 3
+@junit | community-moderation-delete | 4 | 0 | 0 | 1 | 5
 @junit | community-moderation-forbidden | 2 | 0 | 0 | 0 | 2
 @junit | community-moderation-block | 6 | 1 | 0 | 0 | 7
 @junit | community-moderation-block-repeat | 6 | 0 | 0 | 0 | 6

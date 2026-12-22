@@ -59,7 +59,9 @@ class Blocks implements BlockList {
     return blocks.existsEitherWay(first, second);
   }
 
-  record Page(List<String> marks, String nextCursor) {}
+  record Person(String mark, String nickname) {}
+
+  record Page(List<String> marks, List<Person> people, String nextCursor) {}
 
   @Transactional(readOnly = true)
   Page page(CurrentDevice device, String cursor, int limit) {
@@ -68,7 +70,11 @@ class Blocks implements BlockList {
     var rows = blocks.page(device.id(), after, limit + 1);
     var page = rows.subList(0, Math.min(rows.size(), limit));
     var ids = page.stream().map(BlockCursor::blocked).toList();
-    var marks = devices.findAll(ids).stream().map(DeviceDirectory.Author::mark).toList();
-    return new Page(marks, rows.size() > limit ? page.getLast().encode() : null);
+    var people =
+        devices.findAll(ids).stream().map(a -> new Person(a.mark(), a.nickname())).toList();
+    return new Page(
+        people.stream().map(Person::mark).toList(),
+        people,
+        rows.size() > limit ? page.getLast().encode() : null);
   }
 }

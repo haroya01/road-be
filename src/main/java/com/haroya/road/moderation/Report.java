@@ -39,6 +39,9 @@ class Report {
   @Column(length = MAX_NOTE_GRAPHEMES * TextPolicy.CODE_POINT_LIMIT_MULTIPLIER)
   private String note;
 
+  @Column(length = 12)
+  private String reportedNickname;
+
   @Column(nullable = false)
   private LocalDateTime createdAt;
 
@@ -58,7 +61,9 @@ class Report {
       String reason,
       String note,
       LocalDateTime createdAt,
-      long roundNo) {
+      long roundNo,
+      String reportedNickname) {
+    this.reportedNickname = reportedNickname;
     this.roundNo = roundNo;
     this.reporter = reporter;
     this.kind = kind;

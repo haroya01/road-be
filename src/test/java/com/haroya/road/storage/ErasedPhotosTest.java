@@ -79,6 +79,10 @@ class ErasedPhotosTest {
           number,
           key,
           LocalDateTime.ofInstant(now, ZoneOffset.UTC));
+      jdbc.update(
+          "insert into reports(reporter,kind,target,reason,note,created_at) values(null,'flag',?,'spam','memo',?)",
+          number,
+          LocalDateTime.ofInstant(now, ZoneOffset.UTC));
       clock.set(now.plus(Duration.ofDays(120)));
       cleanup.run();
       assertThat(s3.keys(key)).containsExactly(key);
@@ -93,10 +97,19 @@ class ErasedPhotosTest {
       clock.set(boundary.minusMillis(1));
       cleanup.run();
       assertThat(s3.keys(key)).containsExactly(key);
+      assertThat(
+              jdbc.queryForObject("select note from reports where target=?", String.class, number))
+          .isEqualTo("memo");
       clock.set(boundary);
       s3.failNext(DeleteObjectRequest.class);
       cleanup.run();
       assertThat(rows(number)).isZero();
+      assertThat(
+              jdbc.queryForObject(
+                  "select reason from reports where target=? and note is null",
+                  String.class,
+                  number))
+          .isEqualTo("spam");
       assertThat(s3.keys(key)).containsExactly(key);
       cleanup.run();
       assertThat(s3.keys(key)).isEmpty();
@@ -111,6 +124,7 @@ class ErasedPhotosTest {
       cleanup.run();
       assertThat(rows(number)).isZero();
     } finally {
+      jdbc.update("delete from reports where target=?", number);
       jdbc.update("delete from moderation_decisions where case_number=uuid_to_bin(?)", number);
       jdbc.update("delete from moderation_cases where case_number=uuid_to_bin(?)", number);
       objects.delete(key);

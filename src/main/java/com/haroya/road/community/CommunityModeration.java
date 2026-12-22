@@ -1,5 +1,6 @@
 package com.haroya.road.community;
 
+import com.haroya.road.community.api.PostErasure;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
@@ -21,14 +22,17 @@ class CommunityModeration {
   private final ReportIntake reports;
   private final Clock clock;
   private final DeviceLifecycle lifecycle;
+  private final PostErasure erasure;
 
   CommunityModeration(
+      PostErasure erasure,
       DeviceLifecycle lifecycle,
       CommunityPostRepository posts,
       CommunityBlockRepository anonymousBlocks,
       BlockList blocks,
       ReportIntake reports,
       Clock clock) {
+    this.erasure = erasure;
     this.lifecycle = lifecycle;
     this.posts = posts;
     this.anonymousBlocks = anonymousBlocks;
@@ -40,6 +44,7 @@ class CommunityModeration {
   void delete(CurrentDevice device, long id) {
     var post = lockActive(id);
     if (!post.author().equals(device.id())) throw CommunityError.FORBIDDEN.exception();
+    erasure.preserveThread(id);
     posts.delete(post);
   }
 

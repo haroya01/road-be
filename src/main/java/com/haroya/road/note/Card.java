@@ -87,16 +87,17 @@ class Card {
     return Arrays.equals(fingerprint, value);
   }
 
-  record Receipt(long id, String status, Instant publishAt) {}
+  record Receipt(long id, String status, Instant publishAt, boolean hidden) {}
 
-  record Publication(long id, LocalDateTime publishAt) {
+  record Publication(long id, LocalDateTime publishAt, boolean moderationHidden) {
     Receipt receipt(Instant now) {
       Instant publication = publishAt.toInstant(ZoneOffset.UTC);
-      return new Receipt(id, now.isBefore(publication) ? "scheduled" : "published", publication);
+      return new Receipt(
+          id, now.isBefore(publication) ? "scheduled" : "published", publication, moderationHidden);
     }
   }
 
   Receipt receipt(Instant now) {
-    return new Publication(id, publishAt).receipt(now);
+    return new Publication(id, publishAt, moderationHidden).receipt(now);
   }
 }

@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class QuestRankings {
   static final String CATEGORY = "monthlyQuests";
-  private static final int MINIMUM = 100;
+  static final int MINIMUM = 100;
   private static final String PARTICIPANTS =
       """
       from MonthlyScore s

@@ -121,6 +121,7 @@ final class OdptRelay {
   record Result<T>(
       String source,
       boolean complete,
+      List<String> missing,
       @JsonProperty("dc:date") Instant date,
       List<T> items,
       @JsonInclude(JsonInclude.Include.NON_NULL) Instant nextUpdateAt) {}
@@ -133,7 +134,8 @@ final class OdptRelay {
         source(batches.data().keySet()),
         List.copyOf(batches.data().values()),
         clock.instant(),
-        policy.once());
+        policy.once(),
+        batches.missing());
   }
 
   private TrainBoard.Batch trains(Feed feed) {
@@ -268,7 +270,7 @@ final class OdptRelay {
               .toList();
       filtered.put(batch.getKey(), items);
     }
-    return result(new Batches<>(filtered, batches.complete()), Notice::date, nextUpdateAt);
+    return result(new Batches<>(filtered, batches.missing()), Notice::date, nextUpdateAt);
   }
 
   private FeedCache.Entry<List<Notice>> notices(Feed feed) {
@@ -389,7 +391,7 @@ final class OdptRelay {
     return new FeedCache.Entry<>(next.value(), next.freshUntil());
   }
 
-  private record Batches<T>(Map<Feed, T> data, boolean complete) {}
+  private record Batches<T>(Map<Feed, T> data, List<String> missing) {}
 
   private <T> Batches<T> fetch(
       FeedType type, Predicate<Operator> requested, Function<Feed, T> get) {
@@ -403,39 +405,38 @@ final class OdptRelay {
     var selected = candidates.stream().filter(feed -> requested.test(feed.operator())).toList();
     var active = selected.stream().filter(Feed::available).toList();
     if (!selected.isEmpty() && active.isEmpty()) throw UNAVAILABLE.exception();
-    if (active.isEmpty()) return new Batches<>(Map.of(), true);
+    if (active.isEmpty()) return new Batches<>(Map.of(), List.of());
     var results = new LinkedHashMap<Feed, T>();
     if (active.size() == 1) {
       var feed = active.getFirst();
       results.put(feed, get.apply(feed));
     } else {
-      fetchParallel(type, active, get, results);
+      fetchParallel(active, get, results);
     }
     Instant finished = clock.instant();
     results.keySet().removeIf(feed -> !policy.allows(feed.operator(), finished));
     if (results.isEmpty()) throw UNAVAILABLE.exception();
-    boolean complete =
-        type != FeedType.NOTICES
-            || selected.stream()
-                .filter(feed -> !feed.token().isBlank() && policy.allows(feed.operator(), finished))
-                .allMatch(results::containsKey);
-    return new Batches<>(Collections.unmodifiableMap(results), complete);
+    var missing =
+        selected.stream()
+            .filter(feed -> !feed.token().isBlank() && policy.allows(feed.operator(), finished))
+            .filter(feed -> !results.containsKey(feed))
+            .map(feed -> feed.operator().id())
+            .toList();
+    return new Batches<>(Collections.unmodifiableMap(results), missing);
   }
 
   private static <T> void fetchParallel(
-      FeedType type, List<Feed> active, Function<Feed, T> get, Map<Feed, T> results) {
+      List<Feed> active, Function<Feed, T> get, Map<Feed, T> results) {
     try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
       var calls = new LinkedHashMap<Feed, CompletableFuture<T>>();
       for (var feed : active) {
         calls.put(feed, CompletableFuture.supplyAsync(() -> get.apply(feed), workers));
       }
       for (var call : calls.entrySet()) {
-        var feed = call.getKey();
         try {
-          results.put(feed, call.getValue().join());
+          results.put(call.getKey(), call.getValue().join());
         } catch (CompletionException e) {
           if (!(e.getCause() instanceof ApiException)) throw UNAVAILABLE.exception();
-          if (type == FeedType.FARES && feed.available()) throw UNAVAILABLE.exception();
         }
       }
     }
@@ -463,7 +464,13 @@ final class OdptRelay {
             .filter(Objects::nonNull)
             .max(Comparator.naturalOrder())
             .orElse(null);
-    return new Result<>(source(batches.keySet()), response.complete(), latest, items, nextUpdateAt);
+    return new Result<>(
+        source(batches.keySet()),
+        response.missing().isEmpty(),
+        response.missing(),
+        latest,
+        items,
+        nextUpdateAt);
   }
 
   static Instant instant(JsonNode row, String name) {

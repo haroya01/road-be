@@ -1,6 +1,5 @@
 package com.haroya.road.sighting;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -59,8 +58,6 @@ class Sighting {
   long id() {
     return id;
   }
-
-  record PublicItem(@JsonFormat(shape = JsonFormat.Shape.STRING) long id, String typeId) {}
 
   record Item(
       String id,

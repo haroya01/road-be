@@ -789,7 +789,8 @@ class CardScheduleTest {
   private static JsonNode created(ResponseEntity<JsonNode> response) {
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     var receipt = response.getBody();
-    assertThat(receipt.propertyNames()).containsExactlyInAnyOrder("id", "status", "publishAt");
+    assertThat(receipt.propertyNames())
+        .containsExactlyInAnyOrder("id", "status", "publishAt", "hidden");
     assertThat(receipt.get("status").asString()).isEqualTo("scheduled");
     return receipt;
   }

@@ -69,12 +69,22 @@ class S3CardImageStore implements CardImageStore, PhotoIndex {
   }
 
   @Override
-  public void deleteAfterCommit(long cardId) {
-    var keys =
-        em.createQuery("select i.objectKey from StoredImage i where i.cardId=:id", String.class)
-            .setParameter("id", cardId)
-            .getResultList();
-    objects.deleteAfterCommit(keys);
+  public Optional<byte[]> forReview(long cardId, int position) {
+    if (position < 0) return Optional.empty();
+    return Optional.ofNullable(
+            em.createQuery(
+                    """
+      select i.objectKey from StoredImage i join Card c on c.id=i.cardId
+      where c.id=:id and c.publishAt<=:now and i.role=:role and i.position=:position
+        and (i.role='front' or (c.showPhotos=true and i.position<c.backPhotoCount))
+      """,
+                    String.class)
+                .setParameter("id", cardId)
+                .setParameter("now", LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))
+                .setParameter("role", position == 0 ? "front" : "back")
+                .setParameter("position", position == 0 ? 0 : position - 1)
+                .getSingleResultOrNull())
+        .flatMap(objects::get);
   }
 
   @Override

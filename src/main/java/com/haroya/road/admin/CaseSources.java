@@ -19,7 +19,7 @@ class CaseSources {
   }
 
   record Source(
-      String scope, String content, boolean photo, boolean hidden, Availability availability) {
+      String scope, String content, int photos, boolean hidden, Availability availability) {
     boolean gone() {
       return availability == Availability.GONE;
     }
@@ -62,7 +62,7 @@ class CaseSources {
                           new Source(
                               "공개 프로필과 작성자 이름",
                               p.nickname(),
-                              false,
+                              0,
                               p.moderationHidden(),
                               Availability.AVAILABLE));
           case COMMUNITY ->
@@ -70,11 +70,11 @@ class CaseSources {
                   .map(
                       p -> {
                         if (!clock.instant().isBefore(p.expiresAt()))
-                          return new Source("공개 종료", null, false, p.hidden(), Availability.GONE);
+                          return new Source("공개 종료", null, 0, p.hidden(), Availability.GONE);
                         return new Source(
                             p.reply() ? "노선 답글 · 부모 글의 공개 조건 적용" : "노선 글과 답글",
                             p.body(),
-                            false,
+                            0,
                             p.hidden(),
                             Availability.AVAILABLE);
                       });
@@ -86,13 +86,18 @@ class CaseSources {
                       .map(f -> flag(content(f.title(), f.body()), f.hasPhoto(), f.hidden()));
           case CARD ->
               lock
-                  ? cards.lock(id(target)).map(h -> card(null, h))
+                  ? cards.lock(id(target)).map(h -> card(null, 0, h))
                   : cards
                       .inspect(id(target))
-                      .map(c -> card(content(c.setLabel(), c.message()), c.moderationHidden()));
+                      .map(
+                          c ->
+                              card(
+                                  content(c.setLabel(), c.message()),
+                                  1 + (c.showPhotos() ? c.backPhotoCount() : 0),
+                                  c.moderationHidden()));
           case NOTE -> (lock ? notes.lock(id(target)) : notes.inspect(id(target))).map(this::note);
         };
-    return source.orElseGet(() -> new Source("대상 없음", null, false, false, Availability.GONE));
+    return source.orElseGet(() -> new Source("대상 없음", null, 0, false, Availability.GONE));
   }
 
   private String content(String title, String body) {
@@ -100,17 +105,18 @@ class CaseSources {
   }
 
   private Source flag(String content, boolean photo, boolean hidden) {
-    return new Source("사람 깃발과 사진 · 개인 숨김 유지", content, photo, hidden, Availability.AVAILABLE);
+    return new Source(
+        "사람 깃발과 사진 · 개인 숨김 유지", content, photo ? 1 : 0, hidden, Availability.AVAILABLE);
   }
 
-  private Source card(String content, boolean hidden) {
+  private Source card(String content, int photos, boolean hidden) {
     return new Source(
-        hidden ? "카드 · 숨김" : "카드 · 공개", content, false, hidden, Availability.AVAILABLE);
+        hidden ? "카드 · 숨김" : "카드 · 공개", content, photos, hidden, Availability.AVAILABLE);
   }
 
   private Source note(NoteReview.Detail detail) {
     String scope = (detail.reply() ? "답글" : "원글") + (detail.hidden() ? " · 숨김" : " · 공개");
-    return new Source(scope, detail.body(), false, detail.hidden(), Availability.AVAILABLE);
+    return new Source(scope, detail.body(), 0, detail.hidden(), Availability.AVAILABLE);
   }
 
   void setHidden(Kind kind, String target, boolean hidden) {
@@ -123,8 +129,12 @@ class CaseSources {
     }
   }
 
-  byte[] photo(String target) {
-    return flags.photo(id(target)).orElseThrow(AdminCases.Missing::new);
+  byte[] photo(Kind kind, String target, int position) {
+    if (kind == Kind.FLAG && position == 0)
+      return flags.photo(id(target)).orElseThrow(AdminCases.Missing::new);
+    if (kind == Kind.CARD)
+      return cards.photo(id(target), position).orElseThrow(AdminCases.Missing::new);
+    throw new AdminCases.Missing();
   }
 
   private long id(String target) {
