@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf" th:content="${_csrf.token}">
+  <title>사람</title>
+  <link rel="stylesheet" href="/admin/assets/auth.css">
+  <script defer src="/admin/assets/passkey.js"></script>
+</head>
+<body class="desk">
+<nav th:replace="~{admin/menu :: menu('people')}"></nav>
+<main th:with="path=|/admin/people/${person.id}|">
+  <header>
+    <a href="/admin/people">‹ 사람</a>
+  </header>
+  <div class="split">
+  <section>
+  <h1 th:text="${person.nickname}"></h1>
+  <p th:text="${person.suspended} ? '정지' : '이용 중'"></p>
+  <small th:text="|가입 ${labels.time(person.joinedAt)}|"></small>
+  <small th:if="${person.hidden}">프로필 숨김</small>
+  <small th:if="${person.suspended}" th:text="|정지 ${labels.time(person.suspendedAt)} · ${labels.reason(person.reason)}|"></small>
+  </section>
+  <aside>
+  <form class="decision" th:unless="${person.suspended}" method="post" th:attr="action=|${path}/suspend|">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <input type="hidden" name="version" value="0">
+    <input type="hidden" name="action" value="SUSPEND">
+    <p>글·카드·깃발·신고·좋아요를 할 수 없고, 올린 것이 다른 사람에게 보이지 않습니다. 계정을 지우고 다시 가입할 수도 없습니다.</p>
+    <label>정지 사유
+      <select name="reason" required>
+        <option value="">사유 선택</option>
+        <option th:each="reason : ${reasons}" th:value="${reason}" th:text="${labels.reason(reason)}"></option>
+      </select>
+    </label>
+    <button type="button" value="HIDE" data-passkey="/admin/reauth">패스키 확인 후 정지</button>
+  </form>
+  <form class="decision" th:if="${person.suspended}" method="post" th:attr="action=|${path}/lift|">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <input type="hidden" name="version" value="0">
+    <input type="hidden" name="action" value="LIFT">
+    <input type="hidden" name="reason" value="REVIEWED">
+    <p>정지를 풀면 올린 것이 다시 보입니다. 따로 숨긴 것은 숨긴 채로 둡니다.</p>
+    <button type="button" data-passkey="/admin/reauth">패스키 확인 후 풀기</button>
+  </form>
+  <p role="status"></p>
+  </aside>
+  </div>
+</main>
+</body>
+</html>

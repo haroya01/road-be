@@ -703,15 +703,21 @@ class CardScheduleTest {
 
   @Test
   void signedLifetimeMustFitS3Limits(@Autowired java.time.Clock time) throws Exception {
-    assertThatThrownBy(() -> new S3CardImageStore(em, objects, time, Duration.ofMillis(999)))
+    assertThatThrownBy(
+            () ->
+                new S3CardImageStore(
+                    em, objects, time, Duration.ofMillis(999), () -> java.util.Set.of()))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(
-            () -> new S3CardImageStore(em, objects, time, Duration.ofDays(7).plusSeconds(1)))
+            () ->
+                new S3CardImageStore(
+                    em, objects, time, Duration.ofDays(7).plusSeconds(1), () -> java.util.Set.of()))
         .isInstanceOf(IllegalArgumentException.class);
     var receipt = created(post(token, 0));
     long id = receipt.get("id").asLong();
     clock.set(Instant.parse(receipt.get("publishAt").asString()));
-    var shortLived = new S3CardImageStore(em, objects, time, Duration.ofSeconds(1));
+    var shortLived =
+        new S3CardImageStore(em, objects, time, Duration.ofSeconds(1), () -> java.util.Set.of());
     assertThat(shortLived.presign(id, "thumb", 0).orElseThrow().getQuery())
         .contains("X-Amz-Expires=1&");
   }

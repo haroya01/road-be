@@ -29,6 +29,7 @@ class AdminSecurity {
       "/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   private static final String CASE_PATH = "/admin/cases" + NUMBER;
   private static final String NOTICE_PATH = "/admin/notices" + NUMBER;
+  private static final String PERSON_PATH = "/admin/people" + NUMBER;
   private static final Set<String> PUBLIC =
       Set.of(
           "/admin/auth/options",
@@ -112,14 +113,19 @@ class AdminSecurity {
             && get
             && (path.equals("/admin/cases")
                 || path.matches(CASE_PATH)
+                || path.matches(CASE_PATH + "/author")
                 || path.equals("/admin/notices")
-                || path.matches(NOTICE_PATH));
+                || path.matches(NOTICE_PATH)
+                || path.equals("/admin/stats")
+                || path.equals("/admin/people")
+                || path.matches(PERSON_PATH));
     boolean submit =
         !internal
             && request.getMethod().equals("POST")
             && (path.matches(CASE_PATH + "/(decision|photo)")
                 || path.equals("/admin/notices")
-                || path.matches(NOTICE_PATH + "/(test|send)"));
+                || path.matches(NOTICE_PATH + "/(test|send)")
+                || path.matches(PERSON_PATH + "/(suspend|lift)"));
     boolean post =
         submit
             || (request.getMethod().equals("POST")

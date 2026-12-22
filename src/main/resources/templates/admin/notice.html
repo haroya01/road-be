@@ -8,12 +8,15 @@
   <link rel="stylesheet" href="/admin/assets/auth.css">
   <script defer src="/admin/assets/passkey.js"></script>
 </head>
-<body class="cases">
+<body class="desk">
+<nav th:replace="~{admin/menu :: menu('notices')}"></nav>
 <main th:with="path=|/admin/notices/${item.id}|">
   <header>
     <a href="/admin/notices">‹ 알림</a>
     <a th:href="${path}">최신 상태</a>
   </header>
+  <div class="split">
+  <section>
   <h1 th:text="${labels.state(item.state)}"></h1>
   <article class="push" lang="ja">
     <strong th:text="${item.title}"></strong>
@@ -24,6 +27,8 @@
   <small th:if="${item.startedAt != null}" th:text="|시작 ${labels.time(item.startedAt)}|"></small>
   <small th:if="${item.finishedAt != null}" th:text="|끝 ${labels.time(item.finishedAt)}|"></small>
   <p role="alert" th:if="${item.state.name() == 'STOPPED'}">애플이 푸시 키를 거절해 멈췄습니다. 키를 확인한 뒤 새로 써서 보내세요.</p>
+  </section>
+  <aside>
   <form class="decision" th:if="${ready}" method="post" th:attr="action=|${path}/test|">
     <input type="hidden" name="_csrf" th:value="${_csrf.token}">
     <label>먼저 받을 사람의 닉네임<input name="nickname" required maxlength="12" autocomplete="off" th:value="${nickname}"></label>
@@ -40,6 +45,8 @@
   </form>
   <p th:unless="${ready}">애플 푸시 키가 들어오면 여기서 보낼 수 있습니다.</p>
   <p role="status"></p>
+  </aside>
+  </div>
 </main>
 </body>
 </html>

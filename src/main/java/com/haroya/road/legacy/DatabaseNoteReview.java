@@ -3,6 +3,7 @@ package com.haroya.road.legacy;
 import com.haroya.road.legacy.api.NoteReview;
 import jakarta.persistence.EntityManager;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,12 @@ class DatabaseNoteReview implements NoteReview {
   @Override
   public Optional<Detail> lock(long id) {
     return query.lockRoot(id).flatMap(root -> query.lockTarget(root, id)).map(Note::detail);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<UUID> author(long id) {
+    return Optional.ofNullable(em.find(Note.class, id)).map(Note::deviceId);
   }
 
   @Override

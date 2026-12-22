@@ -1,0 +1,234 @@
+package com.haroya.road.admin;
+
+import static com.haroya.road.admin.VirtualPasskey.*;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.haroya.road.device.api.Suspensions;
+import com.haroya.road.moderation.api.ReportIntake;
+import com.haroya.road.moderation.api.ReportIntake.Kind;
+import com.haroya.road.moderation.fixture.ReportFixture;
+import com.haroya.road.support.IntegrationTest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+
+@IntegrationTest
+@TestPropertySource(
+    properties = {
+      "road.admin.enabled=true",
+      "road.admin.host=admin.test",
+      "road.admin.internal-port=0",
+      "road.admin.approval-dir=build/approval-test"
+    })
+class PeopleTest extends AdminWebTest {
+  @Autowired Suspensions suspensions;
+  @Autowired ReportIntake reports;
+  @Autowired TransactionTemplate tx;
+  final List<UUID> people = new ArrayList<>();
+  VirtualPasskey passkey;
+  Browser browser;
+
+  @BeforeEach
+  void setup() throws Exception {
+    clock.set(start);
+    var inside = new Browser(true);
+    inside.approve(
+        issue(
+            "NEW"
+                    .equals(
+                        jdbc.queryForObject(
+                            "select state from admin_operator where id=1", String.class))
+                ? "INITIAL"
+                : "RECOVER"),
+        200);
+    inside.page();
+    passkey = new VirtualPasskey();
+    for (String path : List.of("/enroll/register", "/enroll/confirm"))
+      inside.exchange(path + "/verify", passkey.answer(inside.options(path), INTERNAL, true), 204);
+    browser = login();
+  }
+
+  Browser login() throws Exception {
+    var next = new Browser(false);
+    next.exchange(
+        "/admin/auth/verify", passkey.answer(next.options("/admin/auth"), PUBLIC, true), 204);
+    next.page();
+    return next;
+  }
+
+  @AfterEach
+  void cleanup() {
+    for (var id : people) {
+      jdbc.update("delete from apple_bans where subject_hash=unhex(sha2(?,256))", id.toString());
+      ReportFixture.cleanup(jdbc, id);
+      jdbc.update("delete from notes where device_id=uuid_to_bin(?)", id.toString());
+      jdbc.update("delete from apple_identities where device=uuid_to_bin(?)", id.toString());
+      jdbc.update("delete from devices where id=uuid_to_bin(?)", id.toString());
+    }
+  }
+
+  record Person(UUID id, String bearer, String mark) {}
+
+  Person person(String nickname) {
+    var id = UUID.randomUUID();
+    people.add(id);
+    String bearer = UUID.randomUUID().toString();
+    String mark = id.toString().replace("-", "").substring(0, 16);
+    jdbc.update(
+        "insert into devices(id,token_hash,nickname,nickname_key,mark,created_at) values(uuid_to_bin(?),unhex(sha2(?,256)),?,?,?,?)",
+        id.toString(),
+        bearer,
+        nickname,
+        nickname,
+        mark,
+        java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
+    jdbc.update(
+        "insert into apple_identities(subject_hash,device,authorized_at) values(unhex(sha2(?,256)),uuid_to_bin(?),1)",
+        id.toString(),
+        id.toString());
+    return new Person(id, bearer, mark);
+  }
+
+  long note(Person author) {
+    jdbc.update(
+        "insert into notes(device_id,station_id,category,body,created_at) values(uuid_to_bin(?),'s000001','chat','hello',?)",
+        author.id().toString(),
+        java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
+    return jdbc.queryForObject(
+        "select max(id) from notes where device_id=uuid_to_bin(?)",
+        Long.class,
+        author.id().toString());
+  }
+
+  ResponseEntity<JsonNode> api(HttpMethod method, String path, String bearer, Object body) {
+    var request =
+        RestClient.builder()
+            .defaultStatusHandler(HttpStatusCode::isError, (q, r) -> {})
+            .build()
+            .method(method)
+            .uri("http://localhost:" + port + path)
+            .contentType(MediaType.APPLICATION_JSON);
+    if (body != null) request.body(body);
+    if (bearer != null) request.headers(h -> h.setBearerAuth(bearer));
+    return request.retrieve().toEntity(JsonNode.class);
+  }
+
+  int notes(String bearer) {
+    return api(HttpMethod.GET, "/api/notes?stations=s000001", bearer, null)
+        .getBody()
+        .path("notes")
+        .size();
+  }
+
+  void confirm(UUID id, String action, String reason) throws Exception {
+    var target = new AdminSession.Target(id, 0L, action, reason);
+    var options =
+        JSON.readTree(
+            browser.exchange("/admin/reauth/options", JSON.writeValueAsString(target), 200));
+    browser.exchange("/admin/reauth/verify", passkey.answer(options, PUBLIC, true), 204);
+  }
+
+  @Test
+  void suspensionStopsWritingHidesEverythingAndCanBeLifted() throws Exception {
+    var author = person("author");
+    var reader = person("reader");
+    long note = note(author);
+    assertThat(notes(null)).isOne();
+    assertThat(notes(reader.bearer())).isOne();
+    tx.executeWithoutResult(
+        status -> reports.accept(reader.id(), Kind.NOTE, Long.toString(note), "abuse", null));
+    String number =
+        jdbc.queryForObject(
+            "select bin_to_uuid(case_number) from moderation_cases where kind='note' and target=?",
+            String.class,
+            Long.toString(note));
+    assertThat(browser.exchange("/admin/cases/" + number, null, 200)).contains("/author");
+    browser.exchange("/admin/cases/" + number + "/author", null, 303);
+    String page = "/admin/people/" + author.id();
+    assertThat(browser.response.getHeaders().getFirst("Location")).isEqualTo(page);
+    assertThat(browser.exchange(page, null, 200)).contains("author", "이용 중", "패스키 확인 후 정지");
+
+    String form = "version=0&action=SUSPEND&reason=ABUSE";
+    browser.exchange(page + "/suspend", form, 403);
+    browser = login();
+    confirm(author.id(), "SUSPEND", "SPAM");
+    browser.exchange(page + "/suspend", form, 403);
+    browser = login();
+    confirm(author.id(), "SUSPEND", "ABUSE");
+    browser.exchange(page + "/suspend", form, 303);
+    assertThat(browser.exchange(page, null, 200)).contains("괴롭힘", "패스키 확인 후 풀기");
+    confirm(author.id(), "SUSPEND", "ABUSE");
+    browser.exchange(page + "/suspend", form, 409);
+
+    assertThat(notes(null)).isZero();
+    assertThat(notes(reader.bearer())).isZero();
+    assertThat(notes(author.bearer())).isOne();
+    assertThat(
+            api(HttpMethod.GET, "/api/people/" + author.mark(), reader.bearer(), null)
+                .getStatusCode()
+                .value())
+        .isEqualTo(404);
+    var refused =
+        api(HttpMethod.PATCH, "/api/devices/me", author.bearer(), Map.of("nickname", "renamed"));
+    assertThat(refused.getStatusCode().value()).isEqualTo(403);
+    assertThat(refused.getBody().path("error").asString()).isEqualTo("suspended");
+    assertThat(api(HttpMethod.GET, "/api/me/blocks", author.bearer(), null).getStatusCode().value())
+        .isEqualTo(200);
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from apple_bans where subject_hash=unhex(sha2(?,256))",
+                Integer.class,
+                author.id().toString()))
+        .isOne();
+
+    confirm(author.id(), "LIFT", "REVIEWED");
+    browser.exchange(page + "/lift", "version=0&action=LIFT&reason=REVIEWED", 303);
+    assertThat(suspensions.all()).doesNotContain(author.id());
+    assertThat(notes(null)).isOne();
+    assertThat(jdbc.queryForObject("select count(*) from apple_bans", Integer.class)).isZero();
+    assertThat(
+            jdbc.queryForList(
+                "select action from admin_audit where target_ref=? order by occurred_at,action",
+                String.class,
+                author.id().toString()))
+        .containsOnlyOnce("SUSPEND", "LIFT");
+  }
+
+  @Test
+  void aSuspendedPersonCanStillEraseTheAccountAndTheBanRemains() throws Exception {
+    var author = person("leaving");
+    String page = "/admin/people/" + author.id();
+    confirm(author.id(), "SUSPEND", "SPAM");
+    browser.exchange(page + "/suspend", "version=0&action=SUSPEND&reason=SPAM", 303);
+    assertThat(api(HttpMethod.DELETE, "/api/me", author.bearer(), null).getStatusCode().value())
+        .isEqualTo(204);
+    assertThat(jdbc.queryForObject("select count(*) from apple_bans", Integer.class)).isOne();
+    assertThat(browser.exchange(page, null, 404)).contains("찾을 수 없습니다");
+  }
+
+  @Test
+  void findsPeopleByNicknameAndCountsSignups() throws Exception {
+    person("finder");
+    assertThat(browser.exchange("/admin/people?nickname=Finder", null, 200))
+        .contains(">finder</a>");
+    assertThat(browser.exchange("/admin/people?nickname=nobody", null, 200)).contains("없습니다");
+    assertThat(browser.exchange("/admin/stats", null, 200))
+        .contains("가입자", "공유한 카드", "신고", "날짜별 가입")
+        .containsPattern("<progress value=\"[1-9]");
+    new Browser(false).exchange("/admin/stats", null, 403);
+    new Browser(false).exchange("/admin/people", null, 403);
+  }
+}

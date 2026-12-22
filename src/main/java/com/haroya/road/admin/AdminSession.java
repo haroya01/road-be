@@ -4,6 +4,7 @@ import static com.haroya.road.admin.Operator.require;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.DefaultCsrfToken;
@@ -22,7 +23,7 @@ final class AdminSession {
           caseNumber != null
               && version != null
               && version >= 0
-              && ("RESTORE".equals(action) || "SEND".equals(action))
+              && Set.of("RESTORE", "SEND", "SUSPEND", "LIFT").contains(action)
               && reason != null
               && reason.matches("[A-Z_]{1,40}"));
     }

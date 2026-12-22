@@ -16,7 +16,9 @@ import org.springframework.context.annotation.Import;
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
       "query-audit.contracts.path=src/test/resources/query-contracts",
-      "management.endpoint.health.show-details=always"
+      "management.endpoint.health.show-details=always",
+      "spring.datasource.hikari.minimum-idle=0",
+      "spring.datasource.hikari.idle-timeout=10000"
     })
 @Import({IntegrationTestConfiguration.class, TestSecurityConfiguration.class})
 @ResourceLock("road-mysql")

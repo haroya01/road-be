@@ -3,11 +3,13 @@ package com.haroya.road.moderation;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceDirectory;
 import com.haroya.road.device.api.DeviceLifecycle;
+import com.haroya.road.device.api.Suspensions;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -22,8 +24,15 @@ class Blocks implements BlockList {
   private final DeviceDirectory devices;
   private final Clock clock;
   private final DeviceLifecycle lifecycle;
+  private final Suspensions suspensions;
 
-  Blocks(DeviceLifecycle lifecycle, BlockRepository blocks, DeviceDirectory devices, Clock clock) {
+  Blocks(
+      DeviceLifecycle lifecycle,
+      BlockRepository blocks,
+      DeviceDirectory devices,
+      Clock clock,
+      Suspensions suspensions) {
+    this.suspensions = suspensions;
     this.lifecycle = lifecycle;
     this.blocks = blocks;
     this.devices = devices;
@@ -50,7 +59,14 @@ class Blocks implements BlockList {
   @Override
   @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
   public Set<UUID> hiddenBy(Viewer viewer) {
-    return viewer.isAnonymous() ? Set.of() : blocks.hiddenBy(viewer.id());
+    var suspended = suspensions.all();
+    if (viewer.isAnonymous()) return suspended;
+    var blocked = blocks.hiddenBy(viewer.id());
+    if (suspended.isEmpty()) return blocked;
+    var hidden = new HashSet<>(blocked);
+    hidden.addAll(suspended);
+    hidden.remove(viewer.id());
+    return hidden;
   }
 
   @Override
