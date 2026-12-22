@@ -23,11 +23,16 @@ final class VirtualPasskey {
   static final String PUBLIC = "https://" + HOST;
   static final String INTERNAL = PUBLIC + ":8443";
   private final KeyPair pair;
-  private final byte[] id = UUID.randomUUID().toString().getBytes(UTF_8);
+  private final byte[] id;
   String handle;
   String rp = HOST;
 
   VirtualPasskey() throws Exception {
+    this(UUID.randomUUID().toString().getBytes(UTF_8));
+  }
+
+  VirtualPasskey(byte[] id) throws Exception {
+    this.id = id;
     var generator = KeyPairGenerator.getInstance("EC");
     generator.initialize(256);
     pair = generator.generateKeyPair();
@@ -63,7 +68,7 @@ final class VirtualPasskey {
                 "crossOrigin",
                 false));
     var auth =
-        ByteBuffer.allocate(1024)
+        ByteBuffer.allocate(1024 + id.length)
             .put(hash(rp.getBytes(UTF_8)))
             .put((byte) (1 | (verified ? 4 : 0) | (create ? 64 : 0)))
             .putInt(0);
