@@ -28,6 +28,7 @@ record Operator(
       catalog = List.of(mapper.readValue(input, Operator[].class));
     }
     if (!ids.isBlank()) return named(catalog, ids);
+    if (challenges == null) return catalog;
     var enabled = named(catalog, challenges);
     return catalog.stream().filter(op -> !op.challenge() || enabled.contains(op)).toList();
   }
