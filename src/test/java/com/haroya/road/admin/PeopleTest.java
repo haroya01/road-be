@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.haroya.road.device.api.Suspensions;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
+import com.haroya.road.moderation.fixture.ReportFixture;
 import com.haroya.road.support.IntegrationTest;
 import java.util.ArrayList;
 import java.util.List;
@@ -72,7 +73,7 @@ class PeopleTest extends AdminWebTest {
   void cleanup() {
     for (var id : people) {
       jdbc.update("delete from apple_bans where subject_hash=unhex(sha2(?,256))", id.toString());
-      jdbc.update("delete from reports where reporter=uuid_to_bin(?)", id.toString());
+      ReportFixture.cleanup(jdbc, id);
       jdbc.update("delete from notes where device_id=uuid_to_bin(?)", id.toString());
       jdbc.update("delete from apple_identities where device=uuid_to_bin(?)", id.toString());
       jdbc.update("delete from devices where id=uuid_to_bin(?)", id.toString());
