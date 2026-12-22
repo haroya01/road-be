@@ -32,6 +32,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 
 final class OdptRelay {
+  private final FeedPolicy policy;
   private final Clock clock;
   private final OdptClient client;
   private final FeedStore store;
@@ -44,18 +45,25 @@ final class OdptRelay {
   private final FeedCache<Trip, List<Fare>> fares;
 
   OdptRelay(
-      Clock clock, OdptClient client, FeedStore store, OdptTokens tokens, List<Operator> operators)
+      Clock clock,
+      OdptClient client,
+      FeedStore store,
+      OdptTokens tokens,
+      List<Operator> operators,
+      FeedPolicy policy)
       throws IOException {
+    this.policy = policy;
     this.clock = clock;
     this.client = client;
     this.store = store;
     this.tokens = tokens;
     this.operators = operators;
     stations = new StationIndex(operators);
-    links = new FeedCache<>(clock, operators.size());
-    notices = new FeedCache<>(clock, operators.size());
-    trains = new FeedCache<>(clock, operators.size());
-    fares = new FeedCache<>(clock, 512);
+    int capacity = policy.once() ? 0 : operators.size();
+    links = new FeedCache<>(clock, capacity);
+    notices = new FeedCache<>(clock, capacity);
+    trains = new FeedCache<>(clock, capacity);
+    fares = new FeedCache<>(clock, policy.once() ? 0 : 512);
   }
 
   record Notice(
@@ -74,13 +82,21 @@ final class OdptRelay {
   private record Trip(Feed feed, String from, String to) {}
 
   TrainBoard trains() {
-    var batches =
-        fetch(FeedType.TRAINS, op -> true, feed -> trains.get(feed, () -> loadTrains(feed)));
+    var batches = fetch(FeedType.TRAINS, op -> true, this::trains);
     return TrainBoard.combine(
-        source(batches.keySet()), List.copyOf(batches.values()), clock.instant());
+        source(batches.data().keySet()),
+        List.copyOf(batches.data().values()),
+        clock.instant(),
+        policy.once());
   }
 
-  private FeedCache.Entry<TrainBoard.Batch> loadTrains(Feed feed) {
+  private TrainBoard.Batch trains(Feed feed) {
+    return trains.get(
+        feed,
+        () -> stored(feed, FeedType.TRAINS, "", new TypeReference<>() {}, () -> loadTrains(feed)));
+  }
+
+  private Saved<TrainBoard.Batch> loadTrains(Feed feed) {
     var index = links(feed);
     return feed.request(
         FeedType.TRAINS,
@@ -164,9 +180,17 @@ final class OdptRelay {
 
   private List<Fare> findFare(Trip trip, StationIndex.Links index) {
     var op = trip.feed().operator();
-    for (String from : index.codes(trip.from())) {
-      for (String to : index.codes(trip.to())) {
-        for (var row : client.fares(trip.feed(), from, to)) {
+    var origins = index.codes(trip.from());
+    var destinations = index.codes(trip.to());
+    if (origins.isEmpty() || destinations.isEmpty()) return List.of();
+    var combined =
+        policy.once()
+            ? client.fares(trip.feed(), String.join(",", origins), String.join(",", destinations))
+            : null;
+    for (String from : origins) {
+      for (String to : destinations) {
+        var rows = combined != null ? combined : client.fares(trip.feed(), from, to);
+        for (var row : rows) {
           if (!from.equals(row.path("odpt:fromStation").asString(""))
               || !to.equals(row.path("odpt:toStation").asString(""))) continue;
           int ic = row.path("odpt:icCardFare").asInt(-1);
@@ -198,10 +222,14 @@ final class OdptRelay {
 
   private <T> FeedCache.Entry<T> stored(
       Feed feed, FeedType kind, String pair, TypeReference<T> type, Supplier<Saved<T>> refresh) {
+    if (kind == FeedType.TRAINS && !policy.once()) {
+      var batch = refresh.get();
+      return new FeedCache.Entry<>(batch.value(), batch.freshUntil());
+    }
     var op = feed.operator();
     var key = new StoredFeed.Key(op.id(), op.challenge(), kind.name(), pair);
-    var saved = feed.canReuse() ? store.read(key, type) : null;
-    if (saved != null && clock.instant().isBefore(saved.freshUntil())) {
+    var saved = policy.once() || feed.canReuse() ? store.read(key, type) : null;
+    if (saved != null && (policy.once() || clock.instant().isBefore(saved.freshUntil()))) {
       return new FeedCache.Entry<>(saved.value(), saved.freshUntil());
     }
     Saved<T> next;
@@ -214,32 +242,45 @@ final class OdptRelay {
       return new FeedCache.Entry<>(
           saved.value(), retry.isBefore(saved.discardAt()) ? retry : saved.discardAt());
     }
-    store.save(key, next);
+    if (policy.allows(op, clock.instant())) store.save(key, next);
     return new FeedCache.Entry<>(next.value(), next.freshUntil());
   }
 
-  private List<Feed> activeFeeds(FeedType type, Predicate<Operator> requested) {
+  private record Batches<T>(Map<Feed, T> data, boolean complete) {}
+
+  private <T> Batches<T> fetch(
+      FeedType type, Predicate<Operator> requested, Function<Feed, T> get) {
+    Instant now = clock.instant();
     var candidates =
-        tokens.feeds(operators, clock).stream()
+        tokens.feeds(operators, clock, policy).stream()
+            .filter(feed -> policy.allows(feed.operator(), now))
             .filter(feed -> feed.operator().feeds().contains(type))
             .toList();
     if (candidates.stream().noneMatch(Feed::available)) throw UNAVAILABLE.exception();
     var selected = candidates.stream().filter(feed -> requested.test(feed.operator())).toList();
     var active = selected.stream().filter(Feed::available).toList();
     if (!selected.isEmpty() && active.isEmpty()) throw UNAVAILABLE.exception();
-    return active;
-  }
-
-  private <T> Map<Feed, T> fetch(
-      FeedType type, Predicate<Operator> requested, Function<Feed, T> get) {
-    var active = activeFeeds(type, requested);
-    if (active.isEmpty()) return Map.of();
+    if (active.isEmpty()) return new Batches<>(Map.of(), true);
+    var results = new LinkedHashMap<Feed, T>();
     if (active.size() == 1) {
       var feed = active.getFirst();
-      return Map.of(feed, get.apply(feed));
+      results.put(feed, get.apply(feed));
+    } else {
+      fetchParallel(type, active, get, results);
     }
+    Instant finished = clock.instant();
+    results.keySet().removeIf(feed -> !policy.allows(feed.operator(), finished));
+    if (results.isEmpty()) throw UNAVAILABLE.exception();
+    boolean complete =
+        type != FeedType.NOTICES
+            || selected.stream()
+                .filter(feed -> !feed.token().isBlank() && policy.allows(feed.operator(), finished))
+                .allMatch(results::containsKey);
+    return new Batches<>(Collections.unmodifiableMap(results), complete);
+  }
 
-    var results = new LinkedHashMap<Feed, T>();
+  private static <T> void fetchParallel(
+      FeedType type, List<Feed> active, Function<Feed, T> get, Map<Feed, T> results) {
     try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
       var calls = new LinkedHashMap<Feed, CompletableFuture<T>>();
       for (var feed : active) {
@@ -251,12 +292,10 @@ final class OdptRelay {
           results.put(feed, call.getValue().join());
         } catch (CompletionException e) {
           if (!(e.getCause() instanceof ApiException)) throw UNAVAILABLE.exception();
-          if (type != FeedType.TRAINS && feed.available()) throw UNAVAILABLE.exception();
+          if (type == FeedType.FARES && feed.available()) throw UNAVAILABLE.exception();
         }
       }
     }
-    if (results.isEmpty()) throw UNAVAILABLE.exception();
-    return Collections.unmodifiableMap(results);
   }
 
   private static String source(Collection<Feed> feeds) {
@@ -267,7 +306,8 @@ final class OdptRelay {
         + " 提供データを加工";
   }
 
-  private static <T> Result<T> result(Map<Feed, List<T>> batches, Function<T, Instant> stamp) {
+  private static <T> Result<T> result(Batches<List<T>> response, Function<T, Instant> stamp) {
+    var batches = response.data();
     var items = batches.values().stream().flatMap(List::stream).distinct().toList();
     Instant latest =
         items.stream()
@@ -275,7 +315,7 @@ final class OdptRelay {
             .filter(Objects::nonNull)
             .max(Comparator.naturalOrder())
             .orElse(null);
-    return new Result<>(source(batches.keySet()), true, latest, items);
+    return new Result<>(source(batches.keySet()), response.complete(), latest, items);
   }
 
   static Instant instant(JsonNode row, String name) {

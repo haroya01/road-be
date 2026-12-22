@@ -51,12 +51,12 @@ record TrainBoard(
       String delayScope,
       Instant delayAt,
       Instant validUntil) {
-    @JsonProperty("dc:date")
+    @JsonProperty(value = "dc:date", access = JsonProperty.Access.READ_ONLY)
     Instant date() {
       return positionAt;
     }
 
-    @JsonProperty("delay")
+    @JsonProperty(value = "delay", access = JsonProperty.Access.READ_ONLY)
     Integer delay() {
       return delaySeconds;
     }
@@ -64,7 +64,7 @@ record TrainBoard(
 
   record Batch(Instant fetched, Instant until, int interval, boolean shinjuku, List<Train> items) {}
 
-  static TrainBoard combine(String source, List<Batch> batches, Instant now) {
+  static TrainBoard combine(String source, List<Batch> batches, Instant now, boolean once) {
     Instant asOf =
         batches.stream().map(Batch::fetched).min(Comparator.naturalOrder()).orElseThrow();
     Instant end = batches.stream().map(Batch::until).min(Comparator.naturalOrder()).orElseThrow();
@@ -73,8 +73,10 @@ record TrainBoard(
         batches.stream().anyMatch(Batch::shinjuku) ? List.of(SHINJUKU) : List.<String>of();
     var items =
         batches.stream()
-            .flatMap(b -> b.items().stream())
-            .filter(t -> now.isBefore(t.validUntil()))
+            .flatMap(
+                b ->
+                    b.items().stream()
+                        .filter(t -> (once ? b.fetched() : now).isBefore(t.validUntil())))
             .distinct()
             .limit(2000)
             .toList();
@@ -82,7 +84,7 @@ record TrainBoard(
         source, 2, "all", items.size() < 2000, allowed, asOf, end, interval, items);
   }
 
-  static FeedCache.Entry<Batch> parse(
+  static FeedStore.Saved<Batch> parse(
       Operator op, StationIndex.Links links, List<JsonNode> rows, Instant now) {
     Instant end = Instant.MAX;
     int interval = Integer.MAX_VALUE;
@@ -142,6 +144,6 @@ record TrainBoard(
             .anyMatch(l -> l.id().equals(SHINJUKU));
     var batch = new Batch(now, end, interval, allowed, List.copyOf(items));
     Instant refresh = now.plusSeconds(interval);
-    return new FeedCache.Entry<>(batch, end.isBefore(refresh) ? end : refresh);
+    return new FeedStore.Saved<>(batch, end.isBefore(refresh) ? end : refresh, end);
   }
 }

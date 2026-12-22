@@ -3,9 +3,13 @@ package com.haroya.road.odpt;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)
@@ -20,10 +24,20 @@ class OdptConfiguration {
   }
 
   @Bean
+  FeedPolicy feedPolicy(Environment environment) {
+    boolean local = environment.matchesProfiles("local & !prod & !production");
+    var until = LocalDate.parse(environment.getProperty("road.odpt.challenge-until", "2027-03-12"));
+    return new FeedPolicy(
+        local && environment.getProperty("road.odpt.once", Boolean.class, true),
+        until.plusDays(1).atStartOfDay(ZoneId.of("Asia/Tokyo")).toInstant());
+  }
+
+  @Bean
   OdptRelay odptRelay(
       Clock clock,
       ObjectMapper mapper,
-      @Value("${ODPT_CHALLENGE_OPERATORS:Keio}") String challenges,
+      Environment environment,
+      FeedPolicy policy,
       OdptClient client,
       FeedStore store,
       @Value("${ODPT_TOKEN:}") String token,
@@ -36,6 +50,13 @@ class OdptConfiguration {
         client,
         store,
         new OdptTokens(token, challenge, file),
-        Operator.select(mapper, operators, challenges));
+        Operator.select(mapper, operators, environment.getProperty("ODPT_CHALLENGE_OPERATORS")),
+        policy);
+  }
+}
+
+record FeedPolicy(boolean once, Instant challengeEnd) {
+  boolean allows(Operator operator, Instant now) {
+    return !operator.challenge() || now.isBefore(challengeEnd);
   }
 }
