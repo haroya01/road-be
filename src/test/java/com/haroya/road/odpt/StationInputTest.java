@@ -69,7 +69,7 @@ class StationInputTest {
 
   @Test
   void redirectedDownloadAndCache() throws Exception {
-    Path file = input.download(dir, true, "Station", key);
+    Path file = input.download(dir, true, "Station", key).file();
     assertThat(Files.readString(file)).isEqualTo("[]");
     assertThat(calls).hasSize(2);
     assertThat(calls.getFirst().getHost()).isEqualTo("api-challenge.odpt.org");
@@ -88,6 +88,45 @@ class StationInputTest {
     input.download(dir, false, "PassengerSurvey", key);
     assertThat(calls.get(4).getHost()).isEqualTo("api.odpt.org");
     assertThat(calls.getLast().toString()).isEqualTo(location);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {200, 304})
+  void fetchedWhenTheProviderLastConfirmedTheFile(int unchanged) throws Exception {
+    var received = Instant.parse("2026-12-15T19:00:05Z");
+    time.set(received.plusMillis(700));
+    assertThat(input.download(dir, true, "Station", key).fetched()).isEqualTo(received);
+    assertThat(input.stored(dir, "Station").fetched()).isEqualTo(received);
+    var confirmed = Instant.parse("2026-12-22T19:00:05Z");
+    time.set(confirmed);
+    status = unchanged;
+    bytes = new byte[0];
+    assertThat(input.download(dir, true, "Station", key).fetched()).isEqualTo(confirmed);
+    assertThat(condition).isEqualTo("\"abc\"");
+    time.set(confirmed.plusSeconds(60));
+    assertThat(input.stored(dir, "Station").fetched()).isEqualTo(confirmed);
+    status = 503;
+    assertThatThrownBy(() -> input.download(dir, true, "Station", key))
+        .isInstanceOf(IOException.class);
+    assertThat(input.stored(dir, "Station").fetched()).isEqualTo(confirmed);
+  }
+
+  @Test
+  void storedFileWithoutItsOwnReceiptHasNoFetchTime() throws Exception {
+    Path file = Files.writeString(dir.resolve("Station.json"), "[]");
+    assertThat(input.stored(dir, "Station")).isEqualTo(new StationInput.Download(file, null));
+    Path receipt = dir.resolve("Station.etag");
+    for (String other :
+        List.of("\"abc\"\n2", "\"abc\"\n2\n2026-12", "\"abc\"\n3\n2026-12-22T19:00:05Z")) {
+      Files.writeString(receipt, other);
+      assertThat(input.stored(dir, "Station").fetched()).isNull();
+    }
+    Files.writeString(receipt, "\"abc\"\n2");
+    status = 304;
+    var confirmed = Instant.parse("2026-12-22T19:00:05Z");
+    time.set(confirmed);
+    assertThat(input.download(dir, true, "Station", key).fetched()).isEqualTo(confirmed);
+    assertThat(input.stored(dir, "Station").fetched()).isEqualTo(confirmed);
   }
 
   @ParameterizedTest

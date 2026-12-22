@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
@@ -82,14 +84,14 @@ class StationInfoTest {
   }
 
   void load() throws IOException {
-    importer.load(dir, "Odakyu");
+    importer.load(dir, "Odakyu", Map.of());
   }
 
   @AfterEach
   void clear() {
     jdbc.update("delete from odpt_station_info where operator_id in ('Odakyu','JR-East','Toei')");
     jdbc.update(
-        "update odpt_station_imports set skipped=0, changed=0, stations=0, surveys=0, timetables=0 where operator_id in ('Odakyu','JR-East','Toei')");
+        "update odpt_station_imports set skipped=0, changed=0, stations=0, surveys=0, timetables=0, stations_fetched_at=null, surveys_fetched_at=null, timetables_fetched_at=null where operator_id in ('Odakyu','JR-East','Toei')");
   }
 
   ResponseEntity<JsonNode> get(String id) {
@@ -107,7 +109,7 @@ class StationInfoTest {
         jr(STATION),
         jr(SURVEY).replace("true", "false").replace("2021", "2020"),
         jr(TABLE));
-    importer.load(dir, "JR-East");
+    importer.load(dir, "JR-East", Map.of());
     load();
     var response = contracts.capture("odpt-station-info", () -> get("s004387")).value();
     assertThat(response.getHeaders().getCacheControl()).contains("no-store");
@@ -172,7 +174,8 @@ class StationInfoTest {
             .mapToObj(i -> TABLE.replace("Test.Weekday", "Test" + i + ".Weekday"))
             .collect(Collectors.joining(","));
     files("Odakyu", STATION, updated, rows + "," + TABLE.replace("04:30", "27:00"));
-    assertThatThrownBy(() -> importer.load(dir, "Odakyu")).isInstanceOf(RuntimeException.class);
+    assertThatThrownBy(() -> importer.load(dir, "Odakyu", Map.of()))
+        .isInstanceOf(RuntimeException.class);
     assertThat(get("s004387").getBody().at("/passengers/0/journeys").asInt()).isEqualTo(42);
     assertThat(get("s004387").getBody().path("timetables").size()).isOne();
     files("Odakyu", STATION, updated, TABLE.replace("09-01", "09-02"));
@@ -223,7 +226,7 @@ class StationInfoTest {
             + wrong.replace("Other", "Third").replace("町田", "新宿"),
         SURVEY,
         TABLE);
-    importer.load(dir, "Odakyu");
+    importer.load(dir, "Odakyu", Map.of());
     assertThat(
             jdbc.queryForObject(
                 "select skipped from odpt_station_imports where operator_id='Odakyu'",
@@ -256,7 +259,7 @@ class StationInfoTest {
   void expiresAtMidnightEvenDuringPreviousServiceDay() throws IOException {
     load();
     files("Toei", toei(STATION), toei(SURVEY), toei(TABLE));
-    importer.load(dir, "Toei");
+    importer.load(dir, "Toei", Map.of());
     time.set(Instant.parse("2027-03-12T14:59:59Z"));
     assertThat(get("s004387").getBody().path("validUntil").asString())
         .isEqualTo("2027-03-12T15:00:00Z");
@@ -268,7 +271,7 @@ class StationInfoTest {
     assertThat(standard.at("/passengers/0/source/terms").asString()).isEqualTo("CC_BY_4_0");
     assertThat(standard.path("validUntil").asString()).isEqualTo("2027-03-12T15:01:00Z");
     importer.purge();
-    importer.load(dir, "Toei");
+    importer.load(dir, "Toei", Map.of());
     assertThat(get("s003700").getBody().path("timetables").size()).isOne();
 
     assertThat(
@@ -310,6 +313,79 @@ class StationInfoTest {
     archive.sync(dir, true);
     assertThat(dir.resolve("challenge")).doesNotExist();
     assertThat(dir.resolve("standard/Station.json")).exists();
+  }
+
+  void receipt(String kind, String fetched) throws IOException {
+    Path root = dir.resolve("standard");
+    Files.writeString(
+        root.resolve(kind + ".etag"),
+        "\"abc\"\n" + Files.size(root.resolve(kind + ".json")) + "\n" + fetched);
+  }
+
+  void provideStandardOnly() throws IOException {
+    time.set(StationInfoController.END);
+    files("standard", toei(STATION), toei(SURVEY), toei(TABLE));
+  }
+
+  @Test
+  void eachSourceTellsWhenItsOwnFileWasFetched(@Autowired StationArchive archive)
+      throws IOException {
+    provideStandardOnly();
+    receipt("Station", "2026-12-22T18:40:10Z");
+    receipt("PassengerSurvey", "2026-12-22T18:40:11Z");
+    receipt("StationTimetable", "2026-12-22T18:40:12Z");
+    archive.sync(dir, true);
+    var body = get("s003700").getBody();
+    assertThat(body.at("/exits/0/source/fetchedAt").asString()).isEqualTo("2026-12-22T18:40:10Z");
+    assertThat(body.at("/passengers/0/source/fetchedAt").asString())
+        .isEqualTo("2026-12-22T18:40:11Z");
+    assertThat(body.at("/timetables/0/source/fetchedAt").asString())
+        .isEqualTo("2026-12-22T18:40:12Z");
+    assertThat(body.at("/timetables/0/source/updated").asString())
+        .isEqualTo("2026-10-01T00:00:00Z");
+
+    receipt("StationTimetable", "2026-12-29T19:00:05Z");
+    archive.sync(dir, true);
+    assertThat(
+            jdbc.queryForObject(
+                "select changed from odpt_station_imports where operator_id='Toei'", Integer.class))
+        .isZero();
+    body = get("s003700").getBody();
+    assertThat(body.at("/passengers/0/source/fetchedAt").asString())
+        .isEqualTo("2026-12-22T18:40:11Z");
+    assertThat(body.at("/timetables/0/source/fetchedAt").asString())
+        .isEqualTo("2026-12-29T19:00:05Z");
+  }
+
+  @Test
+  void unknownFetchTimeIsExplicitNull(@Autowired StationArchive archive) throws IOException {
+    provideStandardOnly();
+    receipt("StationTimetable", "2026-12-22T18:40:12Z");
+    archive.sync(dir, true);
+    var body = get("s003700").getBody();
+    for (String source : List.of("/passengers/0/source", "/exits/0/source")) {
+      assertThat(body.at(source).has("fetchedAt")).isTrue();
+      assertThat(body.at(source + "/fetchedAt").isNull()).isTrue();
+    }
+    assertThat(body.at("/timetables/0/source/fetchedAt").isNull()).isFalse();
+
+    Files.delete(dir.resolve("standard/StationTimetable.etag"));
+    archive.sync(dir, true);
+    body = get("s003700").getBody();
+    assertThat(body.at("/timetables/0/source").has("fetchedAt")).isTrue();
+    assertThat(body.at("/timetables/0/source/fetchedAt").isNull()).isTrue();
+  }
+
+  @Test
+  void failedImportKeepsTheTimeOfTheServedData() throws IOException {
+    var before = Instant.parse("2026-12-15T19:00:05Z");
+    var after = Instant.parse("2026-12-22T19:00:05Z");
+    importer.load(dir, "Odakyu", Map.of("PassengerSurvey", before));
+    files("Odakyu", STATION, SURVEY, TABLE.replace("04:30", "27:00"));
+    assertThatThrownBy(() -> importer.load(dir, "Odakyu", Map.of("PassengerSurvey", after)))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(get("s004387").getBody().at("/passengers/0/source/fetchedAt").asString())
+        .isEqualTo(before.toString());
   }
 
   @Test
@@ -396,7 +472,7 @@ class StationInfoTest {
       }
       writer.write("]");
     }
-    importer.load(dir, "Odakyu");
+    importer.load(dir, "Odakyu", Map.of());
     assertThat(changed()).isEqualTo(1003);
     Files.writeString(file, "[" + TABLE);
     assertThatThrownBy(this::load).isInstanceOf(RuntimeException.class);
@@ -406,7 +482,7 @@ class StationInfoTest {
   @Test
   void independentCompanyTransactions() throws IOException {
     files("JR-East", jr(STATION), jr(SURVEY), jr(TABLE));
-    importer.load(dir, "JR-East");
+    importer.load(dir, "JR-East", Map.of());
     Files.delete(dir.resolve("Odakyu/StationTimetable.json"));
     assertThatThrownBy(this::load).isInstanceOf(IOException.class);
     assertThat(get("s004387").getBody().path("passengers").size()).isOne();
@@ -454,7 +530,7 @@ class StationInfoTest {
   void standardSubstituteHolidayAfterChallenge() throws IOException {
     files("Toei", toei(STATION), toei(SURVEY), toei(TABLE).replace("Weekday", "SaturdayHoliday"));
     time.set(Instant.parse("2027-03-22T02:00:00Z"));
-    importer.load(dir, "Toei");
+    importer.load(dir, "Toei", Map.of());
     var body = get("s003700").getBody();
     assertThat(body.path("calendar").asString()).isEqualTo("SaturdayHoliday");
     assertThat(body.path("timetables").size()).isOne();

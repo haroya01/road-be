@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -93,20 +94,22 @@ class StationArchive {
     Files.createDirectories(dir);
     var temp = dir.resolve("split");
     FileSystemUtils.deleteRecursively(temp);
+    var fetched = new HashMap<String, Instant>();
     try {
       for (String kind : StationInput.KINDS) {
-        Path file =
+        var download =
             offline
-                ? dir.resolve(kind + ".json")
+                ? input.stored(dir, kind)
                 : input.download(dir, challenge, kind, tokens.stationKey(challenge));
         try {
-          split(file, temp, kind, ids);
+          split(download.file(), temp, kind, ids);
         } catch (IOException | RuntimeException invalid) {
           Files.deleteIfExists(dir.resolve(kind + ".etag"));
           throw invalid;
         }
+        fetched.put(kind, download.fetched());
       }
-      for (String id : ids) importer.load(temp, id);
+      for (String id : ids) importer.load(temp, id, fetched);
     } finally {
       FileSystemUtils.deleteRecursively(temp);
     }

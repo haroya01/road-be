@@ -18,6 +18,9 @@ class StationRun {
   int timetables;
   int skipped;
   int changed;
+  Instant stationsFetchedAt;
+  Instant surveysFetchedAt;
+  Instant timetablesFetchedAt;
 }
 
 @Entity
