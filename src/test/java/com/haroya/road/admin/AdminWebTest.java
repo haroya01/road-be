@@ -84,7 +84,8 @@ abstract class AdminWebTest {
           body != null
               && (path.equals("/enroll/approve")
                   || path.equals("/admin/logout")
-                  || path.startsWith("/admin/cases/"));
+                  || path.startsWith("/admin/cases/")
+                  || path.startsWith("/admin/notices"));
       if (form && !body.startsWith("_csrf=")) body += "&_csrf=" + csrf;
       String headers =
           (body == null ? "GET " : "POST ")

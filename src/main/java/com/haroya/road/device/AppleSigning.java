@@ -2,6 +2,7 @@ package com.haroya.road.device;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.haroya.road.device.api.ApplePush;
 import com.haroya.road.device.api.AppleStatus.State;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -9,14 +10,16 @@ import java.nio.file.Path;
 import java.security.*;
 import java.security.interfaces.ECPrivateKey;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 @Component
-final class AppleSigning {
+final class AppleSigning implements ApplePush {
   private static final Base64.Encoder URL = Base64.getUrlEncoder().withoutPadding();
   private final String file;
   private final String configuredTeam;
@@ -101,25 +104,43 @@ final class AppleSigning {
     else if (key.fingerprint.equals(rejected)) rejected = null;
   }
 
+  @Override
+  public Optional<String> providerToken(Instant now) {
+    var key = current();
+    if (key == null) return Optional.empty();
+    try {
+      return Optional.of(sign(key, Map.of("iss", key.team, "iat", now.getEpochSecond())));
+    } catch (GeneralSecurityException invalid) {
+      return Optional.empty();
+    }
+  }
+
+  @Override
+  public String topic() {
+    return secrets.bundle;
+  }
+
   String clientSecret(Key key, long now) throws GeneralSecurityException {
+    return sign(
+        key,
+        Map.of(
+            "iss",
+            key.team,
+            "aud",
+            AppleSecrets.ISSUER,
+            "sub",
+            secrets.bundle,
+            "iat",
+            now,
+            "exp",
+            now + 300));
+  }
+
+  private static String sign(Key key, Map<String, Object> claims) throws GeneralSecurityException {
     String header =
         URL.encodeToString(
             AppleClient.JSON.writeValueAsBytes(Map.of("alg", "ES256", "kid", key.id)));
-    String body =
-        URL.encodeToString(
-            AppleClient.JSON.writeValueAsBytes(
-                Map.of(
-                    "iss",
-                    key.team,
-                    "aud",
-                    AppleSecrets.ISSUER,
-                    "sub",
-                    secrets.bundle,
-                    "iat",
-                    now,
-                    "exp",
-                    now + 300)));
-    String data = header + "." + body;
+    String data = header + "." + URL.encodeToString(AppleClient.JSON.writeValueAsBytes(claims));
     var signer = Signature.getInstance("SHA256withECDSAinP1363Format");
     signer.initSign(key.signing);
     signer.update(data.getBytes(UTF_8));

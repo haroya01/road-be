@@ -22,7 +22,7 @@ final class AdminSession {
           caseNumber != null
               && version != null
               && version >= 0
-              && "RESTORE".equals(action)
+              && ("RESTORE".equals(action) || "SEND".equals(action))
               && reason != null
               && reason.matches("[A-Z_]{1,40}"));
     }

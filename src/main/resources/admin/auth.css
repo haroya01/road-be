@@ -150,3 +150,25 @@ nav .active { border-color: #154da2; color: #154da2; }
 .decision select { width: 100%; margin: .4rem 0 .65rem; }
 .decision button[value="HIDE"] { background: #9b382a; border-color: #9b382a; }
 .decision button[value="DISMISS"] { background: white; color: #154da2; }
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: .5rem;
+  padding: .8rem;
+  border: 1px solid #889ab4;
+  border-radius: .55rem;
+  font: inherit;
+  resize: vertical;
+}
+.compose { display: grid; gap: .9rem; margin: 1rem 0 1.5rem; }
+.compose select { width: 100%; margin-top: .5rem; }
+.push {
+  display: grid;
+  gap: .15rem;
+  padding: .85rem 1rem;
+  border-radius: 1.1rem;
+  background: #e9edf3;
+}
+.push span { white-space: pre-wrap; }
+.decision label { display: block; margin-bottom: .65rem; }
+.cases .notice { padding: .75rem .9rem; }
