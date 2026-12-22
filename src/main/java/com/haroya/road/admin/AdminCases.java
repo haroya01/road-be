@@ -59,7 +59,6 @@ class AdminCases {
   }
 
   private static boolean allowed(Summary item, Source source, Decision action) {
-    if (!source.supported()) return false;
     if (source.gone()) return action == CLOSE && item.pending() > 0;
     boolean hidden = item.hiddenBy() != HiddenBy.NONE;
     if (source.hidden() != hidden) return false;
