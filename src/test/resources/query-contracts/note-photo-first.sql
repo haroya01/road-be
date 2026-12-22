@@ -1,0 +1,3 @@
+select si1_0.object_key,si1_0.published from card_images si1_0 join cards c1_0 on c1_0.id=si1_0.card_id where si1_0.card_id=? and si1_0.role=? and si1_0.position=? and c1_0.publish_at<=? and c1_0.moderation_hidden=false and 1=1 and (si1_0.role<>'back' or (c1_0.show_photos=true and si1_0.position>=0 and si1_0.position<c1_0.back_photo_count))
+select si1_0.card_id,si1_0.role,si1_0.position,si1_0.object_key,si1_0.published from card_images si1_0 where (si1_0.card_id,si1_0.role,si1_0.position) in ((?,?,?)) for update of si1_0
+update card_images set object_key=?,published=? where card_id=? and role=? and position=?

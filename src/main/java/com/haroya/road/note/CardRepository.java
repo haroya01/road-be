@@ -14,7 +14,7 @@ import org.springframework.data.jpa.repository.Query;
 interface CardRepository extends JpaRepository<Card, Long> {
   Optional<Card> findByAuthorAndRequestHash(UUID author, byte[] requestHash);
 
-  List<Card.Publication> findByAuthorOrderByIdDesc(UUID author);
+  List<Card.Publication> findByAuthorOrderByPublishAtDescIdDesc(UUID author);
 
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   Optional<Card> findByIdAndAuthor(long id, UUID author);

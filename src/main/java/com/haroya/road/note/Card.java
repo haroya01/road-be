@@ -3,10 +3,10 @@ package com.haroya.road.note;
 import com.haroya.road.moderation.api.TextPolicy;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -14,13 +14,17 @@ import java.util.Arrays;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import org.springframework.data.domain.Persistable;
 
 @Entity
 @Table(name = "cards")
-class Card {
-  @Id
-  @GeneratedValue(strategy = GenerationType.IDENTITY)
-  private Long id;
+class Card implements Persistable<Long> {
+  private static final SecureRandom RANDOM = new SecureRandom();
+  private static final long MAX_ID = (1L << 53) - 1;
+
+  @Id private Long id;
+
+  @Transient private boolean fresh;
 
   @JdbcTypeCode(SqlTypes.BINARY)
   @Column(nullable = false, length = 16)
@@ -65,6 +69,8 @@ class Card {
 
   Card(UUID author, CardUpload upload, byte[] requestHash, byte[] fingerprint, Instant publishAt) {
     var meta = upload.meta;
+    this.id = RANDOM.nextLong(1, MAX_ID);
+    this.fresh = true;
     this.author = author;
     this.requestHash = requestHash;
     this.fingerprint = fingerprint;
@@ -81,6 +87,16 @@ class Card {
 
   long id() {
     return id;
+  }
+
+  @Override
+  public Long getId() {
+    return id;
+  }
+
+  @Override
+  public boolean isNew() {
+    return fresh;
   }
 
   boolean matches(byte[] value) {

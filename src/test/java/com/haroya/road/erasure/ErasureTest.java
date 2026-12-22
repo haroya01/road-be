@@ -566,7 +566,11 @@ class ErasureTest {
     String prefix = "cards/" + card + "/";
     String front = photo(prefix), thumb = photo(prefix);
     jdbc.update(
-        "insert into card_images values(?,'front',0,?),(?,'thumb',0,?)", card, front, card, thumb);
+        "insert into card_images(card_id,role,position,object_key) values(?,'front',0,?),(?,'thumb',0,?)",
+        card,
+        front,
+        card,
+        thumb);
     submit("CARD", card);
     assertThat(call(owner, HttpMethod.DELETE, "/cards/" + card, null)).isEqualTo(204);
     assertThat(
