@@ -81,6 +81,12 @@ Resources:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
               SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: Unfinished
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
 
   Backups:
     Type: AWS::S3::Bucket
@@ -912,6 +918,65 @@ Resources:
       TreatMissingData: breaching
       AlarmActions: [!Ref Alerts]
       OKActions: [!Ref Alerts]
+
+  TrafficAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    Properties:
+      AlarmDescription: Server sent 3 GB or more in one hour
+      Namespace: AWS/EC2
+      MetricName: NetworkOut
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref Server
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 3000000000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref Alerts
+
+  HourlyTrafficStop:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    Properties:
+      AlarmDescription: Server sent 10 GB or more in one hour and is stopped
+      Namespace: AWS/EC2
+      MetricName: NetworkOut
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref Server
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 10000000000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref Alerts
+        - !Sub 'arn:${AWS::Partition}:automate:${AWS::Region}:ec2:stop'
+
+  DailyTrafficStop:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunServer
+    Properties:
+      AlarmDescription: Server sent 40 GB or more in one day and is stopped
+      Namespace: AWS/EC2
+      MetricName: NetworkOut
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref Server
+      Statistic: Sum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 40000000000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref Alerts
+        - !Sub 'arn:${AWS::Partition}:automate:${AWS::Region}:ec2:stop'
 
   Deployment:
     Type: AWS::SSM::Document

@@ -49,6 +49,21 @@ class StackTest(unittest.TestCase):
             self.assertIn("Effect: Deny", policy)
             self.assertIn(f"Bucket: !Ref {bucket}", policy)
 
+    def test_runaway_traffic_stops_the_server(self):
+        for name, following, threshold in (
+            ("HourlyTrafficStop", "DailyTrafficStop", 10_000_000_000),
+            ("DailyTrafficStop", "Deployment", 40_000_000_000),
+        ):
+            alarm = section(f"  {name}:\n", f"  {following}:\n")
+            self.assertIn("MetricName: NetworkOut", alarm)
+            self.assertIn(f"Threshold: {threshold}\n", alarm)
+            self.assertIn(":ec2:stop'", alarm)
+            self.assertIn("TreatMissingData: notBreaching", alarm)
+            self.assertIn("- !Ref Alerts", alarm)
+        self.assertNotIn(
+            "ec2:stop", section("  TrafficAlarm:\n", "  HourlyTrafficStop:\n")
+        )
+
     def test_spending_is_watched_from_the_first_day(self):
         budget = section("  Spending:\n", "  Alerts:\n")
         self.assertNotIn("Condition:", budget)

@@ -28,6 +28,7 @@ class AlarmTest(unittest.TestCase):
         self.assertIn("Endpoint: !Ref Contact", STACK)
         self.assertIn("Protocol: email", STACK)
         alarms = STACK.split("Type: AWS::CloudWatch::Alarm")[1:]
+        alarms = [a for a in alarms if "MetricName: NetworkOut\n" not in re.split(r"\n  \w+:", a)[0]]
         self.assertEqual(len(alarms), 5)
         for entry in alarms:
             alarm = re.split(r"\n  \w+:", entry)[0]
