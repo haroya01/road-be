@@ -1,0 +1,4 @@
+@junit | flag-sync-empty | 6 | 0 | 0 | 0 | 6
+@junit | flag-sync-full | 11 | 3 | 2 | 0 | 16
+@junit | flag-sync-retry | 12 | 4 | 2 | 0 | 18
+@junit | flag-sync-invalid | 1 | 0 | 0 | 0 | 1

@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 enum FlagError {
   NOT_FOUND(HttpStatus.NOT_FOUND, "not_found"),
   ALIGHT(HttpStatus.FORBIDDEN, "alight"),
+  SYNC_ALIGHT(HttpStatus.BAD_REQUEST, "alight"),
   TEXT(HttpStatus.BAD_REQUEST, "text"),
   PHOTO(HttpStatus.BAD_REQUEST, "photo"),
   UNREADABLE(HttpStatus.BAD_REQUEST, "body_unreadable"),

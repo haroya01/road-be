@@ -1,11 +1,11 @@
 package com.haroya.road.flag;
 
-import com.haroya.road.common.ApiException;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.BlockList;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -18,12 +18,18 @@ class FlagDays {
   private final FlagHandout handout;
   private final FlagDayRepository repository;
   private final BlockList blocks;
+  private final FlagOpenings openings;
   private final TransactionTemplate transaction;
 
-  FlagDays(FlagDayRepository repository, BlockList blocks, PlatformTransactionManager manager)
+  FlagDays(
+      FlagDayRepository repository,
+      BlockList blocks,
+      FlagOpenings openings,
+      PlatformTransactionManager manager)
       throws IOException {
     this.repository = repository;
     this.blocks = blocks;
+    this.openings = openings;
     handout = new FlagHandout(Station.load());
     transaction = new TransactionTemplate(manager);
     transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -33,31 +39,37 @@ class FlagDays {
   void distribute(Viewer viewer, Instant now, List<Alight> history) {
     if (history.isEmpty()) return;
     if (handout.validate(now, history) != Alight.Validation.VALID) {
-      throw ApiException.badRequest("alight");
+      throw FlagError.SYNC_ALIGHT.exception();
     }
     try {
-      transaction.executeWithoutResult(status -> allocate(viewer, now, history));
+      transaction.executeWithoutResult(status -> distributeAndOpen(viewer, now, history));
     } catch (DataIntegrityViolationException e) {
       if (!(e.getCause() instanceof ConstraintViolationException violation)
           || violation.getErrorCode() != 1062
           || !"flag_days.PRIMARY".equals(violation.getConstraintName())) throw e;
-      transaction.executeWithoutResult(status -> allocate(viewer, now, history));
+      transaction.executeWithoutResult(status -> distributeAndOpen(viewer, now, history));
     }
   }
 
-  private void allocate(Viewer viewer, Instant now, List<Alight> history) {
+  private void distributeAndOpen(Viewer viewer, Instant now, List<Alight> history) {
     long day = FlagHandout.dayOf(now);
     var id = viewer.id();
+    boolean claimed = claimDay(id, day);
+    var blocked = blocks.hiddenBy(viewer);
+    if (claimed) {
+      var recipient = repository.recipient(id, day, blocked);
+      var candidates = repository.candidates(recipient);
+      for (var pick : handout.pick(day, recipient, history, candidates)) {
+        repository.save(id, day, now.toEpochMilli(), pick);
+      }
+    }
+    openings.apply(id, day, blocked, history);
+  }
+
+  private boolean claimDay(UUID id, long day) {
     var previous = repository.lastDay(id);
-    if (previous == null) {
-      repository.insertDay(id, day);
-    } else if (previous >= day || !repository.advance(id, day)) {
-      return;
-    }
-    var recipient = repository.recipient(id, day, blocks.hiddenBy(viewer));
-    var candidates = repository.candidates(recipient);
-    for (var pick : handout.pick(day, recipient, history, candidates)) {
-      repository.save(id, day, now.toEpochMilli(), pick);
-    }
+    if (previous != null) return previous < day && repository.advance(id, day);
+    repository.insertDay(id, day);
+    return true;
   }
 }

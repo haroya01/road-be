@@ -1,11 +1,13 @@
 package com.haroya.road.flag;
 
 import com.haroya.road.device.api.CurrentDevice;
+import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.TextPolicy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
@@ -32,24 +34,44 @@ class FlagController {
   private static final int MAX_JSON_BYTES =
       MAX_BASE64_BYTES + MAX_ESCAPED_TEXT_BYTES + OTHER_FIELDS_BYTES;
 
+  private static final int MAX_SYNC_BYTES = 64 * 1024;
+  private final FlagDays days;
+  private final FlagShelf shelf;
   private final FlagRepository flags;
   private final Clock clock;
   private final JsonMapper mapper;
   private final Map<String, Station> stations;
 
-  FlagController(FlagRepository flags, Clock clock, JsonMapper mapper) throws IOException {
+  FlagController(
+      FlagRepository flags, FlagDays days, FlagShelf shelf, Clock clock, JsonMapper mapper)
+      throws IOException {
+    this.days = days;
+    this.shelf = shelf;
     this.flags = flags;
     this.clock = clock;
     this.mapper = mapper;
     stations = Station.load();
   }
 
+  @PostMapping(value = "/api/flags/sync", consumes = MediaType.APPLICATION_JSON_VALUE)
+  FlagShelf.Result sync(CurrentDevice device, InputStream input) throws IOException {
+    JsonNode events = read(input, MAX_SYNC_BYTES);
+    if (!events.isArray()) throw FlagError.UNREADABLE.exception();
+    var history = new ArrayList<Alight>();
+    for (var event : events) history.add(claim(event, FlagError.SYNC_ALIGHT));
+    var viewer = new Viewer(device.id(), device.mark());
+    var now = clock.instant();
+    days.distribute(viewer, now, history);
+    return shelf.read(viewer, FlagHandout.dayOf(now));
+  }
+
   @PostMapping(value = "/api/flags", consumes = MediaType.APPLICATION_JSON_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
   PeopleFlag.Planted plant(CurrentDevice device, InputStream input) throws IOException {
-    JsonNode post = read(input);
+    JsonNode post = read(input, MAX_JSON_BYTES);
+    if (!post.isObject()) throw FlagError.UNREADABLE.exception();
     Instant now = clock.instant();
-    Alight claim = claim(post.path("alight"));
+    Alight claim = claim(post.path("alight"), FlagError.ALIGHT);
     if (Alight.validate(claim, stations, now) != Alight.Validation.VALID)
       throw FlagError.ALIGHT.exception();
     UUID requestId = requestId(post.path("requestId"));
@@ -70,32 +92,29 @@ class FlagController {
     }
   }
 
-  private JsonNode read(InputStream input) throws IOException {
-    byte[] bytes = input.readNBytes(MAX_JSON_BYTES + 1);
-    if (bytes.length > MAX_JSON_BYTES) throw new MaxUploadSizeExceededException(MAX_JSON_BYTES);
+  private JsonNode read(InputStream input, int limit) throws IOException {
+    byte[] bytes = input.readNBytes(limit + 1);
+    if (bytes.length > limit) throw new MaxUploadSizeExceededException(limit);
     try {
-      JsonNode post =
-          mapper
-              .reader()
-              .with(
-                  DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
-                  DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
-              .readTree(bytes);
-      if (!post.isObject()) throw FlagError.UNREADABLE.exception();
-      return post;
+      return mapper
+          .reader()
+          .with(
+              DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+              DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+          .readTree(bytes);
     } catch (JacksonException e) {
       throw FlagError.UNREADABLE.exception();
     }
   }
 
-  private static Alight claim(JsonNode node) {
+  private static Alight claim(JsonNode node, FlagError error) {
     JsonNode time = node.path("time");
     if (!node.path("station").isString()
         || !node.path("line").isString()
         || !node.path("ride").isString()
         || !time.isIntegralNumber()
         || !time.canConvertToLong()
-        || !node.path("verified").isBoolean()) throw FlagError.ALIGHT.exception();
+        || !node.path("verified").isBoolean()) throw error.exception();
     return new Alight(
         node.path("station").stringValue(),
         node.path("line").stringValue(),
