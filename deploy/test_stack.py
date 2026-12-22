@@ -75,6 +75,24 @@ class StackTest(unittest.TestCase):
             )
         self.assertIsNone(re.fullmatch(pattern, "A" * 10 + ".com..example"))
 
+    def test_new_encrypted_volume_reads_noise_past_the_first_block(self):
+        check = section('test -b "$device"\n', "mkdir -p /srv/road")
+        with tempfile.TemporaryDirectory() as directory:
+            for first, accepted in ((bytes(4096), True), (b"\1" + bytes(4095), False)):
+                device = Path(directory) / "device"
+                device.write_bytes(first + bytes(range(1, 256)) * 64)
+                script = (
+                    "set -euo pipefail\ndevice=$1\nmode=initial\nformatted=\n"
+                    "wipefs() { echo \"$formatted\"; }\n"
+                    "mkfs.xfs() { formatted=xfs; }\n"
+                    "blkid() { if [[ $3 == TYPE ]]; then echo xfs; else echo id; fi; }\n"
+                    + check
+                )
+                run = subprocess.run(
+                    ["bash", "-c", script, "check", str(device)], capture_output=True
+                )
+                self.assertEqual(run.returncode == 0, accepted)
+
     def test_volume_probes_fail_closed(self):
         check = section('test -b "$device"\n', "mkdir -p /srv/road")
         for mode, signature, read, expected in [
@@ -99,7 +117,6 @@ mode=$1
 signature=$2
 result=$3
 wipefs() { test "$signature" != failure || return 1; echo "$signature"; }
-blockdev() { echo 21474836480; }
 cmp() { return "$result"; }
 mkfs.xfs() { echo format; signature=xfs; }
 blkid() {

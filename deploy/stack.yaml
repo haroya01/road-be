@@ -246,6 +246,7 @@ Resources:
             }
             trap 'signal FAILURE' ERR
             mode='${ServerMode}'
+            systemctl disable --now sshd
             dnf install -y docker diffutils python3
             volume=$(tr -d '-' <<< '${Data}')
             for _ in {1..120}; do
@@ -257,9 +258,7 @@ Resources:
             signatures=$(wipefs --no-act --noheadings --output TYPE "$device")
             if [[ -z $signatures ]]; then
               test "$mode" = initial
-              bytes=$(blockdev --getsize64 "$device")
-              test "$bytes" -gt 0
-              cmp -n "$bytes" "$device" /dev/zero
+              cmp -n 4096 "$device" /dev/zero
               mkfs.xfs "$device"
             else
               test "$signatures" = xfs
