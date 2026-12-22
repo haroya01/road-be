@@ -103,8 +103,12 @@ class PeopleFlag {
   record Planted(long id, String station, String title, Content content, List<Integer> openings) {}
 
   Planted planted(String nickname) {
+    return planted(nickname, List.of());
+  }
+
+  Planted planted(String nickname, List<Integer> openings) {
     if (moderationHidden) throw FlagError.NOT_FOUND.exception();
     return new Planted(
-        id, station, title, new Content(body, nickname, photoHash != null), List.of());
+        id, station, title, new Content(body, nickname, photoHash != null), openings);
   }
 }

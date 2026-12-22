@@ -6,3 +6,4 @@ select c1_0.c0,s1_0.c0,c1_0.c1 from (select distinct pf1_0.station from people_f
 insert into flag_receipts(viewer,flag,day,slot,received_at,expires_day) select ?,pf1_0.id,?,?,?,? from people_flags pf1_0 where pf1_0.id=? and pf1_0.moderation_hidden=false
 insert into flag_receipts(viewer,flag,day,slot,received_at,expires_day) select ?,pf1_0.id,?,?,?,? from people_flags pf1_0 where pf1_0.id=? and pf1_0.moderation_hidden=false
 insert into flag_receipts(viewer,flag,day,slot,received_at,expires_day) select ?,pf1_0.id,?,?,?,? from people_flags pf1_0 where pf1_0.id=? and pf1_0.moderation_hidden=false
+select fr1_0.flag,pf1_0.station,fr1_0.received_at from flag_receipts fr1_0 join people_flags pf1_0 on pf1_0.id=fr1_0.flag where fr1_0.viewer=? and fr1_0.hidden=false and fr1_0.opened_day is null and fr1_0.expires_day>? and pf1_0.moderation_hidden=false and 1=1
