@@ -8,3 +8,8 @@
 @junit | admin-cases-card-visibility | 5 | 2 | 2 | 0 | 9
 @junit | admin-cases-card-replay | 2 | 0 | 0 | 0 | 2
 @junit | admin-cases-card-dismiss | 5 | 2 | 1 | 0 | 8
+@junit | admin-cases-note-detail | 6 | 0 | 0 | 0 | 6
+@junit | admin-cases-note-visibility | 5 | 2 | 2 | 0 | 9
+@junit | admin-cases-note-reply-visibility | 6 | 2 | 2 | 0 | 10
+@junit | admin-cases-note-replay | 2 | 0 | 0 | 0 | 2
+@junit | admin-cases-note-dismiss | 5 | 2 | 1 | 0 | 8

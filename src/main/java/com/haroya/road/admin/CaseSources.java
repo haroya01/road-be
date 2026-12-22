@@ -3,6 +3,7 @@ package com.haroya.road.admin;
 import com.haroya.road.community.api.PostReview;
 import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.flag.api.FlagReview;
+import com.haroya.road.legacy.api.NoteReview;
 import com.haroya.road.moderation.api.CaseQuery.Summary;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.note.api.CardReview;
@@ -14,18 +15,13 @@ import org.springframework.stereotype.Component;
 class CaseSources {
   enum Availability {
     AVAILABLE,
-    GONE,
-    UNSUPPORTED
+    GONE
   }
 
   record Source(
       String scope, String content, boolean photo, boolean hidden, Availability availability) {
     boolean gone() {
       return availability == Availability.GONE;
-    }
-
-    boolean supported() {
-      return availability != Availability.UNSUPPORTED;
     }
 
     AdminSession.Review review(Summary item) {
@@ -38,14 +34,21 @@ class CaseSources {
   private final PostReview posts;
   private final FlagReview flags;
   private final CardReview cards;
+  private final NoteReview notes;
   private final Clock clock;
 
   CaseSources(
-      ProfileReview profiles, PostReview posts, FlagReview flags, CardReview cards, Clock clock) {
+      ProfileReview profiles,
+      PostReview posts,
+      FlagReview flags,
+      CardReview cards,
+      NoteReview notes,
+      Clock clock) {
     this.profiles = profiles;
     this.posts = posts;
     this.flags = flags;
     this.cards = cards;
+    this.notes = notes;
     this.clock = clock;
   }
 
@@ -87,9 +90,7 @@ class CaseSources {
                   : cards
                       .inspect(id(target))
                       .map(c -> card(content(c.setLabel(), c.message()), c.moderationHidden()));
-          case NOTE ->
-              Optional.of(
-                  new Source("조회 전용 · 조치 미지원", null, false, false, Availability.UNSUPPORTED));
+          case NOTE -> (lock ? notes.lock(id(target)) : notes.inspect(id(target))).map(this::note);
         };
     return source.orElseGet(() -> new Source("대상 없음", null, false, false, Availability.GONE));
   }
@@ -107,13 +108,18 @@ class CaseSources {
         hidden ? "카드 · 숨김" : "카드 · 공개", content, false, hidden, Availability.AVAILABLE);
   }
 
+  private Source note(NoteReview.Detail detail) {
+    String scope = (detail.reply() ? "답글" : "원글") + (detail.hidden() ? " · 숨김" : " · 공개");
+    return new Source(scope, detail.body(), false, detail.hidden(), Availability.AVAILABLE);
+  }
+
   void setHidden(Kind kind, String target, boolean hidden) {
     switch (kind) {
       case PROFILE -> profiles.setHidden(target, hidden);
       case COMMUNITY -> posts.setHidden(id(target), hidden);
       case FLAG -> flags.setHidden(id(target), hidden);
       case CARD -> cards.setHidden(id(target), hidden);
-      case NOTE -> throw new AdminCases.Conflict();
+      case NOTE -> notes.setHidden(id(target), hidden);
     }
   }
 
