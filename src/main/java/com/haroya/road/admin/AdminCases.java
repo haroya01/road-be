@@ -62,7 +62,7 @@ class AdminCases {
   record Material(Source source, boolean archived, int photos) {}
 
   private Material material(UUID number, Source source) {
-    if (source.gone() || !source.supported()) {
+    if (source.gone()) {
       var copy = archive.read(number);
       if (copy.isPresent()) {
         var e = copy.get();
@@ -79,7 +79,6 @@ class AdminCases {
   private static boolean allowed(Summary item, Material material, Decision action) {
     if (material.archived()) return item.pending() > 0 && (action == DISMISS || action == CLOSE);
     var source = material.source();
-    if (!source.supported()) return false;
     if (source.gone()) return action == CLOSE && item.pending() > 0;
     boolean hidden = item.hiddenBy() != HiddenBy.NONE;
     if (source.hidden() != hidden) return false;
@@ -143,8 +142,9 @@ class AdminCases {
     var target = cases.target(number).orElseThrow(Missing::new);
     var source = sources.read(target.kind(), target.key(), true);
     var item = locked(number, cmd.version, target);
-    if (!session.matches(cmd.operation, source.review(item))
-        || !allowed(item, material(number, source), cmd.action)) throw new Conflict();
+    var material = material(number, source);
+    if (!session.matches(cmd.operation, material.source().review(item))
+        || !allowed(item, material, cmd.action)) throw new Conflict();
     if (cmd.action == RESTORE)
       session.consume(
           new AdminSession.Target(number, cmd.version, cmd.action.name(), cmd.reason.name()),
@@ -181,7 +181,7 @@ class AdminCases {
     auth.authorizeCase(session);
     var target = cases.target(number).orElseThrow(Missing::new);
     var source = sources.read(target.kind(), target.key(), true);
-    boolean archived = source.gone() || !source.supported();
+    boolean archived = source.gone();
     if (!archived && (position != 0 || target.kind() != Kind.FLAG)) throw new Missing();
     var item = locked(number, version, target);
     var image =

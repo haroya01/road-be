@@ -3,6 +3,8 @@ package com.haroya.road.admin;
 import static com.haroya.road.admin.VirtualPasskey.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.haroya.road.legacy.api.NoteReview;
+import com.haroya.road.legacy.fixture.NoteFixture;
 import com.haroya.road.moderation.api.ReportIntake;
 import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.moderation.fixture.ReportFixture;
@@ -34,9 +36,11 @@ class AdminCasesTest extends AdminWebTest {
   @Autowired ReportIntake reports;
   @Autowired TransactionTemplate tx;
   @Autowired CardReview cards;
+  @Autowired NoteReview notes;
   @Autowired TestS3 s3;
   @Autowired PhotoObjects objects;
   CardFixture cardFixture;
+  NoteFixture noteFixture;
   final UUID owner = UUID.randomUUID();
   final String mark = owner.toString().replace("-", "").substring(0, 16);
   final List<UUID> viewers = new ArrayList<>();
@@ -56,6 +60,7 @@ class AdminCasesTest extends AdminWebTest {
   @BeforeEach
   void setup() throws Exception {
     cardFixture = new CardFixture(jdbc, owner);
+    noteFixture = new NoteFixture(jdbc, tx, owner);
     clock.set(start);
     var inside = new Browser(true);
     inside.approve(
@@ -91,6 +96,7 @@ class AdminCasesTest extends AdminWebTest {
   void cleanup() {
     cardFixture.cleanup();
     jdbc.update("delete from notes where device_id=uuid_to_bin(?)", owner.toString());
+    noteFixture.cleanup();
     for (UUID id : viewers) {
       ReportFixture.cleanup(jdbc, id);
       jdbc.update("delete from flag_receipts where viewer=uuid_to_bin(?)", id.toString());
@@ -202,8 +208,6 @@ class AdminCasesTest extends AdminWebTest {
         .doesNotContain(ids.getFirst(), "다음 20건");
     String note = report(Kind.NOTE, "1", 0);
     assertThat(get(ROOT + "?kind=NOTE")).contains(note).doesNotContain(ids.getFirst());
-    assertThat(get(note)).contains("조회 전용").doesNotContain("/decision");
-    send(note, "operation=" + UUID.randomUUID() + "&version=1&action=HIDE&reason=SPAM", 409);
     assertThat(s3.reads()).isEqualTo(reads);
     browser.exchange(ROOT + "?cursor=bad", null, 400);
   }
@@ -305,6 +309,117 @@ class AdminCasesTest extends AdminWebTest {
     assertThat(cardHidden(id)).isFalse();
     send(path, hide, 303);
     assertThat(cardHidden(id)).isTrue();
+  }
+
+  boolean noteHidden(long id) {
+    return tx.execute(s -> notes.inspect(id).orElseThrow().hidden());
+  }
+
+  @Test
+  void noteEvidenceHideAndRestoreOnlyReportedReply() throws Exception {
+    long root = noteFixture.write(null, "parent-body");
+    long id = noteFixture.write(root, "<reply>");
+    long sibling = noteFixture.write(root, "sibling-body");
+    String path = report(Kind.NOTE, Long.toString(id), 0);
+    assertThat(get(path))
+        .contains("답글 · 공개", "숨김 확정", "기각 확정")
+        .doesNotContain("reply&gt;", "/photo");
+    browser.measure("cases-note-detail");
+    assertThat(get(path + "?open=true"))
+        .contains("&lt;reply&gt;")
+        .doesNotContain(
+            "<reply>",
+            "parent-body",
+            "sibling-body",
+            "s000001",
+            "72d0b41dc2",
+            mark,
+            "nick",
+            "/photo");
+    browser.exchange(path + "/photo", "caseNumber=" + number(path) + "&version=1", 404);
+    assertThat(count(path, "VIEW_PHOTO")).isZero();
+
+    String hide = form(path, "HIDE", "SPAM");
+    browser.measure("cases-note-reply-visibility");
+    send(path, hide, 303);
+    browser.measure("cases-note-replay");
+    send(path, hide, 303);
+    send(path, hide.replace("SPAM", "ABUSE"), 409);
+    assertThat(count(path, "HIDE")).isOne();
+    assertThat(noteHidden(id)).isTrue();
+    assertThat(noteHidden(root)).isFalse();
+    assertThat(noteHidden(sibling)).isFalse();
+    assertThat(get(path + "?open=true"))
+        .contains("답글 · 숨김", "수동 숨김", "&lt;reply&gt;", "패스키 확인 후 복원")
+        .doesNotContain("기각 확정", "/photo");
+
+    String restore = form(path, "RESTORE", "SAFE");
+    send(path, restore, 403);
+    reauth(path, "INSUFFICIENT");
+    send(path, restore, 403);
+    assertThat(noteHidden(id)).isTrue();
+    assertThat(count(path, "RESTORE")).isZero();
+    reauth(path, "SAFE");
+    browser.measure("cases-note-reply-visibility");
+    send(path, restore, 303);
+    send(path, restore, 303);
+    assertThat(count(path, "RESTORE")).isOne();
+    assertThat(noteHidden(id)).isFalse();
+    assertThat(get(path)).contains("답글 · 공개", "복원 ·").doesNotContain("/decision");
+  }
+
+  @Test
+  void dismissOriginalNote() throws Exception {
+    long id = noteFixture.write(null, "<original>");
+    String path = report(Kind.NOTE, Long.toString(id), 0);
+    assertThat(get(path + "?open=true")).contains("원글 · 공개", "&lt;original&gt;");
+    String dismiss = form(path, "DISMISS", "SAFE");
+    browser.measure("cases-note-dismiss");
+    send(path, dismiss, 303);
+    send(path, dismiss, 303);
+    assertThat(count(path, "DISMISS")).isOne();
+    assertThat(noteHidden(id)).isFalse();
+    assertThat(get(path)).contains("기각 ·", "원글 · 공개").doesNotContain("/decision");
+  }
+
+  @Test
+  void noteVersionConflictAndConcurrentDecisions() throws Exception {
+    long id = noteFixture.write(null, "original");
+    concurrentDismiss(Kind.NOTE, Long.toString(id));
+    assertThat(noteHidden(id)).isFalse();
+  }
+
+  @Test
+  void deletedNoteCanOnlyBeClosed() throws Exception {
+    long id = noteFixture.write(null, "deleted-body");
+    String path = report(Kind.NOTE, Long.toString(id), 0);
+    String hide = form(path, "HIDE", "SPAM");
+    noteFixture.cleanup();
+    send(path, hide, 409);
+    assertThat(get(path + "?open=true"))
+        .contains("대상 없음", "종결 확정")
+        .doesNotContain("deleted-body", "숨김 확정", "기각 확정", "패스키 확인 후 복원");
+    send(path, form(path, "CLOSE", "GONE"), 303);
+    assertThat(count(path, "CLOSE")).isOne();
+  }
+
+  @Test
+  void noteAndAuditFailuresRollBackAllWrites() throws Exception {
+    long id = noteFixture.write(null, "original");
+    String path = report(Kind.NOTE, Long.toString(id), 0);
+    String hide = form(path, "HIDE", "SPAM");
+    try (var ignored = noteFixture.rejectHide()) {
+      send(path, hide, 500);
+    }
+    assertRolledBack(path);
+    assertThat(noteHidden(id)).isFalse();
+    failAudit(path, hide);
+    assertRolledBack(path);
+    assertThat(noteHidden(id)).isFalse();
+    browser.measure("cases-note-visibility");
+    send(path, hide, 303);
+    assertThat(noteHidden(id)).isTrue();
+    assertThat(get(path)).contains("원글 · 숨김");
   }
 
   @Test
@@ -660,7 +775,8 @@ class AdminCasesTest extends AdminWebTest {
       send(path, form(path, "RESTORE", "SAFE"), 409);
       send(path, form(path, "DISMISS", "SAFE"), 303);
       assertThat(get(path)).doesNotContain("/decision");
-      assertThat(get(profile + "?open=true")).contains("보관본").doesNotContain("nick&gt;", mark);
+      assertThat(get(profile)).contains("보관본").doesNotContain("nick&gt;", mark);
+      assertThat(get(profile + "?open=true")).contains("보관본", "nick&gt;").doesNotContain(mark);
       send(profile, form(profile, "CLOSE", "GONE"), 303);
     } finally {
       objects.delete(front);
