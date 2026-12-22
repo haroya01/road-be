@@ -23,8 +23,8 @@ OPEN_LICENSES = {
     "https://creativecommons.org/licenses/by/2.1/jp/",
     "https://creativecommons.org/publicdomain/zero/1.0/",
 }
-REQUIRED = {"key", "operator", "url", "credit", "title", "license", "page", "terms", "homepage"}
-OPTIONAL = {"until", "withdrawn"}
+REQUIRED = {"key", "operator", "url", "credit", "title", "license", "page", "terms"}
+OPTIONAL = {"homepage", "until", "withdrawn"}
 DOWNLOAD_LIMIT = 16 * 1024 * 1024
 DOWNLOAD_SECONDS = 25
 RETRY_SECONDS = 3
@@ -44,7 +44,7 @@ def load_feeds(path, railmap):
         # The other ODPT hosts serve data that may not be passed on.
         if url.scheme != "https" or (url.hostname.endswith("odpt.org") and url.hostname != "api-public.odpt.org"):
             raise ValueError(f"source {feed['key']}")
-        for name in ("page", "terms", "homepage"):
+        for name in {"page", "terms", "homepage"} & feed.keys():
             link = urlsplit(feed[name])
             if link.scheme not in ("http", "https") or not link.hostname:
                 raise ValueError(f"{name} {feed['key']}")
@@ -226,7 +226,7 @@ class Builder:
             "sources": [{
                 "operator": feed.operator, "credit": feed.config["credit"], "license": feed.config["license"],
                 "start": feed.start, "end": feed.end, "fetchedAt": fetched_at(feed.path),
-                "title": feed.config["title"], "page": feed.config["page"], "homepage": feed.config["homepage"],
+                "title": feed.config["title"], "page": feed.config["page"], "homepage": feed.config.get("homepage"),
             } for feed in feeds],
         }, ensure_ascii=False, separators=(",", ":"))
         replace(self.manifest, lambda out: out.write(body.encode("utf-8")))

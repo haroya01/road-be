@@ -7,8 +7,7 @@
     "title": "東京都交通局 鉄道関連情報",
     "license": "https://creativecommons.org/licenses/by/4.0/",
     "page": "https://ckan.odpt.org/dataset/train-toei",
-    "terms": "https://ckan.odpt.org/dataset/train-toei",
-    "homepage": "https://www.kotsu.metro.tokyo.jp/"
+    "terms": "https://ckan.odpt.org/dataset/train-toei"
   },
   {
     "key": "tosaden",
@@ -18,8 +17,7 @@
     "title": "とさでん交通 路面電車",
     "license": "https://creativecommons.org/licenses/by/4.0/",
     "page": "https://ckan.odpt.org/dataset/tosaden_traffic_streetcar",
-    "terms": "https://ckan.odpt.org/dataset/tosaden_traffic_streetcar",
-    "homepage": "https://www.tosaden.co.jp/"
+    "terms": "https://ckan.odpt.org/dataset/tosaden_traffic_streetcar"
   },
   {
     "key": "konan",
@@ -28,9 +26,8 @@
     "credit": "弘前市・弘南鉄道株式会社",
     "title": "弘南鉄道",
     "license": "https://creativecommons.org/licenses/by/4.0/",
-    "page": "https://gtfs-data.jp/",
-    "terms": "https://api.gtfs-data.jp/v2/organizations/hirosakicity/feeds/kounan-tetsudou",
-    "homepage": "https://konantetsudo.jp/"
+    "page": "https://gtfs-data.jp/search",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/hirosakicity/feeds/kounan-tetsudou"
   },
   {
     "key": "yamagata",
@@ -39,9 +36,8 @@
     "credit": "山形鉄道株式会社",
     "title": "山形鉄道",
     "license": "https://creativecommons.org/licenses/by/4.0/",
-    "page": "https://gtfs-data.jp/",
-    "terms": "https://api.gtfs-data.jp/v2/organizations/yamagatatetsudo/feeds/flowerliner",
-    "homepage": "https://flower-liner.jp/"
+    "page": "https://gtfs-data.jp/search",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/yamagatatetsudo/feeds/flowerliner"
   },
   {
     "key": "akechi",
@@ -50,9 +46,8 @@
     "credit": "明知鉄道株式会社",
     "title": "明知鉄道",
     "license": "https://creativecommons.org/licenses/by/4.0/",
-    "page": "https://gtfs-data.jp/",
-    "terms": "https://api.gtfs-data.jp/v2/organizations/aketetsu/feeds/akechirailway",
-    "homepage": "https://www.aketetsu.co.jp/"
+    "page": "https://gtfs-data.jp/search",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/aketetsu/feeds/akechirailway"
   },
   {
     "key": "ise",
@@ -61,9 +56,8 @@
     "credit": "伊勢鉄道株式会社",
     "title": "伊勢鉄道",
     "license": "https://creativecommons.org/licenses/by/4.0/",
-    "page": "https://gtfs-data.jp/",
-    "terms": "https://api.gtfs-data.jp/v2/organizations/isetetu/feeds/iserailway",
-    "homepage": "https://isetetu.co.jp/"
+    "page": "https://gtfs-data.jp/search",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/isetetu/feeds/iserailway"
   },
   {
     "key": "kumamoto",
@@ -72,9 +66,8 @@
     "credit": "熊本市交通局",
     "title": "熊本市電",
     "license": "https://creativecommons.org/licenses/by/2.1/jp/",
-    "page": "https://gtfs-data.jp/",
+    "page": "https://gtfs-data.jp/search",
     "terms": "https://api.gtfs-data.jp/v2/organizations/kumamoto-shiden/feeds/kumamotoshiden",
-    "homepage": "http://www.kotsu-kumamoto.jp/",
     "withdrawn": [{"from": "2026-12-29", "to": "2027-01-03"}]
   },
   {
@@ -84,9 +77,8 @@
     "credit": "熊本電気鉄道株式会社",
     "title": "熊本電鉄電車",
     "license": "https://creativecommons.org/publicdomain/zero/1.0/",
-    "page": "https://gtfs-data.jp/",
-    "terms": "https://api.gtfs-data.jp/v2/organizations/kumamotodentetsu/feeds/kumamotodentetsu",
-    "homepage": "https://www.kumamotodentetsu.co.jp/"
+    "page": "https://gtfs-data.jp/search",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/kumamotodentetsu/feeds/kumamotodentetsu"
   },
   {
     "key": "toyohashi",

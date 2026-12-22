@@ -40,6 +40,7 @@ TRAM = {"key": "tram", "operator": "市電", "url": "https://example.invalid/tra
         "homepage": "https://example.invalid/home"}
 COAST = {**TRAM, "key": "coast", "operator": "海岸鉄道", "url": "https://example.invalid/coast", "credit": "海岸鉄道株式会社",
          "title": "海岸線", "terms": "https://example.invalid/terms/coast"}
+del COAST["homepage"]
 NOW = datetime(2026, 12, 22, 19, 0, 5, tzinfo=timezone.utc)
 START, END = "20261221", "20270110"
 
@@ -252,10 +253,11 @@ class BuildTest(Fixture):
         self.assertEqual(manifest["sources"][1], {
             "operator": "海岸鉄道", "credit": "海岸鉄道株式会社", "license": BY,
             "start": START, "end": END, "fetchedAt": "2026-12-22T19:00:05Z", "title": "海岸線",
-            "page": "https://example.invalid/open", "homepage": "https://example.invalid/home"})
+            "page": "https://example.invalid/open", "homepage": None})
+        self.assertEqual(manifest["sources"][0]["homepage"], "https://example.invalid/home")
         db = self.database(manifest["version"])
         self.assertEqual(db.execute("SELECT * FROM sources ORDER BY operator DESC").fetchall(), [
-            ("海岸鉄道", "海岸鉄道株式会社", BY, START, END, "海岸線", TRAM["page"], TRAM["homepage"]),
+            ("海岸鉄道", "海岸鉄道株式会社", BY, START, END, "海岸線", TRAM["page"], None),
             ("市電", "市交通局", BY, START, END, "市電 時刻表", TRAM["page"], TRAM["homepage"])])
         self.assertEqual(sorted(path.name for path in self.state.iterdir()),
                          sorted([f"{manifest['version']}.sqlite.gz", "current.json", "raw"]))
@@ -450,6 +452,8 @@ class ConfigurationTest(unittest.TestCase):
         feeds = {feed["operator"]: feed for feed in build.load_feeds(ROOT / "timetables/feeds.json", self.railmap)}
         self.assertEqual(set(feeds), {"都営", "とさでん交通", "弘南鉄道", "山形鉄道", "明知鉄道", "伊勢鉄道", "熊本市", "熊本電気鉄道",
                                       "豊橋鉄道", "岡山電気軌道"})
+        # Both ask for a link to the operator's own site.
+        self.assertEqual({name for name, feed in feeds.items() if "homepage" in feed}, {"豊橋鉄道", "岡山電気軌道"})
         self.assertEqual(feeds["熊本市"]["withdrawn"], [{"from": "2026-12-29", "to": "2027-01-03"}])
         for operator in feeds:
             network = convert.Network(self.railmap, operator)

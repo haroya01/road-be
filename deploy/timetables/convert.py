@@ -257,7 +257,7 @@ def fill(feed, db):
     services = {key: number for number, key in enumerate(sorted(k for k, v in feed.days.items() if v), 1)}
     runs = defaultdict(list)
     insert("sources", [(feed.operator, config["credit"], config["license"], feed.start, feed.end,
-                        config["title"], config["page"], config["homepage"])])
+                        config["title"], config["page"], config.get("homepage"))])
     insert("days", ((text, services[key]) for key in services for text in sorted(feed.days[key])))
     for train, trip in enumerate(feed.trips(), 1):
         service = services[trip.service]
