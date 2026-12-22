@@ -30,7 +30,7 @@ class StationTimetableController {
     this.em = em;
     this.clock = clock;
     this.mapper = mapper;
-    end = FeedTime.earlier(StationInfoController.END, policy.challengeEnd());
+    end = policy.stationEnd();
   }
 
   record Board(

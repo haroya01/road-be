@@ -38,6 +38,7 @@ class FeedGateTest {
         "/api/stations/s003908/info",
         "/api/lines/status",
         "/api/lines/8bc738b932/delays",
+        "/api/lines/655f3e84e3/running",
         "/api/stations/s003908/timetable/655f3e84e3"
       })
   void publicDataIsReadOnlyWithAPass(String path) {

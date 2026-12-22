@@ -11,9 +11,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/lines")
 class LineController {
   private final OdptRelay relay;
+  private final RunningTrains trains;
 
-  LineController(OdptRelay relay) {
+  LineController(OdptRelay relay, RunningTrains trains) {
     this.relay = relay;
+    this.trains = trains;
   }
 
   @GetMapping("/status")
@@ -24,5 +26,10 @@ class LineController {
   @GetMapping("/{id}/delays")
   ResponseEntity<OdptRelay.History> delays(@PathVariable String id) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(relay.history(id));
+  }
+
+  @GetMapping("/{id}/running")
+  ResponseEntity<RunningTrains.Running> running(@PathVariable String id) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(trains.running(id));
   }
 }

@@ -5,7 +5,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,7 +28,7 @@ class OdptConfiguration {
     var until = LocalDate.parse(environment.getProperty("road.odpt.challenge-until", "2027-03-12"));
     return new FeedPolicy(
         local && environment.getProperty("road.odpt.once", Boolean.class, true),
-        until.plusDays(1).atStartOfDay(ZoneId.of("Asia/Tokyo")).toInstant());
+        until.plusDays(1).atStartOfDay(ServiceDay.TOKYO).toInstant());
   }
 
   @Bean
@@ -63,6 +62,13 @@ class OdptConfiguration {
 }
 
 record FeedPolicy(boolean once, Instant challengeEnd) {
+  static final Instant STATION_END =
+      LocalDate.of(2027, 3, 13).atStartOfDay(ServiceDay.TOKYO).toInstant();
+
+  Instant stationEnd() {
+    return FeedTime.earlier(STATION_END, challengeEnd);
+  }
+
   boolean allows(Operator operator, Instant now) {
     return !operator.challenge() || now.isBefore(challengeEnd);
   }

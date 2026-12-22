@@ -26,7 +26,7 @@ class StationImport {
     this.em = em;
     this.mapper = mapper;
     this.clock = clock;
-    end = FeedTime.earlier(StationInfoController.END, policy.challengeEnd());
+    end = policy.stationEnd();
   }
 
   Instant expiry() {

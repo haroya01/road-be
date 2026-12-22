@@ -20,7 +20,6 @@ import tools.jackson.databind.ObjectMapper;
 
 @RestController
 class StationInfoController {
-  static final Instant END = LocalDate.of(2027, 3, 13).atStartOfDay(ServiceDay.TOKYO).toInstant();
   private final EntityManager em;
   private final Clock clock;
   private final ObjectMapper mapper;
@@ -30,7 +29,7 @@ class StationInfoController {
     this.em = em;
     this.clock = clock;
     this.mapper = mapper;
-    end = FeedTime.earlier(END, policy.challengeEnd());
+    end = policy.stationEnd();
   }
 
   record Source(String credit, String terms, Instant updated, LocalDate issued, Instant fetchedAt) {

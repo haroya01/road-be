@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -27,6 +28,10 @@ import tools.jackson.databind.ObjectMapper;
 final class StationFiles {
   private static final java.util.regex.Pattern TIME =
       java.util.regex.Pattern.compile("(?:[01][0-9]|2[0-6]):[0-5][0-9]");
+  private static final int TIMETABLE_FORMAT = 2;
+
+  private record Entry(Departure departure, String number, boolean origin) {}
+
   private final ObjectMapper mapper;
   private final StationMatch match;
   private final String operator;
@@ -150,27 +155,41 @@ final class StationFiles {
     String direction = text(row, "odpt:railDirection");
     var entries = row.path("odpt:stationTimetableObject");
     require(entries.isArray());
-    var departures = new ArrayList<Departure>();
+    var rows = new ArrayList<Entry>();
     for (var entry : entries) {
       String time = text(entry, "odpt:departureTime");
       require(TIME.matcher(time).matches());
       int hour = Integer.parseInt(time, 0, 2, 10) % 24;
       if (time.charAt(0) == '2' && hour < 3) time = "0" + hour + time.substring(2);
-      departures.add(
-          new Departure(
-              time,
-              hour < 3 ? 1 : 0,
-              entry.path("odpt:trainType").asString(null),
-              strings(entry, "odpt:destinationStation").stream().map(this::destination).toList()));
+      rows.add(
+          new Entry(
+              new Departure(
+                  time,
+                  hour < 3 ? 1 : 0,
+                  entry.path("odpt:trainType").asString(null),
+                  strings(entry, "odpt:destinationStation").stream()
+                      .map(this::destination)
+                      .toList()),
+              entry.path("odpt:trainNumber").asString(null),
+              entry.path("odpt:isOrigin").asBoolean(false)));
     }
-    if (departures.isEmpty()) return false;
-    departures.sort(Comparator.comparingInt(Departure::minute));
+    if (rows.isEmpty()) return false;
+    rows.sort(Comparator.comparingInt(item -> item.departure().minute()));
+    var numbers = rows.stream().map(Entry::number).toList();
     store(
         code,
         stop,
         day,
         source,
-        new Timetable(operator, source, stop.line(), stop.railway(), direction, departures));
+        new Timetable(
+            operator,
+            source,
+            stop.line(),
+            stop.railway(),
+            direction,
+            rows.stream().map(Entry::departure).toList(),
+            numbers.contains(null) ? null : numbers,
+            IntStream.range(0, rows.size()).filter(i -> rows.get(i).origin()).boxed().toList()));
     return true;
   }
 
@@ -187,6 +206,7 @@ final class StationFiles {
     data.serviceDay = day;
     data.revision =
         source.updated() + "/" + source.issued() + "/" + stop.id() + "/" + stop.line() + "/" + day;
+    if (value instanceof Timetable) data.revision += "/" + TIMETABLE_FORMAT;
     data.payload = mapper.writeValueAsString(value);
     save.accept(data);
   }

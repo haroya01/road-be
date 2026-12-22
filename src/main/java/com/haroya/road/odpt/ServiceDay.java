@@ -62,7 +62,11 @@ record ServiceDay(LocalDate date, String calendar, String separate, boolean unve
     return new ServiceDay(date, calendar, separate, special || date.getYear() > 2027);
   }
 
+  int second(Instant now) {
+    return (int) ChronoUnit.SECONDS.between(date.atStartOfDay(TOKYO), now.atZone(TOKYO));
+  }
+
   int minute(Instant now) {
-    return (int) ChronoUnit.MINUTES.between(date.atStartOfDay(TOKYO), now.atZone(TOKYO));
+    return second(now) / 60;
   }
 }
