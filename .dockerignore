@@ -8,3 +8,5 @@
 !deploy/Caddyfile
 !deploy/*.sh
 !deploy/site/**
+!deploy/timetables/*.py
+!deploy/timetables/*.json

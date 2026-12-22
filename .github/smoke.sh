@@ -52,6 +52,8 @@ if ! docker compose up -d --wait --wait-timeout 240 app; then
 fi
 docker compose exec -T app curl -fsS -H "Host: api.$DOMAIN" http://127.0.0.1:8080/actuator/health | grep -F '"status":"UP"'
 
+docker compose exec -T app curl -s -H "Host: api.$DOMAIN" -w ' %{http_code}' http://127.0.0.1:8080/api/timetables | grep -Fx '{"error":"not_found"} 404'
+docker compose exec -T app sh -c 'test -r /bundle/timetables/build.py && ! test -w /var/lib/road-timetables'
 docker compose exec -T app sh -c 'test -w /run/road-admin'
 docker compose exec -T db sh -c 'MYSQL_PWD=$(cat /run/secrets/password) mysql -uroad road' <<'SQL'
 insert into devices (id, token_hash, nickname, nickname_key, mark, created_at)

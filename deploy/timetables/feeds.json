@@ -1,0 +1,67 @@
+[
+  {
+    "key": "toei",
+    "operator": "都営",
+    "url": "https://api-public.odpt.org/api/v4/files/Toei/data/Toei-Train-GTFS.zip",
+    "credit": "東京都交通局・公共交通オープンデータ協議会",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "homepage": "https://www.kotsu.metro.tokyo.jp/"
+  },
+  {
+    "key": "tosaden",
+    "operator": "とさでん交通",
+    "url": "https://api-public.odpt.org/api/v4/files/odpt/TosadenTraffic/Streetcar.zip?date=current",
+    "credit": "とさでん交通株式会社・公共交通オープンデータ協議会",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "homepage": "https://www.tosaden.co.jp/"
+  },
+  {
+    "key": "konan",
+    "operator": "弘南鉄道",
+    "url": "https://api.gtfs-data.jp/v2/organizations/hirosakicity/feeds/kounan-tetsudou/files/feed.zip?rid=current",
+    "credit": "弘南鉄道株式会社",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "homepage": "https://konantetsudo.jp/"
+  },
+  {
+    "key": "yamagata",
+    "operator": "山形鉄道",
+    "url": "https://api.gtfs-data.jp/v2/organizations/yamagatatetsudo/feeds/flowerliner/files/feed.zip?rid=current",
+    "credit": "山形鉄道株式会社",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "homepage": "https://flower-liner.jp/"
+  },
+  {
+    "key": "akechi",
+    "operator": "明知鉄道",
+    "url": "https://api.gtfs-data.jp/v2/organizations/aketetsu/feeds/akechirailway/files/feed.zip?rid=current",
+    "credit": "明知鉄道株式会社",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "homepage": "https://www.aketetsu.co.jp/"
+  },
+  {
+    "key": "ise",
+    "operator": "伊勢鉄道",
+    "url": "https://api.gtfs-data.jp/v2/organizations/isetetu/feeds/iserailway/files/feed.zip?rid=current",
+    "credit": "伊勢鉄道株式会社",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "homepage": "https://isetetu.co.jp/"
+  },
+  {
+    "key": "kumamoto",
+    "operator": "熊本市",
+    "url": "https://api.gtfs-data.jp/v2/organizations/kumamoto-shiden/feeds/kumamotoshiden/files/feed.zip?rid=current",
+    "credit": "熊本市交通局",
+    "license": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "homepage": "http://www.kotsu-kumamoto.jp/",
+    "withdrawn": [{"from": "2026-12-29", "to": "2027-01-03"}]
+  },
+  {
+    "key": "kumaden",
+    "operator": "熊本電気鉄道",
+    "url": "https://api.gtfs-data.jp/v2/organizations/kumamotodentetsu/feeds/kumamotodentetsu/files/feed.zip?rid=current",
+    "credit": "熊本電気鉄道株式会社",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "homepage": "https://www.kumamotodentetsu.co.jp/"
+  }
+]

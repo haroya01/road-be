@@ -1,0 +1,241 @@
+import gzip
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import sys
+import time
+import urllib.request
+from contextlib import closing
+from datetime import date, datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+from zipfile import ZipFile
+
+import convert
+
+HERE = Path(__file__).resolve().parent
+OPEN_LICENSES = {
+    "https://creativecommons.org/licenses/by/4.0/",
+    "https://creativecommons.org/licenses/by/2.1/jp/",
+    "https://creativecommons.org/publicdomain/zero/1.0/",
+}
+REQUIRED = {"key", "operator", "url", "credit", "license"}
+OPTIONAL = {"homepage", "until", "withdrawn"}
+DOWNLOAD_LIMIT = 16 * 1024 * 1024
+DOWNLOAD_SECONDS = 25
+RETRY_SECONDS = 3
+SMALLEST_SHARE = 0.5
+STAMP = "%Y%m%dT%H%M%SZ"
+
+
+def load_feeds(path, railmap):
+    feeds = json.loads(path.read_text(encoding="utf-8"))
+    operators = {owner for _, owner, _ in railmap["lines"]}
+    for feed in feeds:
+        url = urlsplit(feed["url"])
+        if not REQUIRED <= feed.keys() <= REQUIRED | OPTIONAL or not re.fullmatch("[a-z0-9]+", feed["key"]):
+            raise ValueError(f"invalid feed {feed}")
+        if feed["license"] not in OPEN_LICENSES:
+            raise ValueError(f"license {feed['key']}")
+        # The other ODPT hosts serve data that may not be passed on.
+        if url.scheme != "https" or (url.hostname.endswith("odpt.org") and url.hostname != "api-public.odpt.org"):
+            raise ValueError(f"source {feed['key']}")
+        if feed["operator"] not in operators:
+            raise ValueError(f"operator {feed['key']}")
+        for text in [feed.get("until")] + [row[end] for row in feed.get("withdrawn", []) for end in ("from", "to")]:
+            if text is not None and date.fromisoformat(text).isoformat() != text:
+                raise ValueError(f"date {feed['key']}")
+    for name in ("key", "operator"):
+        if len({feed[name] for feed in feeds}) != len(feeds):
+            raise ValueError(f"duplicate {name}")
+    return feeds
+
+
+class SecureRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, url):
+        if urlsplit(url).scheme != "https":
+            raise ValueError("insecure redirect")
+        return super().redirect_request(request, response, code, message, headers, url)
+
+
+def download(url, target):
+    deadline = time.monotonic() + DOWNLOAD_SECONDS
+    try:
+        receive(url, target, deadline)
+    except OSError:
+        time.sleep(RETRY_SECONDS)
+        receive(url, target, deadline)
+
+
+def receive(url, target, deadline):
+    size = 0
+    with urllib.request.build_opener(SecureRedirects).open(url, timeout=10) as response, target.open("wb") as out:
+        while True:
+            chunk = response.read1(65536)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > DOWNLOAD_LIMIT or time.monotonic() > deadline:
+                raise ValueError("download limit")
+            out.write(chunk)
+    if response.length:
+        raise ValueError("download cut short")
+    with ZipFile(target) as archive:
+        archive.getinfo("feed_info.txt")
+
+
+def replace(path, write):
+    part = path.with_name(path.name + ".part")
+    with part.open("wb") as out:
+        write(out)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(part, path)
+
+
+class Builder:
+    def __init__(self, state, railmap, feeds, fetch=download, now=lambda: datetime.now(timezone.utc)):
+        self.state = state
+        self.railmap = railmap
+        self.feeds = feeds
+        self.fetch = fetch
+        self.now = now
+        self.raw = state / "raw"
+        self.work = state / "work"
+        self.manifest = state / "current.json"
+
+    def run(self):
+        shutil.rmtree(self.work, ignore_errors=True)
+        self.work.mkdir()
+        self.raw.mkdir(exist_ok=True)
+        try:
+            self.build()
+        finally:
+            shutil.rmtree(self.work, ignore_errors=True)
+
+    def build(self):
+        current = json.loads(self.manifest.read_text(encoding="utf-8")) if self.manifest.exists() else None
+        before = self.counts(current)
+        chosen = []
+        for config in self.feeds:
+            feed = self.prepare(config, before.get(config["operator"], 0))
+            if feed:
+                chosen.append(feed)
+            elif current is None or config["operator"] in before:
+                raise ValueError(f"no usable feed for {config['key']}")
+        merged = self.work / "timetable.sqlite"
+        convert.merge([self.part(feed.config) for feed in chosen], merged)
+        self.verify(merged, chosen, before)
+        self.publish(merged, chosen, current)
+
+    def counts(self, current):
+        if current is None:
+            return {}
+        path = self.work / "before.sqlite"
+        with gzip.open(self.packed(current["version"])) as packed, path.open("wb") as out:
+            shutil.copyfileobj(packed, out)
+        published = {source["operator"] for source in current["sources"]}
+        with closing(sqlite3.connect(path)) as db:
+            return {config["operator"]: convert.usual(db, convert.Network(self.railmap, config["operator"]).lines)
+                    for config in self.feeds if config["operator"] in published}
+
+    def prepare(self, config, before):
+        key = config["key"]
+        kept = sorted(self.raw.glob(f"{key}-*.zip"))
+        arrived = self.work / f"{key}.zip"
+        try:
+            self.fetch(config["url"], arrived)
+            feed = self.accept(arrived, config, before)
+        except Exception as error:
+            print(f"timetables {key} rejected {type(error).__name__} {str(error)[:200]!r}", file=sys.stderr)
+        else:
+            feed.path = self.raw / f"{key}-{self.now().strftime(STAMP)}.zip"
+            replace(feed.path, lambda out: out.write(arrived.read_bytes()))
+            for path in kept:
+                if path != feed.path:
+                    path.unlink()
+            print(f"timetables {key} fetched")
+            return feed
+        for path in reversed(kept):
+            try:
+                feed = self.accept(path, config, before)
+            except Exception as error:
+                print(f"timetables {key} unusable {type(error).__name__} {str(error)[:200]!r}", file=sys.stderr)
+            else:
+                print(f"timetables {key} kept {path.stem}")
+                return feed
+        return None
+
+    def accept(self, path, config, before):
+        feed = convert.Feed(path, config, self.railmap)
+        part = self.part(config)
+        part.unlink(missing_ok=True)
+        convert.convert(feed, part)
+        with closing(sqlite3.connect(part)) as db:
+            convert.compare(feed, db)
+            enough(feed, db, before)
+        return feed
+
+    def verify(self, merged, feeds, before):
+        with closing(sqlite3.connect(merged)) as db:
+            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError("integrity_check")
+            owners = {line: owner for line, owner, _ in self.railmap["lines"]}
+            lines = db.execute("SELECT DISTINCT code FROM departures JOIN codes ON id=line").fetchall()
+            sources = {operator for operator, in db.execute("SELECT operator FROM sources")}
+            if {owners[line] for line, in lines} != sources:
+                raise ValueError("departures without a source")
+            for feed in feeds:
+                convert.compare(feed, db)
+                enough(feed, db, before.get(feed.operator, 0))
+
+    def publish(self, merged, feeds, current):
+        content = merged.read_bytes()
+        digest = hashlib.sha256(content).hexdigest()
+        version = digest[:16]
+        packed = self.packed(version)
+        if not packed.exists():
+            replace(packed, lambda out: out.write(gzip.compress(content, 9, mtime=0)))
+        body = json.dumps({
+            "schema": 1, "version": version, "sha256": digest, "bytes": len(content),
+            "sources": [{
+                "operator": feed.operator, "credit": feed.config["credit"], "license": feed.config["license"],
+                "start": feed.start, "end": feed.end, "fetchedAt": fetched_at(feed.path),
+            } for feed in feeds],
+        }, ensure_ascii=False, separators=(",", ":"))
+        replace(self.manifest, lambda out: out.write(body.encode("utf-8")))
+        # A client that has just read the previous manifest still asks for that file.
+        if current and current["version"] != version:
+            keep = {packed, self.packed(current["version"])}
+            for path in self.state.glob("*.sqlite.gz"):
+                if path not in keep:
+                    path.unlink()
+        print(f"timetables version={version} bytes={len(content)} gzip={packed.stat().st_size} operators={len(feeds)}")
+
+    def part(self, config):
+        return self.work / f"{config['key']}.sqlite"
+
+    def packed(self, version):
+        return self.state / f"{version}.sqlite.gz"
+
+
+def enough(feed, db, before):
+    count = convert.usual(db, feed.network.lines)
+    if count < before * SMALLEST_SHARE:
+        raise ValueError(f"{feed.operator} departures {before} -> {count}")
+
+
+def fetched_at(path):
+    return datetime.strptime(path.stem.rsplit("-", 1)[1], STAMP).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def main():
+    railmap = json.loads((HERE / "map.json").read_text(encoding="utf-8"))
+    Builder(Path(sys.argv[1]), railmap, load_feeds(HERE / "feeds.json", railmap)).run()
+
+
+if __name__ == "__main__":
+    main()
