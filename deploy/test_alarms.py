@@ -117,8 +117,7 @@ class AlarmTest(unittest.TestCase):
         for setting in (
             "max-size: 10m",
             'max-file: "3"',
-            "--binlog-expire-logs-seconds=172800",
-            "--max-binlog-size=64M",
+            "--disable-log-bin",
         ):
             self.assertIn(setting, compose)
 

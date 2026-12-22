@@ -275,7 +275,7 @@ class FindApiTest {
     var value = new byte[32];
     new SecureRandom().nextBytes(value);
     issued.add(value);
-    challenges.insert(new AttestChallenge(value, NOW.plusSeconds(120)));
+    challenges.insert(new AttestChallenge(value, clock.instant().plusSeconds(120)));
     return value;
   }
 
@@ -284,6 +284,80 @@ class FindApiTest {
         { "station":"s000001", "quest":"test-find", "challenge":"%s", "foundAt":"%s" }
         """
         .formatted(encode(challenge), NOW);
+  }
+
+  private Map<String, String> asking(int count, int counter) throws Exception {
+    return request(
+        "{\"tickets\":" + count + ",\"challenge\":\"" + encode(issue()) + "\"}", counter);
+  }
+
+  private ResponseEntity<JsonNode> tickets(Map<String, String> body) {
+    return client
+        .post()
+        .uri("/api/observed/tickets")
+        .body(body)
+        .retrieve()
+        .toEntity(JsonNode.class);
+  }
+
+  private ResponseEntity<JsonNode> tickets(int count, int counter) throws Exception {
+    return tickets(asking(count, counter));
+  }
+
+  @Test
+  void provenAppReceivesTicketsThatCannotBeTracedToItsKey() throws Exception {
+    try {
+      var body = asking(3, 1);
+      var response = contracts.capture("observed-tickets", () -> tickets(body)).value();
+      assertThat(response.getStatusCode().value()).isEqualTo(200);
+      assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+      assertThat(response.getBody().get("expiresOn").asString()).isEqualTo("2026-01-09");
+      var given = new ArrayList<String>();
+      response.getBody().get("tickets").forEach(t -> given.add(t.asString()));
+      assertThat(given).hasSize(3).doesNotHaveDuplicates();
+      assertThat(jdbc.queryForList("select * from observed_tickets"))
+          .hasSize(3)
+          .allSatisfy(row -> assertThat(row).containsOnlyKeys("ticket_hash", "expires_on"));
+      for (String ticket : given)
+        assertThat(
+                jdbc.queryForObject(
+                    "select count(*) from observed_tickets where ticket_hash=?",
+                    Integer.class,
+                    hash(Base64.getDecoder().decode(ticket))))
+            .isOne();
+      assertThat(jdbc.queryForMap("select * from observed_grants"))
+          .containsOnlyKeys("key_hash", "granted_on", "granted")
+          .containsEntry("granted", 3);
+      assertThat(
+              jdbc.queryForObject(
+                  "select count(*) from observed_grants where key_hash=?", Integer.class, id))
+          .isZero();
+    } finally {
+      jdbc.update("delete from observed_tickets where expires_on>'2000-01-01'");
+      jdbc.update("delete from observed_grants where granted>0");
+    }
+  }
+
+  @Test
+  void ticketsAreLimitedPerDayAndNeedAFreshProof() throws Exception {
+    try {
+      for (int i = 1; i <= 3; i++)
+        assertThat(tickets(60, i).getStatusCode().value()).isEqualTo(200);
+      var refused = tickets(21, 4);
+      assertThat(refused.getStatusCode().value()).isEqualTo(429);
+      assertThat(refused.getBody().toString()).isEqualTo("{\"error\":\"observed_limit\"}");
+      assertThat(tickets(20, 5).getStatusCode().value()).isEqualTo(200);
+      assertThat(jdbc.queryForObject("select count(*) from observed_tickets", Integer.class))
+          .isEqualTo(200);
+      clock.set(NOW.plusSeconds(86400));
+      assertThat(tickets(60, 6).getStatusCode().value()).isEqualTo(200);
+      for (int count : new int[] {0, 61, -1})
+        assertThat(tickets(count, 7).getStatusCode().value()).isEqualTo(400);
+      assertThat(tickets(1, 6).getBody().toString()).isEqualTo("{\"error\":\"invalid_assertion\"}");
+    } finally {
+      jdbc.update("delete from observed_tickets where expires_on>'2000-01-01'");
+      jdbc.update("delete from observed_grants where granted>0");
+    }
   }
 
   private Map<String, String> request(String json, int count) throws Exception {

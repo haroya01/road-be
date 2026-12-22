@@ -1,0 +1,5 @@
+@junit | observed-tickets | 2 | 4 | 1 | 1 | 8
+@junit | observed-time | 0 | 1 | 0 | 1 | 2
+@junit | observed-run | 0 | 1 | 0 | 1 | 2
+@junit | observed-timetable | 1 | 0 | 0 | 0 | 1
+@junit | observed-runs | 1 | 0 | 0 | 0 | 1

@@ -1,7 +1,7 @@
 @RoadModule(
     name = "find",
     allowedDependencies = {},
-    exposedPackages = {},
+    exposedPackages = "com.haroya.road.find.api",
     tables = {"attest_challenges", "attest_keys", "finds"})
 package com.haroya.road.find;
 
