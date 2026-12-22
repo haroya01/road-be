@@ -1,0 +1,239 @@
+package com.haroya.road.riders;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.haroya.road.device.fixture.DeviceFixture;
+import com.haroya.road.riders.api.Surveyors;
+import com.haroya.road.support.IntegrationTest;
+import com.haroya.road.support.QueryContracts;
+import com.haroya.road.support.TestClock;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+@IntegrationTest
+class SurveyApiTest {
+  private static final Instant NOW = Instant.parse("2026-12-22T03:00:00Z");
+  private static final String LINE = "8bc738b932", FROM = "s003565", TO = "s003667";
+  private static final String RIDE =
+      """
+      {"line":"8bc738b932","date":"2026-12-21","day":"weekday","grade":"急行","gradeBasis":"rider",
+       "stops":[{"station":"s003565","arrived":null,"departed":481,"stopped":true},
+                {"station":"s003667","arrived":484,"departed":null,"stopped":true}]}
+      """;
+  @Autowired JdbcTemplate jdbc;
+  @Autowired TestClock clock;
+  @Autowired JsonMapper json;
+  @Autowired QueryContracts contracts;
+  @Autowired Surveyors surveyors;
+  private DeviceFixture devices;
+  private RestClient client;
+  private String token;
+  private UUID device;
+
+  @BeforeEach
+  void setup(@LocalServerPort int port) throws Exception {
+    clock.set(NOW);
+    devices = new DeviceFixture(jdbc);
+    client =
+        RestClient.builder()
+            .baseUrl("http://localhost:" + port)
+            .defaultStatusHandler(HttpStatusCode::isError, (req, res) -> {})
+            .build();
+    token = DeviceFixture.issue(jdbc, "surveyor").get("token").asString();
+    var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+    devices.track(hash);
+    device = devices.idFor(hash);
+  }
+
+  @AfterEach
+  void cleanup() {
+    devices.close();
+  }
+
+  private ResponseEntity<JsonNode> call(HttpMethod method, String path, Object body) {
+    var request = client.method(method).uri(path).headers(h -> h.setBearerAuth(token));
+    if (body != null) request.body(body);
+    return request.retrieve().toEntity(JsonNode.class);
+  }
+
+  private int put(UUID id, JsonNode ride) {
+    return call(HttpMethod.PUT, "/api/me/surveys/" + id, ride).getStatusCode().value();
+  }
+
+  private int delete(UUID id) {
+    return call(HttpMethod.DELETE, "/api/me/surveys/" + id, null).getStatusCode().value();
+  }
+
+  private ObjectNode ride() {
+    return json.readTree(RIDE).asObject();
+  }
+
+  private JsonNode timetable() {
+    return call(HttpMethod.GET, "/api/observed/timetables?line=" + LINE + "&station=" + FROM, null)
+        .getBody();
+  }
+
+  @Test
+  void onlyAppointedAccountsCanSendAndTheAppCanTell() {
+    var id = UUID.randomUUID();
+    assertThat(call(HttpMethod.GET, "/api/me", null).getBody().has("surveyor")).isFalse();
+    var refused = call(HttpMethod.PUT, "/api/me/surveys/" + id, ride());
+    assertThat(refused.getStatusCode().value()).isEqualTo(403);
+    assertThat(refused.getBody().path("error").asString()).isEqualTo("surveyor");
+    assertThat(delete(id)).isEqualTo(403);
+    assertThat(
+            client
+                .put()
+                .uri("/api/me/surveys/" + id)
+                .body(ride())
+                .retrieve()
+                .toBodilessEntity()
+                .getStatusCode()
+                .value())
+        .isEqualTo(401);
+    assertThat(surveyors.appoint(device)).isTrue();
+    assertThat(surveyors.appoint(device)).isFalse();
+    assertThat(call(HttpMethod.GET, "/api/me", null).getBody().path("surveyor").asBoolean())
+        .isTrue();
+    assertThat(put(id, ride())).isEqualTo(204);
+    assertThat(surveyors.dismiss(device)).isTrue();
+    assertThat(surveyors.dismiss(device)).isFalse();
+    assertThat(put(id, ride())).isEqualTo(403);
+    assertThat(timetable().path("surveyed").size()).isOne();
+  }
+
+  @Test
+  void oneRideShowsAtOnceApartFromAnonymousTimesAndCanBeCorrectedOrRemoved() throws Exception {
+    surveyors.appoint(device);
+    var id = UUID.randomUUID();
+    assertThat(contracts.capture("survey-put", () -> put(id, ride())).value()).isEqualTo(204);
+    var shown = timetable();
+    assertThat(shown.path("directions").size()).isZero();
+    assertThat(shown.path("surveyed").toString())
+        .isEqualTo(
+            "[{\"toward\":\"s003667\",\"day\":\"weekday\",\"departures\":[{\"minute\":481,\"days\":1,\"grade\":\"急行\",\"lastSeen\":\"2026-12\"}]}]");
+    var corrected = ride();
+    ((ObjectNode) corrected.at("/stops/0")).put("departed", 483);
+    assertThat(put(id, corrected)).isEqualTo(204);
+    assertThat(timetable().at("/surveyed/0/departures")).hasSize(1);
+    assertThat(timetable().at("/surveyed/0/departures/0/minute").asInt()).isEqualTo(483);
+    assertThat(contracts.capture("survey-delete", () -> delete(id)).value()).isEqualTo(204);
+    assertThat(delete(id)).isEqualTo(204);
+    assertThat(timetable().path("surveyed").size()).isZero();
+  }
+
+  @Test
+  void anotherAccountCannotTouchTheSameRideId() throws Exception {
+    surveyors.appoint(device);
+    var id = UUID.randomUUID();
+    assertThat(put(id, ride())).isEqualTo(204);
+    token = DeviceFixture.issue(jdbc, "other").get("token").asString();
+    var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+    devices.track(hash);
+    surveyors.appoint(devices.idFor(hash));
+    assertThat(delete(id)).isEqualTo(204);
+    assertThat(timetable().path("surveyed").size()).isOne();
+  }
+
+  @Test
+  void otherDaysJoinTheSameTrainButTheSameDayAndOtherGradesDoNot() {
+    surveyors.appoint(device);
+    var rides =
+        List.<Consumer<ObjectNode>>of(
+            r -> {},
+            r -> at(r.put("date", "2026-12-18"), 483),
+            r -> at(r, 482),
+            r -> at(r.put("date", "2026-12-17").put("grade", "各停"), 481),
+            r -> at(r.put("date", "2026-12-19").put("day", "saturday"), 1452));
+    for (var change : rides) {
+      var ride = ride();
+      change.accept(ride);
+      assertThat(put(UUID.randomUUID(), ride)).isEqualTo(204);
+    }
+    var surveyed = timetable().path("surveyed");
+    assertThat(surveyed.at("/0/day").asString()).isEqualTo("saturday");
+    assertThat(surveyed.at("/0/departures/0/minute").asInt()).isEqualTo(1452);
+    var weekday = new ArrayList<String>();
+    for (var row : surveyed.at("/1/departures"))
+      weekday.add(
+          row.path("minute").asInt()
+              + " "
+              + row.path("days").asInt()
+              + " "
+              + row.path("grade").asString());
+    assertThat(weekday).containsExactlyInAnyOrder("481 2 急行", "481 1 各停", "482 1 急行");
+  }
+
+  private static void at(ObjectNode ride, int departed) {
+    ((ObjectNode) ride.at("/stops/0")).put("departed", departed);
+    ((ObjectNode) ride.at("/stops/1")).put("arrived", departed + 3);
+  }
+
+  @Test
+  void oldRidesMayLeaveMiddleStopsUnknown() {
+    surveyors.appoint(device);
+    var ride = ride().put("date", "2025-11-17");
+    ride.remove("grade");
+    ride.remove("gradeBasis");
+    ((ObjectNode) ride.at("/stops/1")).putNull("stopped").putNull("arrived");
+    assertThat(put(UUID.randomUUID(), ride)).isEqualTo(204);
+    var departure = timetable().at("/surveyed/0/departures/0");
+    assertThat(departure.path("minute").asInt()).isEqualTo(481);
+    assertThat(departure.path("grade").isNull()).isTrue();
+    assertThat(departure.path("lastSeen").asString()).isEqualTo("2025-11");
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from survey_stops where stopped is null and device=uuid_to_bin(?)",
+                Integer.class,
+                device.toString()))
+        .isOne();
+  }
+
+  @Test
+  void rejectsRidesThatCannotHaveHappened() {
+    surveyors.appoint(device);
+    var wrong =
+        List.<Consumer<ObjectNode>>of(
+            r -> r.put("line", "unknown"),
+            r -> r.remove("line"),
+            r -> r.put("date", "2026-12-23"),
+            r -> r.put("date", "2025-11-16"),
+            r -> r.put("date", "today"),
+            r -> r.put("day", "monday"),
+            r -> r.remove("gradeBasis"),
+            r -> r.remove("stops"),
+            r -> r.withArray("stops").remove(1),
+            r -> ((ObjectNode) r.at("/stops/1")).put("station", FROM),
+            r -> ((ObjectNode) r.at("/stops/1")).put("station", "s000001"),
+            r -> ((ObjectNode) r.at("/stops/1")).put("arrived", 480),
+            r -> ((ObjectNode) r.at("/stops/1")).put("arrived", 1620),
+            r -> ((ObjectNode) r.at("/stops/0")).put("departed", 179),
+            r -> ((ObjectNode) r.at("/stops/0")).put("stopped", false));
+    for (var change : wrong) {
+      var ride = ride();
+      change.accept(ride);
+      var response = call(HttpMethod.PUT, "/api/me/surveys/" + UUID.randomUUID(), ride);
+      assertThat(response.getStatusCode().value()).as(ride.toString()).isEqualTo(400);
+      assertThat(response.getBody().path("error").asString()).isEqualTo("survey");
+    }
+    assertThat(timetable().path("surveyed").size()).isZero();
+  }
+}

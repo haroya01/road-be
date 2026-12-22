@@ -23,7 +23,7 @@ final class AdminSession {
           caseNumber != null
               && version != null
               && version >= 0
-              && Set.of("RESTORE", "SEND", "SUSPEND", "LIFT").contains(action)
+              && Set.of("RESTORE", "SEND", "SUSPEND", "LIFT", "APPOINT", "DISMISS").contains(action)
               && reason != null
               && reason.matches("[A-Z_]{1,40}"));
     }

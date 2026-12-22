@@ -1,4 +1,4 @@
 @junit | profile-me-unauthorized | 0 | 0 | 0 | 0 | 0
 @junit | profile-me-unknown | 1 | 0 | 0 | 0 | 1
-@junit | profile-me-absent | 2 | 0 | 0 | 0 | 2
-@junit | profile-me-public | 2 | 0 | 0 | 0 | 2
+@junit | profile-me-absent | 3 | 0 | 0 | 0 | 3
+@junit | profile-me-public | 3 | 0 | 0 | 0 | 3

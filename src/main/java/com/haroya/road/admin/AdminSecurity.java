@@ -125,7 +125,7 @@ class AdminSecurity {
             && (path.matches(CASE_PATH + "/(decision|photo)")
                 || path.equals("/admin/notices")
                 || path.matches(NOTICE_PATH + "/(test|send)")
-                || path.matches(PERSON_PATH + "/(suspend|lift)"));
+                || path.matches(PERSON_PATH + "/(suspend|lift|survey)"));
     boolean post =
         submit
             || (request.getMethod().equals("POST")

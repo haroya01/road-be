@@ -42,9 +42,12 @@ class ObservedController {
   private final Tickets tickets;
   private final Pieces pieces;
   private final Lines lines;
+  private final Surveys surveys;
   private final Clock clock;
 
-  ObservedController(AppProof proof, Tickets tickets, Pieces pieces, Lines lines, Clock clock) {
+  ObservedController(
+      AppProof proof, Tickets tickets, Pieces pieces, Lines lines, Surveys surveys, Clock clock) {
+    this.surveys = surveys;
     this.proof = proof;
     this.tickets = tickets;
     this.pieces = pieces;
@@ -75,7 +78,12 @@ class ObservedController {
 
   record Direction(String toward, String day, Merge.Table table) {}
 
-  record Timetable(String line, String station, int neededDays, List<Direction> directions) {}
+  record Timetable(
+      String line,
+      String station,
+      int neededDays,
+      List<Direction> directions,
+      List<SurveyController.Direction> surveyed) {}
 
   record Hop(
       String from,
@@ -176,7 +184,13 @@ class ObservedController {
           var parts = key.split("\t");
           directions.add(new Direction(parts[0], parts[1], Merge.table(sightings)));
         });
-    return shared(new Timetable(line, station, Merge.DAYS, List.copyOf(directions)));
+    return shared(
+        new Timetable(
+            line,
+            station,
+            Merge.DAYS,
+            List.copyOf(directions),
+            SurveyController.directions(surveys.departures(line, station))));
   }
 
   @GetMapping("/api/observed/runs")
@@ -235,12 +249,12 @@ class ObservedController {
     }
   }
 
-  private static String kind(String day) {
+  static String kind(String day) {
     if (day == null || !KINDS.contains(day)) throw bad();
     return day;
   }
 
-  private static Grade grade(String name, String basis) {
+  static Grade grade(String name, String basis) {
     if (name == null && basis == null) return new Grade("", "");
     if (name == null
         || basis == null
