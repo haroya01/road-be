@@ -24,7 +24,7 @@ class StationTest {
 
   @Test
   void catalogIncludesBothPiersAndAllServingLines() {
-    assertThat(stations).hasSize(9016).containsKeys("miyajima-pier", "miyajimaguchi-pier");
+    assertThat(stations).hasSize(9017).containsKeys("miyajima-pier", "miyajimaguchi-pier");
     assertThat(stations.get("miyajima-pier").name()).isEqualTo("宮島桟橋");
     assertThat(stations.get("miyajima-pier").lines()).containsExactly("jr-miyajima");
     assertThat(stations.get("s002914").lines()).hasSize(11).contains("5a5e770ad0", "f22aa0a398");
@@ -50,7 +50,7 @@ class StationTest {
       byte[] digest =
           MessageDigest.getInstance("SHA-256").digest(rows.getBytes(StandardCharsets.UTF_8));
       assertThat(HexFormat.of().formatHex(digest))
-          .isEqualTo("71f67c0259595f354c389f9102754e69e8e01b40303f122dcafa20bcf98036e2");
+          .isEqualTo("77f1d08df364f2984737528b46ecb20531aaa46dd1e1c547c61f5647f310f5d1");
     }
   }
 
