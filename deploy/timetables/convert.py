@@ -15,7 +15,8 @@ TABLES = ("feed_info", "calendar", "calendar_dates", "stops", "routes", "trips",
 WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
 
 SCHEMA = """
-CREATE TABLE sources(operator TEXT PRIMARY KEY, credit TEXT, license TEXT, start TEXT, end TEXT);
+CREATE TABLE sources(operator TEXT PRIMARY KEY, credit TEXT, license TEXT, start TEXT, end TEXT,
+                     title TEXT, page TEXT, homepage TEXT);
 CREATE TABLE days(day TEXT, service INTEGER, PRIMARY KEY(day,service)) WITHOUT ROWID;
 CREATE TABLE labels(id INTEGER PRIMARY KEY, text TEXT);
 CREATE TABLE codes(id INTEGER PRIMARY KEY, code TEXT UNIQUE);
@@ -255,7 +256,8 @@ def fill(feed, db):
     codes, labels, nodes, paths = Numbers(), Numbers(), Numbers(), Numbers()
     services = {key: number for number, key in enumerate(sorted(k for k, v in feed.days.items() if v), 1)}
     runs = defaultdict(list)
-    insert("sources", [(feed.operator, config["credit"], config["license"], feed.start, feed.end)])
+    insert("sources", [(feed.operator, config["credit"], config["license"], feed.start, feed.end,
+                        config["title"], config["page"], config["homepage"])])
     insert("days", ((text, services[key]) for key in services for text in sorted(feed.days[key])))
     for train, trip in enumerate(feed.trips(), 1):
         service = services[trip.service]

@@ -4,7 +4,10 @@
     "operator": "都営",
     "url": "https://api-public.odpt.org/api/v4/files/Toei/data/Toei-Train-GTFS.zip",
     "credit": "東京都交通局・公共交通オープンデータ協議会",
+    "title": "東京都交通局 鉄道関連情報",
     "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://ckan.odpt.org/dataset/train-toei",
+    "terms": "https://ckan.odpt.org/dataset/train-toei",
     "homepage": "https://www.kotsu.metro.tokyo.jp/"
   },
   {
@@ -12,15 +15,21 @@
     "operator": "とさでん交通",
     "url": "https://api-public.odpt.org/api/v4/files/odpt/TosadenTraffic/Streetcar.zip?date=current",
     "credit": "とさでん交通株式会社・公共交通オープンデータ協議会",
+    "title": "とさでん交通 路面電車",
     "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://ckan.odpt.org/dataset/tosaden_traffic_streetcar",
+    "terms": "https://ckan.odpt.org/dataset/tosaden_traffic_streetcar",
     "homepage": "https://www.tosaden.co.jp/"
   },
   {
     "key": "konan",
     "operator": "弘南鉄道",
     "url": "https://api.gtfs-data.jp/v2/organizations/hirosakicity/feeds/kounan-tetsudou/files/feed.zip?rid=current",
-    "credit": "弘南鉄道株式会社",
+    "credit": "弘前市・弘南鉄道株式会社",
+    "title": "弘南鉄道",
     "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://gtfs-data.jp/",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/hirosakicity/feeds/kounan-tetsudou",
     "homepage": "https://konantetsudo.jp/"
   },
   {
@@ -28,7 +37,10 @@
     "operator": "山形鉄道",
     "url": "https://api.gtfs-data.jp/v2/organizations/yamagatatetsudo/feeds/flowerliner/files/feed.zip?rid=current",
     "credit": "山形鉄道株式会社",
+    "title": "山形鉄道",
     "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://gtfs-data.jp/",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/yamagatatetsudo/feeds/flowerliner",
     "homepage": "https://flower-liner.jp/"
   },
   {
@@ -36,7 +48,10 @@
     "operator": "明知鉄道",
     "url": "https://api.gtfs-data.jp/v2/organizations/aketetsu/feeds/akechirailway/files/feed.zip?rid=current",
     "credit": "明知鉄道株式会社",
+    "title": "明知鉄道",
     "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://gtfs-data.jp/",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/aketetsu/feeds/akechirailway",
     "homepage": "https://www.aketetsu.co.jp/"
   },
   {
@@ -44,7 +59,10 @@
     "operator": "伊勢鉄道",
     "url": "https://api.gtfs-data.jp/v2/organizations/isetetu/feeds/iserailway/files/feed.zip?rid=current",
     "credit": "伊勢鉄道株式会社",
+    "title": "伊勢鉄道",
     "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://gtfs-data.jp/",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/isetetu/feeds/iserailway",
     "homepage": "https://isetetu.co.jp/"
   },
   {
@@ -52,7 +70,10 @@
     "operator": "熊本市",
     "url": "https://api.gtfs-data.jp/v2/organizations/kumamoto-shiden/feeds/kumamotoshiden/files/feed.zip?rid=current",
     "credit": "熊本市交通局",
+    "title": "熊本市電",
     "license": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "page": "https://gtfs-data.jp/",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/kumamoto-shiden/feeds/kumamotoshiden",
     "homepage": "http://www.kotsu-kumamoto.jp/",
     "withdrawn": [{"from": "2026-12-29", "to": "2027-01-03"}]
   },
@@ -61,7 +82,32 @@
     "operator": "熊本電気鉄道",
     "url": "https://api.gtfs-data.jp/v2/organizations/kumamotodentetsu/feeds/kumamotodentetsu/files/feed.zip?rid=current",
     "credit": "熊本電気鉄道株式会社",
+    "title": "熊本電鉄電車",
     "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "page": "https://gtfs-data.jp/",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/kumamotodentetsu/feeds/kumamotodentetsu",
     "homepage": "https://www.kumamotodentetsu.co.jp/"
+  },
+  {
+    "key": "toyohashi",
+    "operator": "豊橋鉄道",
+    "url": "https://loc.bus-vision.jp/gtfs_v2/toyohashitetsudo/gtfsFeed",
+    "credit": "豊橋鉄道株式会社",
+    "title": "豊橋鉄道 標準的なバス情報フォーマット",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://bus-viewer.jp/toyotetsu/view/opendataToyotetsu.html",
+    "terms": "https://bus-viewer.jp/toyotetsu/view/opendataToyotetsu.html",
+    "homepage": "https://www.toyotetsu.com/"
+  },
+  {
+    "key": "okaden",
+    "operator": "岡山電気軌道",
+    "url": "https://okdweb.jcld.jp/gtfs/gtfs.zip",
+    "credit": "岡山電気軌道株式会社",
+    "title": "岡山電気軌道 路面電車 標準的なバス情報フォーマット",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://loc.bus-vision.jp/ryobi/view/opendata.html",
+    "terms": "https://loc.bus-vision.jp/ryobi/view/opendata.html",
+    "homepage": "https://www.okayama-kido.co.jp/tramway/"
   }
 ]
