@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 import com.haroya.road.support.IntegrationTest;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -210,6 +212,8 @@ class AdminAuthenticationTest extends AdminWebTest {
                 "select count(*) from admin_audit where action='LOGIN' and outcome='AUTHENTICATED'",
                 Integer.class))
         .isEqualTo(4);
+    clock.set(start.plusSeconds(452));
+    rejectMissingOrInvalidRestoreTargets(fresh);
     fresh.measure("logout").exchange("/admin/logout", "_csrf=" + fresh.csrf, 303);
     fresh.exchange("/admin/logout", "_csrf=" + fresh.csrf, 403);
     assertThat(
@@ -258,6 +262,121 @@ class AdminAuthenticationTest extends AdminWebTest {
       assertThatThrownBy(() -> approvals.verify("RECOVER", secret))
           .isInstanceOf(Operator.Denied.class);
     assertThatThrownBy(() -> approvals.verify("INITIAL", secret))
+        .isInstanceOf(Operator.Denied.class);
+  }
+
+  void rejectMissingOrInvalidRestoreTargets(Browser browser) throws Exception {
+    var target =
+        JSON.createObjectNode()
+            .put("caseNumber", UUID.randomUUID().toString())
+            .put("version", 0)
+            .put("action", "RESTORE")
+            .put("reason", "SAFE");
+    browser.exchange("/admin/reauth/options", "null", 403);
+    for (var invalid :
+        List.of(
+            target.deepCopy().putNull("caseNumber"),
+            target.deepCopy().putNull("version"),
+            target.deepCopy().put("version", -1),
+            target.deepCopy().put("action", "HIDE"),
+            target.deepCopy().putNull("reason"),
+            target.deepCopy().put("reason", ""),
+            target.deepCopy().put("reason", "unsafe"),
+            target.deepCopy().put("reason", "A".repeat(41)))) {
+      browser.exchange("/admin/reauth/options", invalid.toString(), 403);
+    }
+    browser.exchange("/admin/reauth/options", target.put("reason", "A".repeat(40)).toString(), 200);
+  }
+
+  @Test
+  void internalHostForwardingHeadersAndQueryStringsAreRejectedBeforeEnrollment() throws Exception {
+    clock.set(start);
+    var browser = new Browser(true);
+    for (var header :
+        List.of(
+            "Host: other.test",
+            "Host: admin.test\r\nForwarded: host=admin.test",
+            "Host: admin.test\r\nX-Forwarded-Host: admin.test",
+            "Host: admin.test\r\nX-Forwarded-Port: 8443")) {
+      var response = browser.send("GET /enroll HTTP/1.0\r\n" + header + "\r\n\r\n");
+      assertThat(response.getStatusCode().value()).as(header).isEqualTo(404);
+      assertThat(response.getHeaders().getOrEmpty("Set-Cookie")).isEmpty();
+    }
+    browser.exchange("/enroll?purpose=INITIAL", null, 404);
+  }
+
+  @Test
+  void anonymousSessionsCannotRegisterOrReauthenticate() throws Exception {
+    clock.set(start);
+    var inside = new Browser(true);
+    inside.exchange("/enroll/register/options", "{}", 403);
+    var outside = new Browser(false);
+    outside.exchange("/admin/reauth/options", "{}", 403);
+    outside.exchange("/admin/logout", "", 403);
+  }
+
+  @Test
+  void fifthEnrollmentSessionMustWaitForAnonymousExpiry() throws Exception {
+    clock.set(start);
+    var browser = new Browser(true);
+    for (int i = 1; i < 4; i++) new Browser(true);
+    var result = browser.send("GET /enroll HTTP/1.0\r\nHost: admin.test\r\n\r\n");
+    assertThat(result.getStatusCode().value()).isEqualTo(429);
+    assertThat(result.getHeaders().getFirst("Retry-After")).isEqualTo("60");
+    clock.set(start.plusSeconds(120));
+    browser.cookie = "";
+    browser.page();
+    assertThat(browser.cookie).startsWith("__Host-enroll=");
+  }
+
+  @Test
+  void missingMalformedAndUnknownApprovalsAreDenied() throws Exception {
+    clock.set(start);
+    var browser = new Browser(true);
+    browser.approve("purpose=INITIAL", 403);
+    browser.approve("purpose=INITIAL&approval=invalid", 403);
+    browser.approve("purpose=INITIAL&approval=" + UUID.randomUUID() + "." + UUID.randomUUID(), 403);
+  }
+
+  @Test
+  void malformedApprovalFileIsDeniedWithoutConsumption() throws Exception {
+    var value = issue("INITIAL").split("approval=")[1];
+    var file = Path.of("build/approval-test", value.substring(0, 36));
+    try {
+      Files.writeString(file, "INITIAL");
+      assertThatThrownBy(() -> approvals.verify("INITIAL", value))
+          .isInstanceOf(Operator.Denied.class);
+      assertThat(Files.readString(file)).isEqualTo("INITIAL");
+    } finally {
+      Files.deleteIfExists(file);
+    }
+  }
+
+  @Test
+  void wrongSecretCountsAsFailureButCorrectSecretStillWorksAt299Seconds() throws Exception {
+    clock.set(start);
+    var value = issue("INITIAL").split("approval=")[1];
+    var wrong = value.substring(0, 37) + UUID.randomUUID();
+    for (int i = 0; i < 4; i++) {
+      assertThatThrownBy(() -> approvals.verify("INITIAL", wrong))
+          .isInstanceOf(Operator.Denied.class);
+    }
+    clock.set(start.plusSeconds(299));
+    var approval = approvals.verify("INITIAL", value);
+    assertThat(approval.consumedAt).isEqualTo(start);
+    assertThat(Files.readString(Path.of("build/approval-test", approval.id))).endsWith(" 4");
+    approvals.discard(approval);
+  }
+
+  @Test
+  void futureApprovalIsRemovedEvenIfRetriedAtIssueTime() throws Exception {
+    clock.set(start.plusSeconds(1));
+    var value = issue("INITIAL").split("approval=")[1];
+    clock.set(start);
+    assertThatThrownBy(() -> approvals.verify("INITIAL", value))
+        .isInstanceOf(Operator.Denied.class);
+    clock.set(start.plusSeconds(1));
+    assertThatThrownBy(() -> approvals.verify("INITIAL", value))
         .isInstanceOf(Operator.Denied.class);
   }
 }

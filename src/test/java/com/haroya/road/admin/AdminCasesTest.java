@@ -360,6 +360,61 @@ class AdminCasesTest extends AdminWebTest {
   }
 
   @Test
+  void recoveryInvalidatesFreshRestoreProof() throws Exception {
+    String path = report(Kind.PROFILE, mark, 0);
+    send(path, form(path, "HIDE", "SPAM"), 303);
+    String restore = form(path, "RESTORE", "SAFE");
+    reauth(path, "SAFE");
+    new Browser(true).approve(issue("RECOVER"), 200);
+    send(path, restore, 403);
+    assertThat(count(path, "REAUTH")).isOne();
+    assertThat(count(path, "RESTORE")).isZero();
+    assertThat(hidden()).isTrue();
+  }
+
+  @Test
+  void restoreProofExpiresAtSixtySecondsWhileTheSessionRemainsValid() throws Exception {
+    String path = report(Kind.PROFILE, mark, 0);
+    send(path, form(path, "HIDE", "SPAM"), 303);
+    String restore = form(path, "RESTORE", "SAFE");
+    reauth(path, "SAFE");
+    clock.set(start.plusSeconds(60));
+    send(path, restore, 403);
+    assertThat(hidden()).isTrue();
+    assertThat(count(path, "RESTORE")).isZero();
+    reauth(path, "SAFE");
+    clock.set(start.plusSeconds(120).minusNanos(1));
+    send(path, restore, 303);
+    assertThat(hidden()).isFalse();
+    assertThat(count(path, "RESTORE")).isOne();
+  }
+
+  @Test
+  void rolledBackRestoreStillConsumesProofAndRequiresReauthentication() throws Exception {
+    String path = report(Kind.PROFILE, mark, 0);
+    send(path, form(path, "HIDE", "SPAM"), 303);
+    String restore = form(path, "RESTORE", "SAFE");
+    reauth(path, "SAFE");
+    jdbc.execute(
+        "alter table devices add constraint fail_restore check (moderation_hidden=true or mark!='"
+            + mark
+            + "')");
+    try {
+      send(path, restore, 500);
+    } finally {
+      jdbc.execute("alter table devices drop check fail_restore");
+    }
+    send(path, restore, 403);
+    assertThat(hidden()).isTrue();
+    assertThat(count(path, "RESTORE")).isZero();
+    assertThat(field(get(path), "version")).isEqualTo("2");
+    reauth(path, "SAFE");
+    send(path, restore, 303);
+    assertThat(hidden()).isFalse();
+    assertThat(count(path, "RESTORE")).isOne();
+  }
+
+  @Test
   void twoTabsAndNewReport() throws Exception {
     concurrentDismiss(Kind.PROFILE, mark);
     assertThat(hidden()).isFalse();
