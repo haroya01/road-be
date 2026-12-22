@@ -22,5 +22,5 @@ import org.springframework.context.annotation.Import;
     })
 @Import({IntegrationTestConfiguration.class, TestSecurityConfiguration.class})
 @ResourceLock("road-mysql")
-@ExtendWith(TestClock.Reset.class)
+@ExtendWith({TestClock.Reset.class, RequestRoutesReset.class})
 public @interface IntegrationTest {}
