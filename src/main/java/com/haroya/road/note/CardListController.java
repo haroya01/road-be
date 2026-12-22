@@ -1,6 +1,9 @@
 package com.haroya.road.note;
 
+import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.Viewer;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -12,6 +15,14 @@ class CardListController {
 
   CardListController(CardLists lists) {
     this.lists = lists;
+  }
+
+  @GetMapping("/api/cards/mine/shared")
+  ResponseEntity<CardLists.SharedPage> shared(
+      CurrentDevice device, @RequestParam(required = false) String cursor) {
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(lists.shared(device.id(), CardCursor.decode(cursor)));
   }
 
   @GetMapping("/api/cards/stories")
