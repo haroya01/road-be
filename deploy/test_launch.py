@@ -24,6 +24,7 @@ class LaunchTest(unittest.TestCase):
             ("pull_request", "src/other", ""),
             ("pull_request", "Dockerfile", "image=true"),
             ("pull_request", "build.gradle", "image=true"),
+            ("pull_request", ".github/admin.cjs", "image=true"),
             ("pull_request", "deploy/stack.yaml", "image=true"),
         ]:
             run = subprocess.run(
@@ -33,8 +34,8 @@ GITHUB_OUTPUT=/dev/stdout
 BASE=base
 change=$2
 git() {
-  test "$*" = "diff --name-only --no-renames base...HEAD -- deploy/ Dockerfile build.gradle" || return 1
-  case "$change" in deploy/*|Dockerfile|build.gradle) echo "$change";; esac
+  test "$*" = "diff --name-only --no-renames base...HEAD -- deploy/ Dockerfile build.gradle .github/smoke.sh .github/admin.cjs .github/workflows/ci.yml" || return 1
+  case "$change" in deploy/*|Dockerfile|build.gradle|.github/smoke.sh|.github/admin.cjs|.github/workflows/ci.yml) echo "$change";; esac
 }
 """ + check, "ci", event, change], capture_output=True, check=True, text=True,
             )
@@ -45,6 +46,7 @@ git() {
         self.assertIn("--platform linux/arm64", smoke)
         self.assertIn("--wait", smoke)
         self.assertIn("/actuator/health", smoke)
+        self.assertIn("node .github/admin.cjs", smoke)
         self.assertNotIn("push", smoke)
 
     def test_slow_upload_has_a_finite_body_deadline(self):
