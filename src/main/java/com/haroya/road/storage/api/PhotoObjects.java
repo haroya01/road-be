@@ -28,4 +28,6 @@ public interface PhotoObjects {
   }
 
   URI presign(String key, Duration lifetime);
+
+  URI presignUpload(String key, String type, long bytes, Duration lifetime);
 }

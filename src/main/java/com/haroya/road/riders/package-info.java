@@ -1,6 +1,6 @@
 @RoadModule(
     name = "riders",
-    allowedDependencies = {"find", "device"},
+    allowedDependencies = {"find", "device", "storage"},
     exposedPackages = "com.haroya.road.riders.api",
     tables = {
       "observed_tickets",

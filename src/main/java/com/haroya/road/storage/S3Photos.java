@@ -76,6 +76,22 @@ class S3Photos implements PhotoObjects {
   }
 
   @Override
+  public URI presignUpload(String key, String type, long bytes, Duration lifetime) {
+    try {
+      return signer
+          .presignPutObject(
+              b ->
+                  b.signatureDuration(lifetime)
+                      .putObjectRequest(
+                          p -> p.bucket(bucket).key(key).contentType(type).contentLength(bytes)))
+          .httpRequest()
+          .getUri();
+    } catch (SdkException e) {
+      throw unavailable();
+    }
+  }
+
+  @Override
   public boolean delete(String key) {
     try {
       client.deleteObject(b -> b.bucket(bucket).key(key));
