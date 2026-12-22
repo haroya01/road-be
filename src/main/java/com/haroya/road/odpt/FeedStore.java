@@ -7,6 +7,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.IdClass;
 import jakarta.persistence.Table;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -75,7 +76,39 @@ class FeedStore {
   }
 
   @Transactional
+  void saveDelays(boolean challenge, List<LineDelays.Estimate> estimates) {
+    for (var estimate : estimates) DelayBucket.save(em, challenge, estimate);
+  }
+
+  @Transactional(readOnly = true)
+  List<DelayBucket.Point> delays(String line, Instant from, Instant now) {
+    return em
+        .createQuery(
+            """
+      from DelayBucket where line=:line and bucket>=:start and bucket<=:end and observedAt<=:now
+      order by bucket,railway,direction
+      """,
+            DelayBucket.class)
+        .setParameter("line", line)
+        .setParameter("start", from)
+        .setParameter("end", DelayBucket.start(now))
+        .setParameter("now", now)
+        .getResultList()
+        .stream()
+        .map(DelayBucket::point)
+        .toList();
+  }
+
+  @Transactional
+  void deleteDelays(Instant cutoff) {
+    em.createQuery("delete from DelayBucket where observedAt<=:cutoff")
+        .setParameter("cutoff", cutoff)
+        .executeUpdate();
+  }
+
+  @Transactional
   void deleteChallenge() {
+    em.createQuery("delete from DelayBucket where challenge = true").executeUpdate();
     em.createQuery("delete from StoredFeed where challenge = true").executeUpdate();
   }
 
@@ -131,6 +164,7 @@ class FeedCleanup {
   void run() {
     Instant now = clock.instant();
     if (!now.isBefore(policy.challengeEnd())) store.deleteChallenge();
+    store.deleteDelays(now.minus(Duration.ofDays(30)));
     if (!policy.once()) store.deleteExpired(now);
   }
 }

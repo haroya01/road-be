@@ -22,6 +22,11 @@ final class FeedCache<K, V> {
     this.capacity = capacity;
   }
 
+  synchronized V peek(K key) {
+    var entry = entries.get(key);
+    return entry != null && clock.instant().isBefore(entry.until()) ? entry.value() : null;
+  }
+
   V get(K key, Supplier<Entry<V>> load) {
     return getEntry(key, load).value();
   }
