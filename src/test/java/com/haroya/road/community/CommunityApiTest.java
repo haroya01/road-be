@@ -282,10 +282,12 @@ class CommunityApiTest {
   void enforcesAccessWindow(String event, long seconds) {
     var draft = draft();
     var access = draft.withObjectProperty("access").put("event", event);
-    for (var at : List.of(NOW.plusNanos(1000), NOW.minusSeconds(seconds))) {
+    for (var at : List.of(NOW.plusSeconds(60).plusNanos(1), NOW.minusSeconds(seconds))) {
       access.put("at", at.toString());
       rejected(post(author.token(), null, draft), 403, "forbidden");
     }
+    access.put("at", NOW.plusSeconds(60).toString());
+    CommunityDraft.from(draft, NOW);
     access.put("at", NOW.minusSeconds(seconds).plusNanos(1000).toString());
     created(post(author.token(), null, draft));
   }

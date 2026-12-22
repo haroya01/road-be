@@ -1,5 +1,6 @@
 package com.haroya.road;
 
+import com.haroya.road.common.logging.LogOutput;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
@@ -16,6 +17,11 @@ public class RoadApplication {
       launch.run();
       return 0;
     } catch (Throwable failure) {
+      try {
+        LogOutput.startupFailures().accept(failure);
+      } catch (Throwable unavailable) {
+        return 1;
+      }
       return 1;
     }
   }

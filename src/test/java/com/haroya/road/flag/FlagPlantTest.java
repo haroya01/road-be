@@ -151,7 +151,7 @@ class FlagPlantTest {
             valid.deepCopy().put("verified", 1),
             valid.deepCopy().put("ride", "1-1-1-1-1"),
             valid.deepCopy().put("time", 0),
-            valid.deepCopy().put("time", 10001),
+            valid.deepCopy().put("time", 70001),
             valid.deepCopy().put("time", 1.1))) {
       post.set("alight", invalid);
       error(contracts.capture("flag-plant-invalid", this::submit).value(), 403, "alight");
@@ -191,7 +191,7 @@ class FlagPlantTest {
     assertThat(count()).isZero();
 
     post.put("title", title).put("body", body);
-    alight.put("time", 10000);
+    alight.put("time", 70000);
     var flag = created(submit());
     assertThat(flag.path("title").asString()).isEqualTo(title);
     assertThat(flag.path("content").path("body").asString()).isEqualTo(body);

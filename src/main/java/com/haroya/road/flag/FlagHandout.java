@@ -67,28 +67,24 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
 
   Result choose(
       Instant now, Recipient recipient, List<Alight> history, List<Candidate> candidates) {
-    Validation validation = validate(now, history);
-    if (validation != Validation.VALID || history.isEmpty()) {
-      return new Result(validation, List.of());
-    }
-    return new Result(Validation.VALID, pick(dayOf(now), recipient, history, candidates));
+    if (history.size() > MAX_HISTORY) return new Result(Validation.TOO_MANY, List.of());
+    var valid = accepted(now, history);
+    return new Result(
+        Validation.VALID,
+        valid.isEmpty() ? List.of() : pick(dayOf(now), recipient, valid, candidates));
   }
 
   static long dayOf(Instant now) {
     return now.atZone(TOKYO).toLocalDate().toEpochDay();
   }
 
-  Validation validate(Instant now, List<Alight> history) {
-    if (history.size() > 100) {
-      return Validation.TOO_MANY;
-    }
-    for (Alight event : history) {
-      Validation validation = Alight.validate(event, stations, now);
-      if (validation != Validation.VALID) {
-        return validation;
-      }
-    }
-    return Validation.VALID;
+  static final int MAX_HISTORY = 100;
+
+  List<Alight> accepted(Instant now, List<Alight> history) {
+    return history.stream()
+        .filter(event -> Alight.validate(event, stations, now) == Validation.VALID)
+        .map(event -> event.atMost(now))
+        .toList();
   }
 
   List<Pick> pick(long day, Recipient recipient, List<Alight> history, List<Candidate> candidates) {

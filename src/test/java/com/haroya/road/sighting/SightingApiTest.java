@@ -197,13 +197,19 @@ class SightingApiTest {
   void hiddenProfileLooksMissingToVisitorsUntilRestored() throws Exception {
     var viewer = register("viewer");
     var mark = marks.get(token);
-    var item = ok(send(token, TYPE, jpeg, null), 201);
+    var item = ok(send(token, TYPE, jpeg(1200, 600), null), 201);
     publish();
     try {
       tx.executeWithoutResult(status -> review.setHidden(mark, true));
       error(measuredList("missing", viewer, mark), 404, "not_found");
       assertPublicItem(ok(measuredList("owner", token, mark), 200).get(0), item);
+      long id = Long.parseLong(item.get("id").asString());
+      for (String size : List.of("thumb", "full")) {
+        notFound(photo(viewer, id, size));
+        assertPhoto(photo(token, id, size), size);
+      }
       tx.executeWithoutResult(status -> review.setHidden(mark, false));
+      assertPhoto(photo(viewer, id, "full"), "full");
       assertPublicItem(ok(measuredList("public", viewer, mark), 200).get(0), item);
     } finally {
       withdraw();
@@ -269,10 +275,17 @@ class SightingApiTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"bad", "2026-12-22T15:00:00Z", "0001-01-01T12:00:00Z"})
+  @ValueSource(strings = {"bad", "2026-12-22T15:00:59.000000001Z", "0001-01-01T12:00:00Z"})
   void rejectsInvalidOrFutureTime(String taken) {
     error(send(token, TYPE, jpeg, taken), 400, "taken_at");
     assertThat(ok(list(token), 200).isEmpty()).isTrue();
+  }
+
+  @Test
+  void clampsFastPhoneTimeBeforeSaving() {
+    var item = ok(send(token, TYPE, jpeg, NOW.plusSeconds(60).toString()), 201);
+    assertThat(item.get("takenAt").asString()).isEqualTo(NOW.toString());
+    assertThat(ok(list(token), 200).get(0)).isEqualTo(item);
   }
 
   @Test

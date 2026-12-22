@@ -82,6 +82,47 @@ class LogOutputTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void startupUsesOnlyClassifiedFields(boolean local) throws Exception {
+    configure(local);
+    String raw = "private-message jdbc:mysql://internal.invalid password=hidden";
+    output.startupFailure(
+        new IllegalStateException(raw, new IllegalArgumentException("MARK_PEPPER is required")));
+    output.startupFailure(new IllegalStateException(raw, new SQLException(raw, "08001")));
+    var failure =
+        org.mockito.Mockito.mock(org.flywaydb.core.internal.exception.FlywayMigrateException.class);
+    var migration = org.mockito.Mockito.mock(org.flywaydb.core.api.MigrationInfo.class);
+    org.mockito.Mockito.when(failure.getMigration()).thenReturn(migration);
+    org.mockito.Mockito.when(migration.getVersion())
+        .thenReturn(org.flywaydb.core.api.MigrationVersion.fromVersion("42"));
+    output.startupFailure(failure);
+    output.startupFailure(new org.springframework.boot.web.server.PortInUseException(12345));
+    output.startupFailure(new IllegalArgumentException(raw));
+    output.startupFailure(new LinkageError(raw));
+    assertThat(lines())
+        .hasSize(6)
+        .allSatisfy(
+            line ->
+                assertThat(line)
+                    .contains("app.failed")
+                    .doesNotContain(
+                        "private-message", "internal.invalid", "password", "hidden", "12345"));
+    assertThat(lines().get(0)).contains("configuration", "MARK_PEPPER");
+    assertThat(lines().get(1)).contains("db_connection");
+    assertThat(lines().get(2)).contains("migration", "V42");
+    assertThat(lines().get(3)).contains("port_in_use");
+    assertThat(lines().get(4)).contains("java.lang.IllegalArgumentException");
+    assertThat(lines().get(5)).contains("java.lang.LinkageError");
+    assertThat(
+            LogFields.valid(
+                "app.failed",
+                "ERROR",
+                Map.of(
+                    "v", 1, "release", "unknown", "reason", "configuration", "detail", "hidden")))
+        .isFalse();
+  }
+
   @AfterEach
   void close() {
     context.stop();

@@ -31,6 +31,7 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
           "apple_unavailable",
           "season_unavailable",
           "odpt_unavailable",
+          "upload_busy",
           "photo_storage_unavailable");
   public static final Set<String> CODES =
       Set.of(
@@ -48,6 +49,7 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
           "alight",
           "text",
           "photo",
+          "upload_busy",
           "photo_storage_unavailable",
           "body_unreadable",
           "request_id",
@@ -260,6 +262,25 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
     }
     output.filter = filter;
     return output;
+  }
+
+  public static Consumer<Throwable> startupFailures() {
+    return failure -> {
+      var root =
+          ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(Logger.ROOT_LOGGER_NAME);
+      if (root.getAppender("FRAMEWORK") instanceof LogOutput output) output.startupFailure(failure);
+    };
+  }
+
+  void startupFailure(Throwable failure) {
+    var classified = StartupFailure.classify(failure);
+    emit(
+        Level.ERROR,
+        "app.failed",
+        event ->
+            event
+                .addKeyValue("reason", classified.reason())
+                .addKeyValue("detail", classified.detail()));
   }
 
   public void ready() {

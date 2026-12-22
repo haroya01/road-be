@@ -63,14 +63,15 @@ class AlightTest {
   }
 
   @Test
-  void acceptsUnixMillisFromOneThroughNowAndBothUuidCases() {
+  void acceptsUnixMillisThroughClockToleranceAndBothUuidCases() {
     assertThat(check(new Alight(PIER, LINE, RIDE, 1, true))).isEqualTo(Validation.VALID);
     assertThat(
             check(
                 new Alight(
                     "s002914", "f22aa0a398", RIDE.toUpperCase(java.util.Locale.ROOT), 1000, true)))
         .isEqualTo(Validation.VALID);
-    assertThat(check(new Alight(PIER, LINE, RIDE, 1001, true))).isEqualTo(Validation.FUTURE_TIME);
+    assertThat(check(new Alight(PIER, LINE, RIDE, 61000, true))).isEqualTo(Validation.VALID);
+    assertThat(check(new Alight(PIER, LINE, RIDE, 61001, true))).isEqualTo(Validation.FUTURE_TIME);
   }
 
   @ParameterizedTest

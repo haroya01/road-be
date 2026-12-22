@@ -85,7 +85,7 @@ class ChallengeApiTest {
 
   @Test
   void rejectsBeforeSqlUntilTheOldestIssueLeavesTheWindow() throws Exception {
-    for (int i = 0; i < 10; i++) assertThat(post().getStatusCode().value()).isEqualTo(200);
+    for (int i = 0; i < 50; i++) assertThat(post().getStatusCode().value()).isEqualTo(200);
     clock.set(start.plusMillis(999));
     var response = contracts.capture("find-challenge-limited", this::post).value();
     assertThat(response.getStatusCode().value()).isEqualTo(429);
@@ -96,10 +96,10 @@ class ChallengeApiTest {
 
   @Test
   void concurrentPostsShareOneLimit() throws Exception {
-    var gate = new CyclicBarrier(16);
+    var gate = new CyclicBarrier(56);
     var statuses = new ArrayList<Future<Integer>>();
     try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-      for (int i = 0; i < 16; i++) {
+      for (int i = 0; i < 56; i++) {
         statuses.add(
             pool.submit(
                 () -> {
@@ -110,7 +110,7 @@ class ChallengeApiTest {
       var results = new ArrayList<Integer>();
       for (var status : statuses) results.add(status.get(15, TimeUnit.SECONDS));
       assertThat(results).containsOnly(200, 429);
-      assertThat(Collections.frequency(results, 200)).isEqualTo(10);
+      assertThat(Collections.frequency(results, 200)).isEqualTo(50);
     }
   }
 

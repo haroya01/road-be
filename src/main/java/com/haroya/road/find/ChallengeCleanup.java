@@ -14,7 +14,7 @@ class ChallengeCleanup {
     this.challenges = challenges;
   }
 
-  @Scheduled(initialDelay = 3, fixedDelay = 1, timeUnit = TimeUnit.MINUTES)
+  @Scheduled(initialDelay = 180, fixedDelay = 10, timeUnit = TimeUnit.SECONDS)
   void run() {
     challenges.deleteExpired();
   }
