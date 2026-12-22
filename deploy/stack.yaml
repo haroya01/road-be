@@ -1,0 +1,506 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Road API and administration on one ARM server
+
+Parameters:
+  Domain:
+    Type: String
+    Description: 구입한 도메인만 입력하세요. 예시는 example.com이며 www, api, admin을 함께 사용합니다.
+    MaxLength: 247
+    AllowedPattern: '([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}'
+  Contact:
+    Type: String
+    Description: TLS 인증서 발급과 갱신에 사용할 연락 메일 주소를 입력하세요.
+    AllowedPattern: '[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,63}'
+  InitialTag:
+    Type: String
+    Default: ''
+    Description: 공개 GHCR에 이미 배포한 v 태그를 입력하세요. 첫 발행 전에는 비워 두고 생성 후 태그로 배포하세요.
+    AllowedPattern: '(^$|v[A-Za-z0-9_.-]{1,127})'
+
+  ServerMode:
+    Type: String
+    AllowedValues: [initial, maintenance, resume]
+    Default: initial
+    Description: 처음에는 initial을 유지하세요. OS 교체 시 maintenance로 서버를 제거한 뒤 resume으로 기존 디스크에 다시 연결합니다.
+  GitHubProvider:
+    Type: String
+    AllowedValues: [create, existing]
+    Default: create
+    Description: 계정에 GitHub OIDC 공급자가 이미 있으면 existing을 선택하세요. 없으면 create로 만듭니다.
+  AppAttestAppId:
+    Type: String
+    AllowedPattern: '[A-Z0-9]{10}\.[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*'
+    Description: Apple 팀 ID 열 자리와 앱 번들 ID를 점으로 연결해 입력하세요.
+  AppAttestEnvironment:
+    Type: String
+    AllowedValues: [production, development]
+    Default: production
+    Description: TestFlight와 앱스토어는 production을 사용하세요. 개발용 샌드박스만 development입니다.
+
+Conditions:
+  RunServer: !Not [!Equals [!Ref ServerMode, maintenance]]
+  CreateProvider: !Equals [!Ref GitHubProvider, create]
+
+Resources:
+  Photos:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  Backups:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: Daily
+            Status: Enabled
+            Prefix: db/
+            ExpirationInDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Road
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
+                Resource:
+                  - !Sub '${Photos.Arn}/flags/*'
+                  - !Sub '${Photos.Arn}/cards/*'
+                  - !Sub '${Photos.Arn}/sightings/*'
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Photos.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: ['flags/*', 'cards/*', 'sightings/*']
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject, s3:AbortMultipartUpload]
+                Resource: !Sub '${Backups.Arn}/db/*'
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/road/odpt/token'
+                  - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/road/odpt/challenge-token'
+              - Effect: Allow
+                Action:
+                  - ssm:UpdateInstanceInformation
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: '*'
+              - Effect: Allow
+                Action: cloudformation:SignalResource
+                Resource: !Ref AWS::StackId
+
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref HostRole]
+
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Public HTTP and HTTPS
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+
+  Data:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Size: 20
+      VolumeType: gp3
+      Encrypted: true
+
+  Launch:
+    Condition: RunServer
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+        MetadataOptions:
+          HttpTokens: required
+          HttpPutResponseHopLimit: 2
+          HttpEndpoint: enabled
+        CreditSpecification:
+          CpuCredits: standard
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              VolumeType: gp3
+              VolumeSize: 16
+              Encrypted: true
+              DeleteOnTermination: true
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euo pipefail
+            export AWS_DEFAULT_REGION=${AWS::Region}
+            signal() {
+              aws cloudformation signal-resource --stack-name '${AWS::StackId}' --logical-resource-id Server --unique-id bootstrap --status "$1"
+            }
+            trap 'signal FAILURE' ERR
+            mode='${ServerMode}'
+            dnf install -y docker diffutils
+            volume=$(tr -d '-' <<< '${Data}')
+            for _ in {1..120}; do
+              device=$(lsblk -dno PATH,SERIAL | awk -v id="$volume" '$2==id {print $1}')
+              if [[ -b "$device" ]]; then break; fi
+              sleep 2
+            done
+            test -b "$device"
+            signatures=$(wipefs --no-act --noheadings --output TYPE "$device")
+            if [[ -z $signatures ]]; then
+              test "$mode" = initial
+              bytes=$(blockdev --getsize64 "$device")
+              test "$bytes" -gt 0
+              cmp -n "$bytes" "$device" /dev/zero
+              mkfs.xfs "$device"
+            else
+              test "$signatures" = xfs
+            fi
+            filesystem=$(blkid -p -s TYPE -o value "$device")
+            test "$filesystem" = xfs
+            uuid=$(blkid -p -s UUID -o value "$device")
+            test -n "$uuid"
+            mkdir -p /srv/road /opt/road /etc/systemd/system/docker.service.d
+            echo "UUID=$uuid /srv/road xfs defaults 0 2" >> /etc/fstab
+            mount /srv/road
+            mountpoint -q /srv/road
+            printf '[Unit]\nRequiresMountsFor=/srv/road\n' > /etc/systemd/system/docker.service.d/data.conf
+            plugin=/usr/local/lib/docker/cli-plugins
+            mkdir -p "$plugin"
+            curl -fsSL --retry 4 https://github.com/docker/compose/releases/download/v2.39.4/docker-compose-linux-aarch64 -o "$plugin/docker-compose"
+            echo "49082844b87f03cdcd5f5bbef1ba8c9c897b7a2dfb80cea18d61ec8ca6117e0c  $plugin/docker-compose" | sha256sum -c -
+            chmod 755 "$plugin/docker-compose"
+            systemctl daemon-reload
+            systemctl enable --now docker amazon-ssm-agent
+            umask 077
+            cd /opt/road
+            if [[ $mode == resume ]]; then
+              test -d /srv/road/runtime/releases
+              test -d /srv/road/mysql
+            fi
+            mkdir -p /srv/road/{runtime/releases,secrets,mysql,caddy}
+            install -d -m 750 -g 10001 /srv/road/odpt
+            install -d -m 700 -o 10001 -g 10001 /srv/road/approvals
+            for key in DB_PASSWORD root pepper; do
+              file=/srv/road/secrets/$key
+              if [[ ! -s $file ]]; then
+                test "$mode" = initial
+                test ! -e /srv/road/mysql/mysql
+                openssl rand -hex 32 | tr -d '\n' > "$file.new"
+                mv "$file.new" "$file"
+              fi
+            done
+            chown 10001:10001 /srv/road/secrets/{DB_PASSWORD,pepper}
+            cat > settings <<'SETTINGS'
+            STATE=/srv/road
+            AWS_DEFAULT_REGION=${AWS::Region}
+            S3_REGION=${AWS::Region}
+            S3_BUCKET=${Photos}
+            BACKUPS=${Backups}
+            DOMAIN=${Domain}
+            CONTACT=${Contact}
+            APP_ATTEST_APP_ID=${AppAttestAppId}
+            APP_ATTEST_ENVIRONMENT=${AppAttestEnvironment}
+            SETTINGS
+            cat > control <<'CONTROL'
+            #!/bin/bash
+            set -euo pipefail
+            umask 077
+            set -a
+            source /opt/road/settings
+            set +a
+            mountpoint -q "$STATE"
+            cd "$STATE/runtime"
+            exec 9>lock
+            flock -w 120 9
+            repo=ghcr.io/haroya01/road-be
+            current_release() {
+              IMAGE=$(<current)
+              bundle=$PWD/releases/$(cut -d: -f2 <<< "$IMAGE")
+              export IMAGE COMPOSE_FILE="$bundle/compose.yaml" COMPOSE_PROJECT_NAME=road
+            }
+            write_tokens() {
+              local name kind value standard='' challenge=''
+              while read -r name kind value; do
+                if [[ -z $name ]]; then continue; fi
+                [[ $kind == SecureString && $value =~ ^[A-Za-z0-9]{16,128}$ ]] || return 1
+                case "$name" in
+                  /road/odpt/token) standard=$value ;;
+                  /road/odpt/challenge-token) challenge=$value ;;
+                  *) return 1 ;;
+                esac
+              done
+              printf '%s' "$standard" > ODPT_TOKEN.new
+              printf '%s' "$challenge" > challenge.new
+              chown 10001:10001 ODPT_TOKEN.new challenge.new
+              mv ODPT_TOKEN.new ODPT_TOKEN
+              mv challenge.new challenge
+            }
+            send_archive() {
+              aws s3 cp "$1" "s3://$BACKUPS/db/$1" --only-show-errors
+            }
+            save_backup() (
+              current_release
+              archive=$(date -u +%Y%m%dT%H%M%SZ).tar
+              trap 'rm -f "$archive"' EXIT
+              bash "$bundle/backup.sh" "$archive"
+              send_archive "$archive"
+            )
+            if [[ $1 == deploy && -s current ]]; then
+              save_backup
+            fi
+            if [[ $1 == boot ]]; then
+              block() {
+                iptables -C DOCKER-USER "$@" -j DROP 2>/dev/null ||
+                  iptables -I DOCKER-USER "$@" -j DROP
+              }
+              block -i road-db -p tcp --dport 8081
+              block -i road-edge -p tcp --dport 8443
+              block -i road-edge -p tcp --dport 8081 -m mac ! --mac-source 02:00:00:00:01:37
+              block -i road-edge -d 169.254.169.254 -m mac --mac-source 02:00:00:00:01:37
+            fi
+            if [[ $1 == deploy || $1 == boot ]]; then
+              data=$(aws ssm get-parameters --names /road/odpt/token /road/odpt/challenge-token --with-decryption --query 'Parameters[].[Name,Type,Value]' --output text)
+              (cd "$STATE/odpt" && write_tokens <<< "$data")
+            fi
+            case "$1" in
+              deploy)
+                case "$2" in
+                  sha256:*) image="$repo@$2" ;;
+                  v*) image="$repo:$2" ;;
+                  *) exit 1 ;;
+                esac
+                docker pull "$image"
+                digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+                [[ $digest == "$repo"@sha256:* ]] || exit 1
+                directory=releases/$(cut -d: -f2 <<< "$digest")
+                if [[ ! -d $directory ]]; then
+                  tmp=$(mktemp -d releases/new.XXXXXXXX)
+                  container=$(docker create "$digest")
+                  trap 'docker rm "$container" >/dev/null' EXIT
+                  docker cp "$container:/bundle/." "$tmp"
+                  mv "$tmp" "$directory"
+                fi
+                bash "$directory/release.sh" "$digest"
+                exit ;;
+              rollback)
+                digest=$(<previous)
+                bash "releases/$(cut -d: -f2 <<< "$digest")/release.sh" "$digest"
+                exit ;;
+            esac
+            if [[ ! -s current ]]; then
+              [[ $1 == boot || $1 == stop || $1 == backup ]] || exit 1
+              exit 0
+            fi
+            current_release
+            case "$1" in
+              boot) docker compose up -d --wait --wait-timeout 180 ;;
+              stop) docker compose stop ;;
+              approve)
+                [[ $2 =~ ^[a-f0-9-]{36}$ && $3 =~ ^(INITIAL|RECOVER)$ ]] || exit 1
+                [[ $4 =~ ^[0-9]{10}$ && $5 =~ ^[a-f0-9]{64}$ ]] || exit 1
+                file="$STATE/approvals/$2"
+                set -C
+                printf '%s %s %s' "$3" "$4" "$5" > "$file"
+                chown -h 10001:10001 "$file" ;;
+              backup) save_backup ;;
+              restore)
+                [[ $2 =~ ^[0-9]{8}T[0-9]{6}Z[.]tar$ ]] || exit 1
+                trap 'rm -f restore.tar' EXIT
+                aws s3 cp "s3://$BACKUPS/db/$2" restore.tar --only-show-errors
+                docker compose up -d --wait db
+                bash "$bundle/restore.sh" restore.tar ;;
+              *) exit 1 ;;
+            esac
+            CONTROL
+            chmod 700 control
+            cat > /etc/systemd/system/road.service <<'UNIT'
+            [Unit]
+            Requires=docker.service
+            After=docker.service network-online.target
+            Wants=network-online.target
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            ExecStart=/opt/road/control boot
+            ExecStop=/opt/road/control stop
+            TimeoutSec=300
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+            cat > /etc/systemd/system/road-backup.service <<'UNIT'
+            [Unit]
+            After=road.service
+            [Service]
+            Type=oneshot
+            ExecStart=/opt/road/control backup
+            UNIT
+            cat > /etc/systemd/system/road-backup.timer <<'UNIT'
+            [Timer]
+            OnCalendar=*-*-* 18:15:00 UTC
+            Persistent=true
+            [Install]
+            WantedBy=timers.target
+            UNIT
+            systemctl daemon-reload
+            systemctl enable --now road.service road-backup.timer
+            initial='${InitialTag}'
+            if [[ $mode == initial && -n $initial && ! -s /srv/road/runtime/current ]]; then
+              ./control deploy "$initial"
+            fi
+            signal SUCCESS
+
+  Server:
+    Condition: RunServer
+    Type: AWS::EC2::Instance
+    CreationPolicy:
+      ResourceSignal:
+        Timeout: PT20M
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref Launch
+        Version: '1'
+      AvailabilityZone: !Select [0, !GetAZs '']
+      InstanceType: t4g.small
+      IamInstanceProfile: !Ref Profile
+      SecurityGroups: [!Ref Firewall]
+      Volumes:
+        - Device: /dev/sdf
+          VolumeId: !Ref Data
+
+  Address:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+
+  Binding:
+    Type: AWS::EC2::EIPAssociation
+    Condition: RunServer
+    Properties:
+      AllocationId: !GetAtt Address.AllocationId
+      InstanceId: !Ref Server
+
+  Deployment:
+    Type: AWS::SSM::Document
+    Properties:
+      DocumentType: Command
+      Content:
+        schemaVersion: '2.2'
+        parameters:
+          Digest:
+            type: String
+            allowedPattern: '^sha256:[a-f0-9]{64}$'
+        mainSteps:
+          - action: aws:runShellScript
+            name: Release
+            inputs:
+              timeoutSeconds: '900'
+              runCommand:
+                - "/opt/road/control deploy '{{ Digest }}'"
+
+  GitHub:
+    Condition: CreateProvider
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  ReleaseRole:
+    Condition: RunServer
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateProvider
+                - !Ref GitHub
+                - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: repo:haroya01/road-be:ref:refs/tags/v*
+      Policies:
+        - PolicyName: Deploy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${Deployment}'
+                  - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Server}'
+              - Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: '*'
+
+Outputs:
+  PublicAddress:
+    Value: !Ref Address
+  DeployRole:
+    Condition: RunServer
+    Value: !GetAtt ReleaseRole.Arn
+  DeployInstance:
+    Condition: RunServer
+    Value: !Ref Server
+  DeployRegion:
+    Value: !Ref AWS::Region
+  DeployDocument:
+    Value: !Ref Deployment
+  PhotoBucket:
+    Value: !Ref Photos
+  BackupBucket:
+    Value: !Ref Backups
+  DataVolume:
+    Value: !Ref Data
