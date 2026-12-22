@@ -295,19 +295,34 @@ class AdminAuthenticationServiceTest {
   }
 
   @Test
-  void recoveryInvalidatesRestoreProofEvenWithinItsLifetime() throws Exception {
-    var key = new VirtualPasskey();
-    var enrollment = activate(key);
-    var session = new AdminSession(false, enrollment.generation, START);
-    var target = new AdminSession.Target(UUID.randomUUID(), 1L, "RESTORE", "SAFE");
-    session.verified(target, START);
-    begin("RECOVER");
-    assertThatThrownBy(() -> auth.authorizeRestore(session, target))
-        .isInstanceOf(Operator.Denied.class);
+  void caseAccessRejectsTheInternalSessionEvenAfterPasskeyConfirmation() throws Exception {
+    var enrollment = activate(new VirtualPasskey());
+    assertThat(enrollment.valid(clock.instant())).isTrue();
+    assertThatThrownBy(() -> auth.authorizeCase(enrollment)).isInstanceOf(Operator.Denied.class);
   }
 
   @Test
-  void restoreConsumesProofOnlyOnceAndAuditsTheVerifiedCase() throws Exception {
+  void caseAccessExpiresAtExactlyTenIdleMinutes() throws Exception {
+    var enrollment = activate(new VirtualPasskey());
+    var session = new AdminSession(false, enrollment.generation, START);
+    clock.set(START.plusSeconds(600).minusNanos(1));
+    auth.authorizeCase(session);
+    clock.set(START.plusSeconds(600));
+    assertThatThrownBy(() -> auth.authorizeCase(session)).isInstanceOf(Operator.Denied.class);
+  }
+
+  @Test
+  void recoveryRevokesCaseAccessForAnOtherwiseValidSession() throws Exception {
+    var enrollment = activate(new VirtualPasskey());
+    var session = new AdminSession(false, enrollment.generation, START);
+    auth.authorizeCase(session);
+    begin("RECOVER");
+    assertThat(session.valid(clock.instant())).isTrue();
+    assertThatThrownBy(() -> auth.authorizeCase(session)).isInstanceOf(Operator.Denied.class);
+  }
+
+  @Test
+  void reauthenticationAuditsTheVerifiedCaseAtTheReasonLengthLimit() throws Exception {
     var key = new VirtualPasskey();
     var enrollment = activate(key);
     var session = new AdminSession(false, enrollment.generation, START);
@@ -315,8 +330,6 @@ class AdminAuthenticationServiceTest {
     var challenge = auth.options(session, REAUTH, target);
     var result = auth.verify(session, challenge, answer(key, challenge, PUBLIC));
     assertThat(result.isAuthenticated()).isTrue();
-    session.verified(challenge.target(), clock.instant());
-    auth.authorizeRestore(session, target);
     em.flush();
     em.clear();
     var audit =
@@ -324,7 +337,5 @@ class AdminAuthenticationServiceTest {
             .getSingleResult();
     assertThat(audit.targetRef).isEqualTo(target.caseNumber().toString());
     assertThat(audit.outcome).isEqualTo("VERIFIED");
-    assertThatThrownBy(() -> auth.authorizeRestore(session, target))
-        .isInstanceOf(Operator.Denied.class);
   }
 }
