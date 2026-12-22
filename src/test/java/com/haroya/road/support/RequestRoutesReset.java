@@ -9,6 +9,6 @@ final class RequestRoutesReset implements BeforeEachCallback {
   @Override
   public void beforeEach(ExtensionContext context) {
     var application = SpringExtension.getApplicationContext(context);
-    application.getAutowireCapableBeanFactory().autowireBean(application.getBean(LogOutput.class));
+    application.getAutowireCapableBeanFactory().autowireBean(LogOutput.installed(false));
   }
 }

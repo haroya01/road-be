@@ -8,7 +8,6 @@ import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.RepeatedTest;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.AutowiredAnnotationBeanPostProcessor;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -16,7 +15,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 @IntegrationTest
 class RequestRoutesResetTest {
   @LocalServerPort int port;
-  @Autowired LogOutput output;
 
   @RepeatedTest(2)
   void anotherContextDoesNotHideTheseRequests() throws Exception {
@@ -34,6 +32,6 @@ class RequestRoutesResetTest {
     var injection = new AutowiredAnnotationBeanPostProcessor();
     injection.setBeanFactory(other);
     other.addBeanPostProcessor(injection);
-    other.autowireBean(output);
+    other.autowireBean(LogOutput.installed(false));
   }
 }
