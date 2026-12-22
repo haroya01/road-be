@@ -87,6 +87,10 @@ Resources:
             Status: Enabled
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 1
+          - Id: Recordings
+            Status: Enabled
+            Prefix: recordings/
+            ExpirationInDays: 30
 
   Backups:
     Type: AWS::S3::Bucket
@@ -165,6 +169,9 @@ Resources:
                   - !Sub '${Photos.Arn}/flags/*'
                   - !Sub '${Photos.Arn}/cards/*'
                   - !Sub '${Photos.Arn}/sightings/*'
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${Photos.Arn}/recordings/*'
               - Effect: Allow
                 Action: s3:ListBucket
                 Resource: !GetAtt Photos.Arn

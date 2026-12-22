@@ -5,3 +5,4 @@
 @junit | observed-runs | 1 | 0 | 0 | 0 | 1
 @junit | survey-put | 3 | 3 | 0 | 1 | 7
 @junit | survey-delete | 3 | 0 | 0 | 1 | 4
+@junit | recording-open | 2 | 0 | 0 | 0 | 2

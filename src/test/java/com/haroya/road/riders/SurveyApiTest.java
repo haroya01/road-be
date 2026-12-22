@@ -4,14 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.riders.api.Surveyors;
+import com.haroya.road.storage.api.PhotoObjects;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
@@ -43,6 +49,7 @@ class SurveyApiTest {
   @Autowired JsonMapper json;
   @Autowired QueryContracts contracts;
   @Autowired Surveyors surveyors;
+  @Autowired PhotoObjects objects;
   private DeviceFixture devices;
   private RestClient client;
   private String token;
@@ -221,6 +228,44 @@ class SurveyApiTest {
                 Integer.class,
                 device.toString()))
         .isOne();
+  }
+
+  @Test
+  void aRecordingGoesStraightToPrivateStorageWithTheDeclaredSize() throws Exception {
+    byte[] file = {1, 2, 3, 4};
+    var body = Map.of("kind", "field", "bytes", file.length);
+    assertThat(call(HttpMethod.POST, "/api/me/recordings", body).getStatusCode().value())
+        .isEqualTo(403);
+    surveyors.appoint(device);
+    var upload =
+        contracts
+            .capture("recording-open", () -> call(HttpMethod.POST, "/api/me/recordings", body))
+            .value();
+    assertThat(upload.getHeaders().getCacheControl()).isEqualTo("no-store");
+    String name = upload.getBody().path("name").asString();
+    assertThat(name).matches("20261222-120000-[a-f0-9-]{36}[.]field");
+    var url = URI.create(upload.getBody().path("url").asString());
+    assertThat(url.getQuery()).contains("X-Amz-Expires=900", "content-length");
+    try (var http = HttpClient.newHttpClient()) {
+      var stored =
+          http.send(
+              HttpRequest.newBuilder(url)
+                  .header("Content-Type", upload.getBody().path("contentType").asString())
+                  .PUT(HttpRequest.BodyPublishers.ofByteArray(file))
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertThat(stored.statusCode()).as(stored.body()).isEqualTo(200);
+    }
+    assertThat(objects.get("recordings/" + name)).hasValue(file);
+    objects.delete("recordings/" + name);
+    for (var wrong :
+        List.of(
+            Map.of("kind", "photo", "bytes", 4),
+            Map.of("kind", "field"),
+            Map.of("kind", "field", "bytes", 0),
+            Map.of("kind", "field", "bytes", 40_000_001)))
+      assertThat(call(HttpMethod.POST, "/api/me/recordings", wrong).getStatusCode().value())
+          .isEqualTo(400);
   }
 
   @Test
