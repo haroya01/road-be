@@ -1,6 +1,9 @@
-@junit | profile-person-known | 4 | 0 | 0 | 0 | 4
-@junit | profile-person-anonymous | 2 | 0 | 0 | 0 | 2
+@junit | profile-person-known | 7 | 0 | 0 | 0 | 7
+@junit | profile-person-anonymous | 5 | 0 | 0 | 0 | 5
 @junit | profile-person-blocked | 3 | 0 | 0 | 0 | 3
 @junit | profile-person-missing | 2 | 0 | 0 | 0 | 2
-@junit | profile-person-unknown | 3 | 0 | 0 | 0 | 3
+@junit | profile-person-unknown | 6 | 0 | 0 | 0 | 6
 @junit | profile-person-hidden-anonymous | 1 | 0 | 0 | 0 | 1
+@junit | profile-person-private | 4 | 0 | 0 | 0 | 4
+@junit | profile-person-private-anonymous | 2 | 0 | 0 | 0 | 2
+@junit | profile-person-summary | 8 | 0 | 0 | 0 | 8
