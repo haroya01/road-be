@@ -47,7 +47,7 @@ class OdptHttpTest {
   }
 
   @Test
-  void appRequestsShareStationIndexWithoutSql(
+  void appRequestsShareStationIndex(
       @LocalServerPort int port, @Autowired QueryContracts contracts, @Autowired TestClock time)
       throws Exception {
     var app = RestClient.create("http://localhost:" + port + "/api/odpt");
@@ -56,7 +56,7 @@ class OdptHttpTest {
     var trains =
         contracts
             .capture(
-                "odpt-relay-trains",
+                "odpt-feed-refresh",
                 () -> app.get().uri("/trains").retrieve().toEntity(JsonNode.class))
             .value();
     assertThat(trains.getHeaders().getCacheControl()).isEqualTo("no-store");
@@ -69,7 +69,7 @@ class OdptHttpTest {
     var notices =
         contracts
             .capture(
-                "odpt-relay-notices",
+                "odpt-feed-refresh",
                 () -> app.get().uri("/notices").retrieve().body(JsonNode.class))
             .value();
     assertThat(notices.at("/items/0/text").asString()).isEqualTo("試験");
@@ -81,7 +81,7 @@ class OdptHttpTest {
     var fares =
         contracts
             .capture(
-                "odpt-relay-fares",
+                "odpt-feed-refresh",
                 () ->
                     app.get().uri("/fares?from=s003565&to=s003667").retrieve().body(JsonNode.class))
             .value();
