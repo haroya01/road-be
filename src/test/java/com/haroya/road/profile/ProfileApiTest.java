@@ -9,6 +9,9 @@ import com.haroya.road.device.api.DeviceDirectory;
 import com.haroya.road.device.api.ProfileReview;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.record.api.PublicRecords;
+import com.haroya.road.season.fixture.BadgeFixture;
+import com.haroya.road.showcase.fixture.WinterFixture;
+import com.haroya.road.sighting.fixture.SightingFixture;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
@@ -51,15 +54,16 @@ class ProfileApiTest {
   @Autowired TransactionTemplate tx;
   @Autowired QueryContracts contracts;
   @Autowired JsonMapper json;
+  @Autowired JdbcTemplate jdbc;
+  @Autowired TestClock clock;
   private DeviceFixture devices;
   private RestClient client;
   private Member author;
 
-  private record Member(String bearer, String mark) {}
+  private record Member(String bearer, String mark, UUID id) {}
 
   @BeforeEach
-  void setup(@LocalServerPort int port, @Autowired JdbcTemplate jdbc, @Autowired TestClock clock)
-      throws Exception {
+  void setup(@LocalServerPort int port) throws Exception {
     clock.set(NOW);
     devices = new DeviceFixture(jdbc);
     client =
@@ -72,7 +76,12 @@ class ProfileApiTest {
 
   @AfterEach
   void cleanup() {
-    if (author != null) withdraw();
+    if (author != null) {
+      withdraw();
+      BadgeFixture.cleanup(jdbc, author.id());
+      WinterFixture.cleanup(jdbc, author.id());
+      SightingFixture.cleanup(jdbc, author.id());
+    }
     devices.close();
   }
 
@@ -124,8 +133,8 @@ class ProfileApiTest {
         {"nickname":"author","mark":"%s","recordPublic":false,"recordUpdatedAt":null}
         """
             .formatted(author.mark()));
-    assertPerson(person("anonymous", null), false, "null");
-    assertPerson(person("known", author.bearer()), true, "null");
+    assertPerson(person("private-anonymous", null), false, "null");
+    assertPerson(person("private", author.bearer()), true, "null");
   }
 
   private void assertPublic() throws Exception {
@@ -138,6 +147,45 @@ class ProfileApiTest {
             .formatted(author.mark(), NOW));
     assertPerson(person("anonymous", null), false, RECORD);
     assertPerson(person("known", author.bearer()), true, RECORD);
+  }
+
+  @Test
+  void visitorSeesOnlyPublishedSummariesUntilWithdrawal() throws Exception {
+    var visitor = register("visitor");
+    SightingFixture.approve(jdbc, author.id());
+    assertPerson(person("private", visitor.bearer()), false, "null");
+    publish();
+    assertResponse(
+        person("known", visitor.bearer()),
+        200,
+        """
+        {"nickname":"author","mark":"%s","mine":false,"record":%s,"sightings":1}
+        """
+            .formatted(author.mark(), RECORD));
+    addBadgeAndCover();
+    assertSummaries(person("summary", visitor.bearer()));
+    withdraw();
+    assertPerson(person("private", visitor.bearer()), false, "null");
+  }
+
+  private void addBadgeAndCover() {
+    clock.set(Instant.parse("2026-12-31T15:00:00Z"));
+    BadgeFixture.complete(jdbc, author.id(), "2026-12", "2026-12-distance");
+    BadgeFixture.complete(jdbc, author.id(), "2027-01", "2027-01-distance");
+    WinterFixture.feature(jdbc, author.id());
+  }
+
+  private void assertSummaries(ResponseEntity<JsonNode> response) {
+    assertResponse(
+        response,
+        200,
+        """
+        {"nickname":"author","mark":"%s","mine":false,"record":%s,"sightings":1,
+         "badges":[{"month":"2026-12","questId":"2026-12-distance","title":"100km乗る"}],
+         "cards":{"stations":[],"featured":"winter-2026",
+          "winter":{"eventId":"winter-2026","version":1,"count":5,"participants":1,"final":false}}}
+        """
+            .formatted(author.mark(), RECORD));
   }
 
   @Test
@@ -187,7 +235,8 @@ class ProfileApiTest {
     assertThat(me("absent").getBody().get("nickname").asString()).isEqualTo("renamed");
     assertResponse(person("hidden-anonymous", null), 404, "{\"error\":\"not_found\"}");
     setHidden(false);
-    assertThat(person("anonymous", null).getBody().get("nickname").asString()).isEqualTo("renamed");
+    assertThat(person("private-anonymous", null).getBody().get("nickname").asString())
+        .isEqualTo("renamed");
   }
 
   @Test
@@ -232,6 +281,8 @@ class ProfileApiTest {
   void blockHidesOnlyTheTargetAndUsesTheMissingPersonResponse() throws Exception {
     var visitor = register("visitor");
     publish();
+    SightingFixture.approve(jdbc, author.id());
+    addBadgeAndCover();
     var path = "/api/people/" + author.mark() + "/block";
     try {
       var result =
@@ -243,7 +294,7 @@ class ProfileApiTest {
               .toBodilessEntity();
       assertThat(result.getStatusCode().value()).isEqualTo(204);
       assertResponse(person("blocked", visitor.bearer()), 404, "{\"error\":\"not_found\"}");
-      assertPerson(person("anonymous", null), false, RECORD);
+      assertSummaries(get("/api/people/" + author.mark(), null));
       assertResponse(
           get("/api/people/" + visitor.mark(), author.bearer()),
           200,
@@ -268,7 +319,7 @@ class ProfileApiTest {
     }
     assertResponse(person("missing", visitor.bearer()), 404, "{\"error\":\"not_found\"}");
     setHidden(false);
-    assertPerson(person("known", visitor.bearer()), false, RECORD);
+    assertSummaries(person("summary", visitor.bearer()));
   }
 
   @Test
@@ -308,6 +359,8 @@ class ProfileApiTest {
   void personKeepsTheMarkSnapshotWhenWithdrawalCommitsBeforeTheRecordRead() throws Exception {
     var visitor = register("visitor");
     publish();
+    SightingFixture.approve(jdbc, author.id());
+    addBadgeAndCover();
     doAnswer(
             call -> {
               var found = call.callRealMethod();
@@ -318,7 +371,7 @@ class ProfileApiTest {
         .when(directory)
         .visibleProfile(eq(author.mark()), any());
     String path = "/api/people/" + author.mark();
-    assertPerson(get(path, visitor.bearer()), false, RECORD);
+    assertSummaries(get(path, visitor.bearer()));
     assertPerson(get(path, visitor.bearer()), false, "null");
   }
 
@@ -385,9 +438,9 @@ class ProfileApiTest {
             .retrieve()
             .body(JsonNode.class);
     String token = issued.get("token").asString();
-    devices.track(
-        MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
-    return new Member("Bearer " + token, issued.get("mark").asString());
+    var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+    devices.track(hash);
+    return new Member("Bearer " + token, issued.get("mark").asString(), devices.idFor(hash));
   }
 
   private ResponseEntity<JsonNode> get(String path, String header) {
