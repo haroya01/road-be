@@ -40,7 +40,9 @@ class CardSchedules {
 
   @Transactional(readOnly = true)
   List<Card.Receipt> mine(UUID author, Instant now) {
-    return cards.findByAuthorOrderByIdDesc(author).stream().map(card -> card.receipt(now)).toList();
+    return cards.findByAuthorOrderByPublishAtDescIdDesc(author).stream()
+        .map(card -> card.receipt(now))
+        .toList();
   }
 
   @Transactional

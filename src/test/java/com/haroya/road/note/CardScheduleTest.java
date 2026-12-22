@@ -68,10 +68,12 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import tools.jackson.databind.JsonNode;
@@ -413,12 +415,12 @@ class CardScheduleTest {
     clock.set(publishAt.minusMillis(1));
     story.asObject().put("status", "published");
     assertThat(receipts(contracts.capture("note-mine-list", () -> mine(token)).value()))
-        .containsExactly(story, station);
+        .containsExactly(station, story);
     clock.set(publishAt);
     station.asObject().put("status", "published");
-    assertThat(receipts(mine(token))).containsExactly(story, station);
+    assertThat(receipts(mine(token))).containsExactly(station, story);
     clock.set(publishAt.plusMillis(1));
-    assertThat(receipts(mine(token))).containsExactly(story, station);
+    assertThat(receipts(mine(token))).containsExactly(station, story);
   }
 
   @Test
@@ -575,6 +577,7 @@ class CardScheduleTest {
     missingPhoto(contracts.capture("note-photo-unavailable", () -> photo(id, path)).value());
     clock.set(publish);
     int reads = s3.reads();
+    redirect(contracts.capture("note-photo-first", () -> photo(id, path)).value());
     var scope = "note-photo-" + path.split("/")[0];
     var location = redirect(contracts.capture(scope, () -> photo(id, path)).value());
     assertThat(location.getPath()).contains("/cards/" + id + "/").endsWith("/" + object + ".jpg");
@@ -702,22 +705,77 @@ class CardScheduleTest {
   }
 
   @Test
-  void signedLifetimeMustFitS3Limits(@Autowired java.time.Clock time) throws Exception {
+  void firstPublicViewReplacesTheUploadedObjectSoItsTimestampStaysPrivate() throws Exception {
+    var receipt = created(post(token, 0));
+    long id = receipt.get("id").asLong();
+    var uploaded = s3.keys("cards/" + id + "/");
+    clock.set(Instant.parse(receipt.get("publishAt").asString()));
+    s3.failNext(CopyObjectRequest.class);
+    assertThat(photo(id, "image").getStatusCode().value()).isEqualTo(503);
+    assertThat(s3.keys("cards/" + id + "/")).isEqualTo(uploaded);
+    var urls = new ArrayList<String>();
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var start = new CyclicBarrier(2);
+      Callable<String> view =
+          () -> {
+            start.await(10, TimeUnit.SECONDS);
+            return redirect(photo(id, "image")).getPath();
+          };
+      for (var result : List.of(pool.submit(view), pool.submit(view)))
+        urls.add(result.get(20, TimeUnit.SECONDS));
+    }
+    urls.add(redirect(photo(id, "image")).getPath());
+    assertThat(urls).allMatch(urls.getFirst()::equals);
+    assertThat(uploaded).noneMatch(key -> urls.getFirst().endsWith(key));
+    var stored = s3.keys("cards/" + id + "/");
+    assertThat(stored)
+        .hasSize(2)
+        .filteredOn(uploaded::contains)
+        .singleElement()
+        .asString()
+        .endsWith("thumb-0.jpg");
+    var owned = shared(token, null).getBody().at("/items/0/imageUrl").asString();
+    assertThat(client.get().uri(URI.create(owned)).retrieve().toEntity(byte[].class).getBody())
+        .isNotEmpty();
+  }
+
+  @Test
+  void identifiersDoNotRevealUploadOrder() throws Exception {
+    var ids = new ArrayList<Long>();
+    for (int i = 0; i < 6; i++) {
+      meta.put("requestId", UUID.randomUUID().toString());
+      ids.add(created(post(token, 0)).get("id").asLong());
+    }
+    assertThat(ids).doesNotHaveDuplicates().allMatch(id -> id > 0 && id < 1L << 53);
+    for (int i = 1; i < ids.size(); i++)
+      assertThat(Math.abs(ids.get(i) - ids.get(i - 1))).isGreaterThan(1000);
+  }
+
+  @Test
+  void signedLifetimeMustFitS3Limits(
+      @Autowired java.time.Clock time, @Autowired PlatformTransactionManager manager)
+      throws Exception {
     assertThatThrownBy(
             () ->
                 new S3CardImageStore(
-                    em, objects, time, Duration.ofMillis(999), () -> java.util.Set.of()))
+                    em, objects, time, Duration.ofMillis(999), () -> java.util.Set.of(), manager))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(
             () ->
                 new S3CardImageStore(
-                    em, objects, time, Duration.ofDays(7).plusSeconds(1), () -> java.util.Set.of()))
+                    em,
+                    objects,
+                    time,
+                    Duration.ofDays(7).plusSeconds(1),
+                    () -> java.util.Set.of(),
+                    manager))
         .isInstanceOf(IllegalArgumentException.class);
     var receipt = created(post(token, 0));
     long id = receipt.get("id").asLong();
     clock.set(Instant.parse(receipt.get("publishAt").asString()));
     var shortLived =
-        new S3CardImageStore(em, objects, time, Duration.ofSeconds(1), () -> java.util.Set.of());
+        new S3CardImageStore(
+            em, objects, time, Duration.ofSeconds(1), () -> java.util.Set.of(), manager);
     assertThat(shortLived.presign(id, "thumb", 0).orElseThrow().getQuery())
         .contains("X-Amz-Expires=1&");
   }

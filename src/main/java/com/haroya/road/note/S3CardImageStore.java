@@ -8,6 +8,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Id;
 import jakarta.persistence.IdClass;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.Table;
 import java.net.URI;
 import java.time.Clock;
@@ -18,9 +19,12 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
 class S3CardImageStore implements CardImageStore, PhotoIndex {
@@ -30,13 +34,16 @@ class S3CardImageStore implements CardImageStore, PhotoIndex {
   private final Clock clock;
   private final Duration ttl;
   private final Suspensions suspensions;
+  private final TransactionTemplate transaction;
 
   S3CardImageStore(
       EntityManager em,
       PhotoObjects objects,
       Clock clock,
       @Value("${note.image-url-ttl}") Duration ttl,
-      Suspensions suspensions) {
+      Suspensions suspensions,
+      PlatformTransactionManager manager) {
+    transaction = new TransactionTemplate(manager);
     this.suspensions = suspensions;
     this.objects = objects;
     this.clock = clock;
@@ -48,30 +55,58 @@ class S3CardImageStore implements CardImageStore, PhotoIndex {
 
   @Override
   public void put(long cardId, String role, int position, byte[] jpeg) {
-    String key = prefix() + cardId + "/" + UUID.randomUUID() + "/" + role + "-" + position + ".jpg";
+    String key = newKey(cardId, role, position);
     objects.put(key, jpeg);
     em.persist(new StoredImage(cardId, role, position, key));
   }
 
+  private String newKey(long cardId, String role, int position) {
+    return prefix() + cardId + "/" + UUID.randomUUID() + "/" + role + "-" + position + ".jpg";
+  }
+
+  private record PublicKey(String key, boolean published) {}
+
   @Override
-  @Transactional(readOnly = true)
   public Optional<URI> presign(long cardId, String role, int position) {
     return Optional.ofNullable(
             em.createQuery(
                     """
-                select i.objectKey from StoredImage i join Card c on c.id=i.cardId
+                select i.objectKey,i.published from StoredImage i join Card c on c.id=i.cardId
                 where i.cardId=:id and i.role=:role and i.position=:position
                   and c.publishAt<=:now and c.moderationHidden=false and c.author not in :suspended
                   and (i.role<>'back' or (c.showPhotos=true and i.position>=0 and i.position<c.backPhotoCount))
                 """,
-                    String.class)
+                    PublicKey.class)
                 .setParameter("id", cardId)
                 .setParameter("role", role)
                 .setParameter("position", position)
                 .setParameter("suspended", suspensions.all())
                 .setParameter("now", LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))
                 .getSingleResultOrNull())
+        .flatMap(
+            image ->
+                image.published
+                    ? Optional.of(image.key)
+                    : Optional.ofNullable(
+                        transaction.execute(status -> publish(cardId, role, position))))
         .map(key -> objects.presign(key, ttl));
+  }
+
+  private @Nullable String publish(long cardId, String role, int position) {
+    var image =
+        em.find(
+            StoredImage.class,
+            new StoredImage.Key(cardId, role, position),
+            LockModeType.PESSIMISTIC_WRITE);
+    if (image == null) return null;
+    if (!image.published) {
+      String uploaded = image.objectKey;
+      image.objectKey = newKey(cardId, role, position);
+      objects.copy(uploaded, image.objectKey);
+      image.published = true;
+      objects.deleteAfterCommit(List.of(uploaded));
+    }
+    return image.objectKey;
   }
 
   private record OwnedKey(long card, String role, int position, String key) {}
@@ -142,6 +177,9 @@ class S3CardImageStore implements CardImageStore, PhotoIndex {
 
     @Column(nullable = false, length = 128)
     private String objectKey;
+
+    @Column(nullable = false)
+    private boolean published;
 
     protected StoredImage() {}
 

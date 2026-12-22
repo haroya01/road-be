@@ -36,6 +36,16 @@ class S3Photos implements PhotoObjects {
     }
   }
 
+  @Override
+  public void copy(String from, String to) {
+    try {
+      client.copyObject(
+          b -> b.sourceBucket(bucket).sourceKey(from).destinationBucket(bucket).destinationKey(to));
+    } catch (SdkException e) {
+      throw unavailable();
+    }
+  }
+
   private static ApiException unavailable() {
     return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "photo_storage_unavailable");
   }
