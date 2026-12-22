@@ -28,7 +28,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            changes=$(git diff --name-only --no-renames "$BASE"...HEAD -- deploy/ Dockerfile build.gradle)
+            changes=$(git diff --name-only --no-renames "$BASE"...HEAD -- deploy/ Dockerfile build.gradle .github/smoke.sh .github/admin.cjs .github/workflows/ci.yml)
             [[ -n "$changes" ]] || exit 0
           fi
           echo "image=true" >> "$GITHUB_OUTPUT"
