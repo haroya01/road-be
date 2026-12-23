@@ -28,6 +28,8 @@ class ReachService {
   private record Question(
       ReachTimetables.Key timetables, String origin, String home, int dwell, int access) {}
 
+  private record Start(ReachTimetables.Key timetables, String origin) {}
+
   private record Kept(int time, ReachScan.Result result) {
     boolean holds(int at) {
       return at >= time && at < result.next();
@@ -38,6 +40,7 @@ class ReachService {
   private final Clock clock;
   private final CallBudget budget;
   private final Map<Question, Kept> kept = new LinkedHashMap<>(16, 0.75f, true);
+  private final Map<Start, ReachScan.Usual> usual = new LinkedHashMap<>(16, 0.75f, true);
 
   ReachService(ReachTimetables timetables, Clock clock) {
     this.timetables = timetables;
@@ -71,10 +74,24 @@ class ReachService {
     if (graph.stationIndex.containsKey(question.origin())) budget.take();
     var result =
         ReachScan.of(
-            graph, question.origin(), question.home(), time, question.dwell(), question.access());
+            graph,
+            question.origin(),
+            question.home(),
+            time,
+            question.dwell(),
+            question.access(),
+            usual(question, graph));
     if (result.stations().isEmpty()) return result;
     kept.put(question, new Kept(time, result));
     if (kept.size() > KEPT) kept.remove(kept.keySet().iterator().next());
     return result;
+  }
+
+  private ReachScan.@Nullable Usual usual(Question question, ReachGraph graph) {
+    usual.keySet().removeIf(other -> !other.timetables().equals(question.timetables()));
+    var start = new Start(question.timetables(), question.origin());
+    var found = usual.computeIfAbsent(start, key -> ReachScan.usual(graph, key.origin()));
+    if (usual.size() > KEPT) usual.remove(usual.keySet().iterator().next());
+    return found;
   }
 }

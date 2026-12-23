@@ -159,6 +159,8 @@ class ReachApiTest {
     assertThat(end.path("arrival").asInt()).isEqualTo(44400 + 21 * 60 - 30);
     assertThat(end.path("outbound").asInt()).isEqualTo(1360 * 60);
     assertThat(end.path("roundTrip").asInt()).isEqualTo(1320 * 60);
+    assertThat(end.path("usualChanges").asInt()).isZero();
+    assertThat(end.path("usualLast").asInt()).isEqualTo(1360 * 60);
     clock.set(NOON.plusSeconds(60));
     var again = contracts.capture("odpt-reach-again", () -> get(between(BORDER, BORDER))).value();
     assertThat(again.getBody().path("stations")).isEqualTo(body.path("stations"));
