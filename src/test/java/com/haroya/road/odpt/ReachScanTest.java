@@ -166,5 +166,9 @@ class ReachScanTest {
     assertThat(place.changes()).isEqualTo(1);
     assertThat(place.usualChanges()).isZero();
     assertThat(place.usualLast()).isEqualTo(at(22, 0));
+    var tracks = from("a", "a", at(22, 30), 0, 0).tracks();
+    assertThat(tracks.get("odakyu|a|c").usualLast()).isEqualTo(at(22, 0));
+    assertThat(tracks.get("odakyu|b|c").outbound()).isEqualTo(at(23, 0));
+    assertThat(tracks.get("odakyu|b|c").usualLast()).isEqualTo(at(22, 0));
   }
 }

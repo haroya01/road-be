@@ -48,7 +48,8 @@ final class ReachScan {
       Light light,
       @Nullable Integer arrival,
       @Nullable Integer outbound,
-      @Nullable Integer roundTrip) {}
+      @Nullable Integer roundTrip,
+      @Nullable Integer usualLast) {}
 
   record Result(
       int next, Set<String> lines, Map<String, Place> stations, Map<String, Track> tracks) {}
@@ -72,6 +73,7 @@ final class ReachScan {
     int arrival = NEVER;
     int outbound = -1;
     int roundTrip = -1;
+    int usualLast = -1;
   }
 
   private final ReachGraph graph;
@@ -468,10 +470,12 @@ final class ReachScan {
       if (!covered(path.a())) continue;
       int start = Math.min(arrival[path.a()], LIMIT);
       boolean ridden = pathArrival[i] != NEVER;
+      int both = Math.min(pathOut[i], Math.min(usualLast(path.a()), usualLast(path.b())));
       for (String hop : path.hops()) {
         var stretch = found.computeIfAbsent(hop, k -> new Stretch());
         stretch.outbound = Math.max(stretch.outbound, pathOut[i]);
         stretch.roundTrip = Math.max(stretch.roundTrip, pathBack[i]);
+        stretch.usualLast = Math.max(stretch.usualLast, both);
         if (start > stretch.start && stretch.arrival != NEVER) continue;
         if (start < stretch.start && ridden) {
           stretch.light = Light.NIGHT;
@@ -491,8 +495,14 @@ final class ReachScan {
                     stretch.light,
                     stretch.arrival == NEVER ? null : stretch.arrival,
                     known(stretch.outbound),
-                    known(stretch.roundTrip))));
+                    known(stretch.roundTrip),
+                    known(stretch.usualLast))));
     return tracks;
+  }
+
+  private int usualLast(int node) {
+    if (station(node) == origin) return LIMIT;
+    return usual == null ? -1 : usual.last()[station(node)];
   }
 
   private static @Nullable Integer known(int value) {
