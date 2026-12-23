@@ -39,9 +39,8 @@ class ThroughTrainTest {
   }
 
   private static List<Long> joined(Part chosen, Part... others) {
-    return ThroughTrain.parts(chosen, station -> List.of(others)).stream()
-        .map(p -> p.train().id())
-        .toList();
+    var all = Stream.concat(Stream.of(chosen), Stream.of(others)).distinct().toList();
+    return ThroughTrain.parts(chosen, station -> all).stream().map(p -> p.train().id()).toList();
   }
 
   private final Part tama =
@@ -87,5 +86,17 @@ class ThroughTrainTest {
       assertThat(joined(chosen, Stream.of(chiyoda, middle, end).toArray(Part[]::new)))
           .containsExactly(11L, 12L, 13L);
     }
+  }
+
+  @Test
+  void trainsOfAnotherOperatorAreJoinedInTheOrderTheyCome() {
+    var one = part("hanzomon", 21, "otemachi", 0, "shibuya", 1000, "TokyoMetro.Local", "chuo");
+    var two = part("hanzomon", 22, "otemachi", 200, "shibuya", 1180, "TokyoMetro.Local", "chuo");
+    var express = part("denentoshi", 23, "shibuya", 990, "chuo", 3000, "Tokyu.Express", "chuo");
+    var local = part("denentoshi", 24, "shibuya", 1200, "chuo", 4000, "Tokyu.Local", "chuo");
+    assertThat(joined(one, two, express, local)).containsExactly(21L, 23L);
+    assertThat(joined(two, one, express, local)).containsExactly(22L, 24L);
+    assertThat(joined(one, two, express)).containsExactly(21L, 23L);
+    assertThat(joined(two, one, express)).containsExactly(22L);
   }
 }
