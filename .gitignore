@@ -27,3 +27,4 @@ bin/
 *.keystore
 
 .DS_Store
+__pycache__/
