@@ -12,8 +12,6 @@ import org.jspecify.annotations.Nullable;
 
 final class ReachGraph {
   static final int LIMIT = 97200;
-  private static final int SAME_LINE = 300;
-  private static final int OTHER_LINE = 600;
   private static final byte BOARD = 1;
   private static final byte EXIT = 2;
   private static final int INDEX_BITS = 22;
@@ -35,6 +33,8 @@ final class ReachGraph {
   final int[] arrive;
   final int[] train;
   final int[] path;
+  private final int[] place;
+  private final int[][] walks;
   private final byte[] calls;
   private final int[] boardings;
   private final int[] boardingStart;
@@ -52,6 +52,21 @@ final class ReachGraph {
         stops.stream()
             .map(list -> list.stream().mapToInt(Integer::intValue).toArray())
             .toArray(int[][]::new);
+    place = new int[nodes.length];
+    walks = new int[nodes.length][];
+    for (var platform : platforms) {
+      for (int i = 0; i < platform.length; i++) {
+        var node = nodes[platform[i]];
+        place[platform[i]] = i;
+        walks[platform[i]] =
+            Arrays.stream(platform)
+                .map(
+                    other ->
+                        TransferTimes.seconds(
+                            stations.get(node.station()), node.line(), nodes[other].line()))
+                .toArray();
+      }
+    }
     int count = from.count;
     long[] order = new long[count];
     for (int i = 0; i < count; i++)
@@ -123,7 +138,7 @@ final class ReachGraph {
   }
 
   int walk(int from, int to) {
-    return nodes[from].line().equals(nodes[to].line()) ? SAME_LINE : OTHER_LINE;
+    return walks[from][place[to]];
   }
 
   int nextBoarding(int node, int time) {
