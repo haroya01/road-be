@@ -1,5 +1,6 @@
 package com.haroya.road.note;
 
+import com.haroya.road.common.BannedWords;
 import com.haroya.road.moderation.api.TextPolicy;
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -84,6 +85,8 @@ record CardMeta(
                   .normalize(meta.get("message").stringValue(), 100)
                   .orElseThrow(IllegalArgumentException::new)
               : null;
+      BannedWords.reject(label);
+      if (message != null) BannedWords.reject(message);
       JsonNode id = meta.path("requestId");
       if (!id.isString() || !REQUEST_ID.matcher(id.stringValue()).matches())
         throw new InvalidRequestId();

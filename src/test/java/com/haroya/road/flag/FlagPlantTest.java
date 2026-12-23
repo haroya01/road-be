@@ -179,6 +179,15 @@ class FlagPlantTest {
     assertThat(count()).isZero();
   }
 
+  @Test
+  void rejectsBannedWordsInTitleAndBody() {
+    post.put("title", "死ね");
+    error(submit(), 400, "banned_words");
+    post.put("title", "海").put("body", "死ね");
+    error(submit(), 400, "banned_words");
+    assertThat(count()).isZero();
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"👩‍👩‍👧‍👧", "🇯🇵", "🚃", "👩🏾‍❤️‍💋‍👨🏿"})
   void countsGraphemesAndPersistsBothLimits(String grapheme) {

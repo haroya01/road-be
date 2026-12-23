@@ -3,7 +3,9 @@ package com.haroya.road.note;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.haroya.road.common.ApiException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -201,6 +203,16 @@ class CardMetaTest {
     assertThat(parse(with("\"message\":\"  é\\n\\n\\n駅  \"")).message()).isEqualTo("é\n\n駅");
     assertThat(parse(STATION.replace("showPhotos\":false", "showPhotos\":true")).message())
         .isNull();
+  }
+
+  @Test
+  void namesBannedWordsInsteadOfAnInvalidCard() {
+    assertThatThrownBy(() -> parse(with("\"message\":\"死ね\"")))
+        .isInstanceOf(ApiException.class)
+        .hasMessage("banned_words");
+    assertThatThrownBy(() -> parse(STATION.replace("駅", "死ね")))
+        .isInstanceOf(ApiException.class)
+        .hasMessage("banned_words");
   }
 
   private static void invalid(String json) {

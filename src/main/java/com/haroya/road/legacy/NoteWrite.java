@@ -1,5 +1,6 @@
 package com.haroya.road.legacy;
 
+import com.haroya.road.common.BannedWords;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceDirectory;
 import com.haroya.road.device.api.DeviceLifecycle;
@@ -77,6 +78,7 @@ class NoteWrite {
             .normalize(body.stringValue(), 200)
             .filter(value -> !value.isEmpty())
             .orElseThrow(NoteError.BODY_LENGTH::exception);
+    BannedWords.reject(text);
     var reply = root.reply(device.id(), text, clock.instant().truncatedTo(ChronoUnit.MICROS));
     em.persist(reply);
     var author = devices.findAll(List.of(device.id())).getFirst();

@@ -245,6 +245,14 @@ class CommunityApiTest {
   }
 
   @Test
+  void rejectsBannedWordsInPostsReportsAndReplies() {
+    rejected(post(author.token(), null, draft().put("body", "死ね")), 400, "banned_words");
+    rejected(post(author.token(), null, service().put("body", "死ね")), 400, "banned_words");
+    long root = created(post(author.token(), null, draft())).path("id").asLong();
+    rejected(post(reader.token(), root, draft().put("body", "死ね")), 400, "banned_words");
+  }
+
+  @Test
   void acceptsTheFerryLineOnBothPaths() {
     var body = draft().put("line", "jr-miyajima");
     body.withObjectProperty("access").put("line", "jr-miyajima");
