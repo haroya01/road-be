@@ -68,6 +68,44 @@ class ReachTrainsTest {
   }
 
   @Test
+  void numbersMayChangeWhereOriginsAreMarked() {
+    var trains = new ReachTrains();
+    trains.add("Odakyu", ODAWARA, List.of(up(600, "end", "1")));
+    trains.add("Odakyu", TAMA, List.of(down(603, "end", "2", false), down(700, "end", "3", true)));
+    assertThat(trains.into(new ReachGraph.Builder())).isOne();
+  }
+
+  @Test
+  void aTrainListedOnTheNextLineBeforeTheBorderIsCarriedToIt() {
+    assertThat(cutShort(610, "end", "1", "1")).isOne();
+    assertThat(cutShort(610, "else", "1", "1")).isZero();
+    assertThat(cutShort(690, "end", "1", "1")).isZero();
+    assertThat(cutShort(610, "end", "1", "2")).isZero();
+  }
+
+  private static int cutShort(int depart, String end, String number, String next) {
+    int at = MAIN.indexOf(BORDER);
+    var destination = new Destination("odpt.Station:Test.end", "end");
+    var first = new Call(600, null, destination, number, false);
+    var last = new Call(602, null, destination, number, false);
+    var before =
+        new Train(
+            1,
+            null,
+            "end",
+            List.of(new Leg(MAIN.get(at - 3), MAIN.get(at - 2), 36_000, 36_090, 36_120, null)),
+            first,
+            last);
+    var trains = new ReachTrains();
+    trains.add("Odakyu", ODAWARA, List.of(before));
+    trains.add("Odakyu", TAMA, List.of(down(depart, end, next, false)));
+    var graph = new ReachGraph.Builder();
+    int joined = trains.into(graph);
+    assertThat(graph.build().size()).isEqualTo(2 + joined);
+    return joined;
+  }
+
+  @Test
   void numbersDecideWithinOneOperator() {
     assertThat(joined("Odakyu", up(600, "end", "1"), down(603, "else", "1", false))).isOne();
     assertThat(joined("Odakyu", up(600, "end", "1"), down(603, "end", "2", false))).isZero();

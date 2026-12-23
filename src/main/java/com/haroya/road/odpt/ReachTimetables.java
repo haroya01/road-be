@@ -26,6 +26,7 @@ import tools.jackson.databind.ObjectMapper;
 class ReachTimetables {
   static final Set<String> OPERATORS =
       Set.of(
+          "JR-East",
           "TokyoMetro",
           "YokohamaMunicipal",
           "TWR",
@@ -149,7 +150,7 @@ class ReachTimetables {
         credit = table.source().credit();
         tables
             .computeIfAbsent(table.line(), k -> new HashMap<>())
-            .computeIfAbsent(table.direction(), k -> new HashMap<>())
+            .computeIfAbsent(table.railway() + "\t" + table.direction(), k -> new HashMap<>())
             .computeIfAbsent((String) row[0], k -> new ArrayList<>())
             .addAll(RunningTrains.calls(table));
       }

@@ -195,14 +195,21 @@ class ReachApiTest {
   }
 
   @Test
-  void jrEastIsLeftOut() {
+  void jrEastAnswersUntilItsPeriodEnds() {
     String line = "02e44a031f";
-    load("JR-East", "Test", line, List.of("s003728", "s003700"));
-    clock.set(NOON);
-    var body = get(between("s003728", "s003728")).getBody();
-    assertThat(body.path("stations").size()).isZero();
-    assertThat(body.path("lines").size()).isZero();
-    assertThat(body.path("sources").size()).isZero();
+    var path = TrainRoute.path(line);
+    int at = path.indexOf("s003728");
+    var stops = path.subList(at, at + 3);
+    load("JR-East", "ChuoSobuLocal", line, stops);
+    String query = between(stops.getFirst(), stops.getFirst());
+    clock.set(FeedPolicy.STATION_END.minusSeconds(3600));
+    var body = get(query).getBody();
+    assertThat(body.path("stations").propertyNames()).containsExactlyInAnyOrderElementsOf(stops);
+    assertThat(body.at("/sources/0/credit").asString()).isEqualTo("JR-East credit");
+    clock.set(FeedPolicy.STATION_END);
+    var after = get(query).getBody();
+    for (String part : List.of("stations", "tracks", "lines", "sources"))
+      assertThat(after.path(part).size()).as(part).isZero();
   }
 
   @Test

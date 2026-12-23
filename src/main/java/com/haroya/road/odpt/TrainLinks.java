@@ -80,6 +80,9 @@ record TrainLinks(int number, String line, List<String> path, int offset) {
   }
 
   static List<Train> all(int number, String line, Map<String, Map<String, List<Call>>> directions) {
+    var ring = TrainRoute.ring(line);
+    if (!ring.isEmpty())
+      return LoopLinks.all(FIRST_ID + number * 2L * STATIONS * DAY, ring, directions);
     var trains = new ArrayList<Train>();
     int offset = 0;
     for (var path : TrainRoute.paths(line)) {
@@ -186,19 +189,69 @@ record TrainLinks(int number, String line, List<String> path, int offset) {
     return List.copyOf(trains);
   }
 
-  private List<Way> ways(Map<String, Map<String, List<Call>>> directions) {
+  private Map<String, Map<String, List<Call>>> bothWays(
+      Map<String, Map<String, List<Call>>> directions) {
+    var totals = new HashMap<String, Integer>();
+    directions.forEach(
+        (direction, calls) -> totals.merge(railway(direction), votes(calls), Integer::sum));
+    var turns = new HashMap<String, Integer>();
+    var named = new HashMap<String, Integer>();
+    directions.forEach(
+        (direction, calls) -> {
+          int turn = Integer.signum(2 * votes(calls) - totals.get(railway(direction)));
+          turns.put(direction, turn);
+          named.merge(direction.substring(railway(direction).length()), turn, Integer::sum);
+        });
+    var ways = new HashMap<String, Map<String, List<Call>>>();
+    for (String direction : directions.keySet().stream().sorted().toList()) {
+      int turn = turns.get(direction);
+      if (turn == 0)
+        turn = Integer.signum(named.get(direction.substring(railway(direction).length())));
+      if (turn == 0) continue;
+      var board = ways.computeIfAbsent(String.valueOf(turn), k -> new HashMap<>());
+      directions
+          .get(direction)
+          .forEach(
+              (station, calls) -> {
+                var known = board.computeIfAbsent(station, k -> new ArrayList<>());
+                var again = Set.copyOf(known.stream().map(TrainLinks::numbered).toList());
+                for (var call : calls)
+                  if (call.number() == null || !again.contains(numbered(call))) known.add(call);
+              });
+    }
+    return ways;
+  }
+
+  private static String railway(String direction) {
+    int end = direction.indexOf('\t');
+    return end < 0 ? "" : direction.substring(0, end);
+  }
+
+  private static String numbered(Call call) {
+    return call.number() + "@" + call.minute();
+  }
+
+  private List<Way> ways(Map<String, Map<String, List<Call>>> tables) {
+    var directions = tables.size() > 2 ? bothWays(tables) : tables;
+    boolean flagged =
+        directions.values().stream()
+            .flatMap(calls -> calls.values().stream())
+            .flatMap(List::stream)
+            .anyMatch(Call::origin);
     var votes = new HashMap<String, Integer>();
     directions.forEach((direction, calls) -> votes.put(direction, votes(calls)));
     int total = votes.values().stream().mapToInt(Integer::intValue).sum();
     var ways = new ArrayList<Way>();
     for (String direction : directions.keySet().stream().sorted().toList()) {
       int balance = 2 * votes.get(direction) - total;
-      if (balance == 0 || directions.size() > 2) continue;
+      if (balance == 0) continue;
       var order = balance > 0 ? path : path.reversed();
       var calls = directions.get(direction);
       var runs =
           acrossTypes(
-              order, link(order.stream().map(s -> calls.getOrDefault(s, List.of())).toList()));
+              order,
+              link(order.stream().map(s -> calls.getOrDefault(s, List.of())).toList()),
+              flagged);
       runs.sort(
           Comparator.<List<Stop>>comparingInt(run -> run.getFirst().at())
               .thenComparingInt(run -> run.getFirst().call().minute())
@@ -289,12 +342,13 @@ record TrainLinks(int number, String line, List<String> path, int offset) {
     return runs;
   }
 
-  private List<List<Stop>> acrossTypes(List<String> order, List<List<Stop>> runs) {
+  private List<List<Stop>> acrossTypes(List<String> order, List<List<Stop>> runs, boolean flagged) {
     var starts = new ArrayList<List<Stop>>();
     var others = new ArrayList<List<Stop>>();
     for (var run : runs) {
       var first = run.getFirst();
-      boolean middle = first.at() > 0 && !first.call().origin() && first.call().number() == null;
+      boolean middle =
+          first.at() > 0 && !first.call().origin() && (first.call().number() == null || flagged);
       (middle ? starts : others).add(run);
     }
     starts.sort(
@@ -302,23 +356,27 @@ record TrainLinks(int number, String line, List<String> path, int offset) {
             .thenComparingInt(run -> run.getFirst().call().minute()));
     others.sort(Comparator.comparingInt(run -> run.getLast().call().minute()));
     var whole = new ArrayList<List<Stop>>();
-    for (var run : others) whole.add(extend(order, run, starts));
-    while (!starts.isEmpty()) whole.add(extend(order, starts.removeFirst(), starts));
+    for (var run : others) whole.add(extend(order, run, starts, flagged));
+    while (!starts.isEmpty()) whole.add(extend(order, starts.removeFirst(), starts, flagged));
     return whole;
   }
 
-  private List<Stop> extend(List<String> order, List<Stop> run, List<List<Stop>> starts) {
+  private List<Stop> extend(
+      List<String> order, List<Stop> run, List<List<Stop>> starts, boolean flagged) {
     while (true) {
       var last = run.getLast();
       var call = last.call();
-      if (call.number() != null || call.destination() == null) return run;
+      if ((call.number() != null && !flagged) || call.destination() == null) return run;
       String target = target(call.destination());
       if (target != null && order.indexOf(target) <= last.at()) return run;
       var next =
           starts.stream()
               .filter(start -> call.destination().equals(start.getFirst().call().destination()))
               .filter(
-                  start -> !Objects.equals(call.trainType(), start.getFirst().call().trainType()))
+                  start ->
+                      call.number() != null
+                          ? start.getFirst().at() == last.at() + 1
+                          : !Objects.equals(call.trainType(), start.getFirst().call().trainType()))
               .filter(start -> reachable(last, start.getFirst()))
               .min(Comparator.comparingInt(start -> start.getFirst().call().minute()));
       if (next.isEmpty()) return run;
