@@ -13,24 +13,30 @@ import java.util.stream.Stream;
 import org.springframework.core.io.ClassPathResource;
 
 record TrainRoute(String line, String from, String to, String failure) {
+  private static final double SHUTTLE_SPEED = 30 / 3.6;
   private static final Set<String> HOPS = readHops();
 
   private static Set<String> readHops() {
+    return Set.copyOf(read("odpt-hops.tsv"));
+  }
+
+  private static List<String> read(String file) {
     try {
-      return new ClassPathResource("odpt-hops.tsv")
+      return new ClassPathResource(file)
           .getContentAsString(StandardCharsets.UTF_8)
           .lines()
           .filter(s -> !s.startsWith("#"))
-          .collect(Collectors.toUnmodifiableSet());
+          .toList();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
   }
 
-  private static final Map<String, List<String>> PATHS = paths();
+  private static final Map<String, List<List<String>>> PATHS = paths();
   private static final Map<String, String> DIRECTIONS = directions();
+  private static final Map<String, Integer> SHUTTLES = shuttles();
 
-  private static Map<String, List<String>> paths() {
+  private static Map<String, List<List<String>>> paths() {
     var graphs = new HashMap<String, Map<String, List<String>>>();
     for (String hop : HOPS) {
       var parts = hop.split("\t", -1);
@@ -38,9 +44,17 @@ record TrainRoute(String line, String from, String to, String failure) {
       graph.computeIfAbsent(parts[1], k -> new ArrayList<>()).add(parts[2]);
       graph.computeIfAbsent(parts[2], k -> new ArrayList<>()).add(parts[1]);
     }
-    var result = new HashMap<String, List<String>>();
+    var result = new HashMap<String, List<List<String>>>();
+    for (String row : read("odpt-paths.tsv")) {
+      var fields = row.split("\t", -1);
+      result
+          .computeIfAbsent(fields[0], k -> new ArrayList<>())
+          .add(List.of(fields[1].split(",", -1)));
+    }
+    result.replaceAll((line, paths) -> List.copyOf(paths));
     graphs.forEach(
         (line, graph) -> {
+          if (result.containsKey(line)) return;
           var ends =
               graph.keySet().stream().filter(s -> graph.get(s).size() == 1).sorted().toList();
           if (ends.size() != 2 || graph.values().stream().anyMatch(n -> n.size() > 2)) return;
@@ -56,7 +70,27 @@ record TrainRoute(String line, String from, String to, String failure) {
             previous = stop;
             stop = next;
           }
-          result.put(line, List.copyOf(path));
+          result.put(line, List.of(List.copyOf(path)));
+        });
+    return Map.copyOf(result);
+  }
+
+  private static Map<String, Integer> shuttles() {
+    var places = new HashMap<String, double[]>();
+    for (String row : read("flag-stations.tsv")) {
+      var fields = row.split("\t", -1);
+      places.put(
+          fields[0], new double[] {Double.parseDouble(fields[2]), Double.parseDouble(fields[3])});
+    }
+    var result = new HashMap<String, Integer>();
+    PATHS.forEach(
+        (line, paths) -> {
+          var path = paths.getFirst();
+          if (paths.size() > 1 || path.size() != 2) return;
+          var a = places.get(path.getFirst());
+          var b = places.get(path.getLast());
+          double metres = Math.hypot(a[0] - b[0], a[1] - b[1]) / Math.cosh(a[1] / 6378137);
+          result.put(line, (int) Math.max(120, Math.ceil(metres / SHUTTLE_SPEED / 60) * 60));
         });
     return Map.copyOf(result);
   }
@@ -64,19 +98,29 @@ record TrainRoute(String line, String from, String to, String failure) {
   private static Map<String, String> directions() {
     var result = new HashMap<String, String>();
     PATHS.forEach(
-        (line, path) -> {
-          for (int i = 1; i < path.size(); i++) {
-            String a = path.get(i - 1);
-            String b = path.get(i);
-            result.put(line + "\t" + a + "\t" + b, "toward:" + path.getLast());
-            result.put(line + "\t" + b + "\t" + a, "toward:" + path.getFirst());
-          }
+        (line, paths) -> {
+          for (var path : paths)
+            for (int i = 1; i < path.size(); i++) {
+              String a = path.get(i - 1);
+              String b = path.get(i);
+              result.put(line + "\t" + a + "\t" + b, "toward:" + path.getLast());
+              result.put(line + "\t" + b + "\t" + a, "toward:" + path.getFirst());
+            }
         });
     return Map.copyOf(result);
   }
 
   static List<String> path(String line) {
+    var paths = paths(line);
+    return paths.isEmpty() ? List.of() : paths.getFirst();
+  }
+
+  static List<List<String>> paths(String line) {
     return PATHS.getOrDefault(line, List.of());
+  }
+
+  static Integer shuttle(String line) {
+    return SHUTTLES.get(line);
   }
 
   private static final Map<String, Set<String>> LINES =

@@ -320,7 +320,12 @@ class RunningTrainsTest {
     "TokyoMetro, Fukutoshin, 明治神宮前〈原宿〉, 明治神宮前",
     "TokyoMetro, Marunouchi, 霞ケ関, 霞ヶ関",
     "TokyoMetro, Yurakucho, 麴町, 麹町",
-    "Sotetsu, SotetsuShinYokohama, 西谷, 西谷"
+    "Sotetsu, SotetsuShinYokohama, 西谷, 西谷",
+    "Tobu, TobuSkytree, 獨協大学前<草加松原>, 獨協大学前",
+    "Tobu, Utsunomiya, 江曽島, 江曾島",
+    "Tobu, TobuUrbanPark, 南桜井, 南桜井",
+    "Tobu, KoizumiBranch, 竜舞, 竜舞",
+    "YokohamaMunicipal, Blue, 関内, 関内"
   })
   void officialSpellingsFindTheStation(String operator, String railway, String title, String name)
       throws IOException {

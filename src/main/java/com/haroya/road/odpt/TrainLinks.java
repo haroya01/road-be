@@ -6,9 +6,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,13 +19,20 @@ import java.util.Set;
 import java.util.stream.Stream;
 import org.springframework.core.io.ClassPathResource;
 
-record TrainLinks(int number, String line, List<String> path) {
+record TrainLinks(int number, String line, List<String> path, int offset) {
+  TrainLinks(int number, String line, List<String> path) {
+    this(number, line, path, 0);
+  }
+
   private static final long FIRST_ID = 1_000_000_000L;
   private static final int LINES = 1000;
   private static final int STATIONS = 128;
   private static final int DAY_START = 180;
   private static final int DAY = 1440;
   private static final int DWELL = 30;
+  private static final int EARLY = 60;
+  private static final int LATE = 420;
+  private static final String NOWHERE = "-";
   private static final List<String[]> EXITS = exits();
 
   record Call(
@@ -70,6 +79,71 @@ record TrainLinks(int number, String line, List<String> path) {
     }
   }
 
+  static List<Train> all(int number, String line, Map<String, Map<String, List<Call>>> directions) {
+    var trains = new ArrayList<Train>();
+    int offset = 0;
+    for (var path : TrainRoute.paths(line)) {
+      trains.addAll(new TrainLinks(number, line, path, offset).trains(directions));
+      offset += path.size();
+    }
+    return TrainRoute.paths(line).size() < 2 ? List.copyOf(trains) : acrossPaths(trains);
+  }
+
+  private static List<Train> acrossPaths(List<Train> trains) {
+    var starts = new ArrayList<>(trains);
+    starts.removeIf(train -> train.first().origin() || train.first().number() == null);
+    var next = new IdentityHashMap<Train, Train>();
+    var followers = Collections.<Train>newSetFromMap(new IdentityHashMap<>());
+    for (var train : trains)
+      starts.stream()
+          .filter(start -> start.first().number().equals(train.last().number()))
+          .filter(start -> follows(train.legs().getLast(), start.legs().getFirst()))
+          .filter(start -> !followers.contains(start))
+          .findFirst()
+          .ifPresent(
+              start -> {
+                next.put(train, start);
+                followers.add(start);
+              });
+    var whole = new ArrayList<Train>();
+    for (var train : trains) {
+      if (followers.contains(train)) continue;
+      var legs = new ArrayList<>(train.legs());
+      var last = train;
+      for (var part = next.get(train); part != null; part = next.get(part)) {
+        var end = legs.removeLast();
+        int depart = part.legs().getFirst().depart();
+        legs.add(
+            new Leg(
+                end.from(),
+                end.to(),
+                end.depart(),
+                Math.min(end.arrive(), depart),
+                depart,
+                end.trainType()));
+        legs.addAll(part.legs());
+        last = part;
+      }
+      whole.add(
+          new Train(
+              train.id(),
+              train.trainType(),
+              train.destination(),
+              List.copyOf(legs),
+              train.first(),
+              last.last()));
+    }
+    return List.copyOf(whole);
+  }
+
+  private static boolean follows(Leg end, Leg start) {
+    int wait = start.depart() - end.arrive();
+    return end.to().equals(start.from())
+        && !end.from().equals(start.to())
+        && wait >= -EARLY
+        && wait <= LATE;
+  }
+
   List<Train> trains(Map<String, Map<String, List<Call>>> directions) {
     var ways = ways(directions);
     var shortest = new HashMap<Hop, Integer>();
@@ -94,7 +168,7 @@ record TrainLinks(int number, String line, List<String> path) {
         var first = run.getFirst();
         int at = way.reversed() ? path.size() - 1 - first.at() : first.at();
         long slot =
-            ((number * 2L + (way.reversed() ? 1 : 0)) * STATIONS + at) * DAY
+            ((number * 2L + (way.reversed() ? 1 : 0)) * STATIONS + offset + at) * DAY
                 + first.call().minute()
                 - DAY_START;
         long same = used.merge(slot, 1, Integer::sum) - 1L;
@@ -140,6 +214,7 @@ record TrainLinks(int number, String line, List<String> path) {
     int votes = 0;
     for (var station : calls.entrySet()) {
       int at = path.indexOf(station.getKey());
+      if (at < 0) continue;
       for (var call : station.getValue()) {
         String target = call.destination() == null ? null : target(call.destination());
         if (target != null && path.contains(target))
@@ -152,11 +227,20 @@ record TrainLinks(int number, String line, List<String> path) {
   private String target(Destination destination) {
     String code = destination.code().replace("odpt.Station:", "");
     String station = destination.stationId();
-    return EXITS.stream()
-        .filter(row -> row[0].equals(line) && code.startsWith(row[1] + "."))
-        .map(row -> row[2])
-        .findFirst()
-        .orElse(station != null && path.contains(station) ? station : null);
+    String exit =
+        EXITS.stream()
+            .filter(row -> row[0].equals(line) && code.startsWith(row[1] + "."))
+            .map(row -> row[2])
+            .findFirst()
+            .orElse(null);
+    String target = exit == null ? station : exit;
+    if (target != null && path.contains(target)) return target;
+    var paths = TrainRoute.paths(line);
+    if (target != null && paths.size() > 1)
+      for (var other : paths)
+        if (other.contains(target))
+          return path.stream().filter(other::contains).findFirst().orElse(NOWHERE);
+    return offset > 0 ? NOWHERE : exit;
   }
 
   static List<List<Stop>> link(List<List<Call>> board) {
@@ -277,6 +361,12 @@ record TrainLinks(int number, String line, List<String> path) {
       int arrive = depart + shortest.get(hop) * 60 - DWELL;
       legs.add(new Leg(from, to, depart, arrive, arrive, last.call().trainType()));
       break;
+    }
+    var shuttle = TrainRoute.shuttle(line);
+    if (legs.isEmpty() && shuttle != null) {
+      int depart = last.call().minute() * 60;
+      int arrive = depart + shuttle;
+      legs.add(new Leg(from, to, depart, arrive, arrive, last.call().trainType()));
     }
     return List.copyOf(legs);
   }

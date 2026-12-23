@@ -186,8 +186,7 @@ class RunningTrains {
             .addAll(calls(table));
       }
     }
-    var trains =
-        new TrainLinks(lines.indexOf(line), line, TrainRoute.path(line)).trains(directions);
+    var trains = TrainLinks.all(lines.indexOf(line), line, directions);
     var until = day.date().plusDays(1).atTime(3, 0).atZone(ServiceDay.TOKYO).toInstant();
     return new FeedCache.Entry<>(new Linked(credit, trains), credit == null ? now : until);
   }
