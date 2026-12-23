@@ -1,6 +1,7 @@
 package com.haroya.road.device;
 
 import com.haroya.road.common.ApiException;
+import com.haroya.road.common.BannedWords;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.Viewer;
 import java.time.Clock;
@@ -38,6 +39,7 @@ class Devices {
   @Transactional
   Issued register(UUID id, String rawNickname) {
     Nickname name = new Nickname(rawNickname);
+    BannedWords.reject(name.value());
     UUID token = UUID.randomUUID();
     String mark = hashes.mark(id);
     Device device = new Device(id, DeviceHashes.tokenHash(token), name, mark, now());
@@ -52,6 +54,7 @@ class Devices {
   @Transactional
   Updated rename(CurrentDevice device, String rawNickname) {
     Nickname name = new Nickname(rawNickname);
+    BannedWords.reject(name.value());
     String key = name.key();
     LocalDateTime now = now();
     int changed;

@@ -353,6 +353,15 @@ class CardScheduleTest {
   }
 
   @Test
+  void namesBannedWordsAndStoresNothing() throws Exception {
+    meta.put("message", "死ね");
+    var response = post(token, 0);
+    rejected(response, 400);
+    assertThat(response.getBody().path("error").asString()).isEqualTo("banned_words");
+    assertThat(cards()).isZero();
+  }
+
+  @Test
   void requiresAuthenticationAndFullRequestId() throws Exception {
     rejected(contracts.capture("note-schedule-anonymous", () -> post("", 0)).value(), 401);
     meta.remove("requestId");

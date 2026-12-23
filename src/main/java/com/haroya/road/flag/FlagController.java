@@ -1,5 +1,6 @@
 package com.haroya.road.flag;
 
+import com.haroya.road.common.BannedWords;
 import com.haroya.road.config.UploadLimit;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.Viewer;
@@ -149,9 +150,12 @@ class FlagController {
 
   private static String text(JsonNode node, TextPolicy policy, int max) {
     if (!node.isString()) throw FlagError.TEXT.exception();
-    return policy
-        .normalize(node.asString(), max)
-        .filter(s -> !s.isBlank())
-        .orElseThrow(FlagError.TEXT::exception);
+    String text =
+        policy
+            .normalize(node.asString(), max)
+            .filter(s -> !s.isBlank())
+            .orElseThrow(FlagError.TEXT::exception);
+    BannedWords.reject(text);
+    return text;
   }
 }

@@ -1,5 +1,6 @@
 package com.haroya.road.community;
 
+import com.haroya.road.common.BannedWords;
 import com.haroya.road.moderation.api.TextPolicy;
 import java.text.Normalizer;
 import java.time.Duration;
@@ -38,6 +39,7 @@ record CommunityDraft(String line, String kind, String status, String body) {
     if (LOCATION.matcher(Normalizer.normalize(body, Normalizer.Form.NFKC)).find()) {
       throw CommunityError.LOCATION.exception();
     }
+    BannedWords.reject(body);
     return new CommunityDraft(line, kind, status, body);
   }
 

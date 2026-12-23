@@ -178,6 +178,7 @@ class NoteWriteApiTest extends NoteApiFixture {
             Map.of("body", "🚃".repeat(201)))) {
       rejected(reply(root, request), 400, "body_length");
     }
+    rejected(reply(root, Map.of("body", "死ね")), 400, "banned_words");
     page(get(reader, "/" + root + "/replies"));
   }
 

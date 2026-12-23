@@ -193,6 +193,9 @@ class DeviceApiTest {
     assertResponse(register("🚃".repeat(13)), 400, length);
     assertResponse(rename(bearer, "　 "), 400, length);
     assertResponse(post(devices, "{}"), 401, "{\"error\":\"unauthorized\"}");
+    String banned = "{\"error\":\"banned_words\"}";
+    assertResponse(register("死ね"), 400, banned);
+    assertResponse(rename(bearer, "死ね"), 400, banned);
     String control = "{\"error\":\"nickname_control\"}";
     assertResponse(register("ab\tcd"), 400, control);
     assertResponse(rename(bearer, "ab\ncd"), 400, control);
