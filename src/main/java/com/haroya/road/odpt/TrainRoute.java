@@ -32,11 +32,13 @@ record TrainRoute(String line, String from, String to, String failure) {
     }
   }
 
+  private static final Map<String, Map<String, List<String>>> GRAPHS = graphs();
   private static final Map<String, List<List<String>>> PATHS = paths();
+  private static final Map<String, List<String>> RINGS = rings();
   private static final Map<String, String> DIRECTIONS = directions();
   private static final Map<String, Integer> SHUTTLES = shuttles();
 
-  private static Map<String, List<List<String>>> paths() {
+  private static Map<String, Map<String, List<String>>> graphs() {
     var graphs = new HashMap<String, Map<String, List<String>>>();
     for (String hop : HOPS) {
       var parts = hop.split("\t", -1);
@@ -44,6 +46,30 @@ record TrainRoute(String line, String from, String to, String failure) {
       graph.computeIfAbsent(parts[1], k -> new ArrayList<>()).add(parts[2]);
       graph.computeIfAbsent(parts[2], k -> new ArrayList<>()).add(parts[1]);
     }
+    return graphs;
+  }
+
+  private static Map<String, List<String>> rings() {
+    var result = new HashMap<String, List<String>>();
+    GRAPHS.forEach(
+        (line, graph) -> {
+          if (graph.values().stream().anyMatch(n -> n.size() != 2)) return;
+          String start = graph.keySet().stream().min(String::compareTo).orElseThrow();
+          var ring = new ArrayList<String>();
+          String previous = graph.get(start).getLast();
+          for (String stop = start; ring.isEmpty() || !stop.equals(start); ) {
+            ring.add(stop);
+            var near = graph.get(stop);
+            String next = near.getFirst().equals(previous) ? near.getLast() : near.getFirst();
+            previous = stop;
+            stop = next;
+          }
+          if (ring.size() == graph.size()) result.put(line, List.copyOf(ring));
+        });
+    return Map.copyOf(result);
+  }
+
+  private static Map<String, List<List<String>>> paths() {
     var result = new HashMap<String, List<List<String>>>();
     for (String row : read("odpt-paths.tsv")) {
       var fields = row.split("\t", -1);
@@ -52,7 +78,7 @@ record TrainRoute(String line, String from, String to, String failure) {
           .add(List.of(fields[1].split(",", -1)));
     }
     result.replaceAll((line, paths) -> List.copyOf(paths));
-    graphs.forEach(
+    GRAPHS.forEach(
         (line, graph) -> {
           if (result.containsKey(line)) return;
           var ends =
@@ -117,6 +143,10 @@ record TrainRoute(String line, String from, String to, String failure) {
 
   static List<List<String>> paths(String line) {
     return PATHS.getOrDefault(line, List.of());
+  }
+
+  static List<String> ring(String line) {
+    return RINGS.getOrDefault(line, List.of());
   }
 
   static Integer shuttle(String line) {
