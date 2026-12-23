@@ -133,8 +133,8 @@ class PublishedTest {
   @Test
   void fareQuestionsToTheProviderAreCapped() {
     clock.set(NOW);
-    var budget = new FareBudget(clock);
-    for (int i = 0; i < FareBudget.PER_MINUTE; i++) budget.take();
+    var budget = new CallBudget(clock, OdptRelay.FARES_PER_MINUTE, 3000);
+    for (int i = 0; i < OdptRelay.FARES_PER_MINUTE; i++) budget.take();
     assertThatThrownBy(budget::take).isInstanceOf(ApiException.class);
     clock.set(NOW.plusSeconds(60));
     budget.take();

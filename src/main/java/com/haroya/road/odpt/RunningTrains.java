@@ -127,14 +127,7 @@ class RunningTrains {
     var directions = new HashMap<String, Map<String, List<Call>>>();
     for (String railway : operator.railways().keySet().stream().sorted().toList()) {
       if (!operator.railways().get(railway).contains(line)) continue;
-      for (var row :
-          em.createQuery(
-                  "select stationId, payload from StationData where code like :code and serviceDay in (:day,:separate) order by code",
-                  Object[].class)
-              .setParameter("code", "odpt.StationTimetable:" + operator.id() + "." + railway + ".%")
-              .setParameter("day", day.calendar())
-              .setParameter("separate", day.separate())
-              .getResultList()) {
+      for (var row : tables(em, operator, railway, day)) {
         var table = mapper.readValue((String) row[1], Timetable.class);
         if (!line.equals(table.line())) continue;
         credit = table.source().credit();
@@ -150,7 +143,18 @@ class RunningTrains {
     return new FeedCache.Entry<>(new Linked(credit, trains), credit == null ? now : until);
   }
 
-  private static List<Call> calls(Timetable table) {
+  static List<Object[]> tables(
+      EntityManager em, Operator operator, String railway, ServiceDay day) {
+    return em.createQuery(
+            "select stationId, payload from StationData where code like :code and serviceDay in (:day,:separate) order by code",
+            Object[].class)
+        .setParameter("code", "odpt.StationTimetable:" + operator.id() + "." + railway + ".%")
+        .setParameter("day", day.calendar())
+        .setParameter("separate", day.separate())
+        .getResultList();
+  }
+
+  static List<Call> calls(Timetable table) {
     var origins = Set.copyOf(Objects.requireNonNullElse(table.origins(), List.of()));
     var calls = new ArrayList<Call>();
     for (int i = 0; i < table.departures().size(); i++) {
@@ -176,7 +180,14 @@ class RunningTrains {
               .filter(leg -> leg.depart() <= second + AHEAD)
               .toList();
       if (!legs.isEmpty())
-        near.add(new Train(train.id(), legs.getFirst().trainType(), train.destination(), legs));
+        near.add(
+            new Train(
+                train.id(),
+                legs.getFirst().trainType(),
+                train.destination(),
+                legs,
+                train.first(),
+                train.last()));
     }
     return near;
   }

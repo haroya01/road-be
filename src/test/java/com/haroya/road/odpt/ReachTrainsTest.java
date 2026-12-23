@@ -1,0 +1,76 @@
+package com.haroya.road.odpt;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.haroya.road.odpt.StationData.Destination;
+import com.haroya.road.odpt.TrainLinks.Call;
+import com.haroya.road.odpt.TrainLinks.Leg;
+import com.haroya.road.odpt.TrainLinks.Train;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class ReachTrainsTest {
+  private static final String ODAWARA = "655f3e84e3";
+  private static final String TAMA = "bb8f2f1e4c";
+  private static final List<String> MAIN = TrainRoute.path(ODAWARA);
+  private static final List<String> BRANCH = TrainRoute.path(TAMA);
+  private static final String BORDER = "s004227";
+
+  private static Train train(
+      List<String> stops,
+      int from,
+      int step,
+      int depart,
+      String end,
+      String number,
+      boolean origin) {
+    var destination = new Destination("odpt.Station:Test." + end, end);
+    var call = new Call(depart, null, destination, number, origin);
+    int start = depart * 60;
+    return new Train(
+        1,
+        null,
+        end,
+        List.of(
+            new Leg(
+                stops.get(from), stops.get(from + step), start, start + 120, start + 120, null)),
+        call,
+        call);
+  }
+
+  private static Train up(int depart, String end, String number) {
+    int at = MAIN.indexOf(BORDER);
+    return train(MAIN, at - 1, 1, depart, end, number, false);
+  }
+
+  private static Train down(int depart, String end, String number, boolean origin) {
+    int at = BRANCH.indexOf(BORDER);
+    return train(BRANCH, at, at == 0 ? 1 : -1, depart, end, number, origin);
+  }
+
+  private static int joined(String other, Train before, Train after) {
+    var trains = new ReachTrains();
+    trains.add("Odakyu", ODAWARA, List.of(before));
+    trains.add(other, TAMA, List.of(after));
+    var graph = new ReachGraph.Builder();
+    int joined = trains.into(graph);
+    assertThat(graph.build().size()).isEqualTo(2);
+    return joined;
+  }
+
+  @Test
+  void aTrainGoesOnWhenTheNextOneHasTheSameDestinationSoonAfter() {
+    assertThat(joined("Odakyu", up(600, "end", null), down(603, "end", null, false))).isOne();
+    assertThat(joined("Odakyu", up(600, "end", null), down(603, "else", null, false))).isZero();
+    assertThat(joined("Odakyu", up(600, "end", null), down(615, "end", null, false))).isZero();
+    assertThat(joined("Odakyu", up(600, "end", null), down(603, "end", null, true))).isZero();
+    assertThat(joined("Odakyu", up(600, BORDER, null), down(603, BORDER, null, false))).isZero();
+  }
+
+  @Test
+  void numbersDecideWithinOneOperator() {
+    assertThat(joined("Odakyu", up(600, "end", "1"), down(603, "else", "1", false))).isOne();
+    assertThat(joined("Odakyu", up(600, "end", "1"), down(603, "end", "2", false))).isZero();
+    assertThat(joined("Tokyu", up(600, "end", "1"), down(603, "end", "2", false))).isOne();
+  }
+}
