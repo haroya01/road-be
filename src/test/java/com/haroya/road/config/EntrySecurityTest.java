@@ -92,6 +92,18 @@ class EntrySecurityTest {
   }
 
   @Test
+  void answersToSignedRequestsAreNeverStored() throws Exception {
+    for (String path : List.of("/api/me", "/api/missing")) {
+      assertThat(exchange(port, "localhost", "GET " + path, "Authorization: Bearer unknown\r\n"))
+          .as(path)
+          .containsIgnoringCase("cache-control: no-cache, no-store");
+      assertThat(exchange(port, "localhost", "GET " + path))
+          .as(path)
+          .doesNotContainIgnoringCase("cache-control:");
+    }
+  }
+
+  @Test
   void missingApiResourceKeepsJsonStatus() throws Exception {
     assertThat(exchange(port, "localhost", "GET /api/missing"))
         .startsWith("HTTP/1.1 404 ")
