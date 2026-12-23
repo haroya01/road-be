@@ -22,6 +22,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "timetables"))
 
+import boards
 import build
 import columns
 import convert
@@ -532,11 +533,11 @@ class WorkbookTest(Fixture):
     def test_both_formats_read_alike(self):
         old = self.base / "old"
         old.write_bytes(legacy())
-        read = workbook.read(old)
+        read = workbook.read(old.read_bytes())
         extra = read.pop("x")
         self.assertEqual({key: [row for row in rows if any(row)] for key, rows in read.items()},
                          {key: [row + [None] * (4 - len(row)) for row in rows if any(row)]
-                          for key, rows in workbook.read(self.book()).items()})
+                          for key, rows in workbook.read(self.book().read_bytes()).items()})
         self.assertEqual([row[0] for row in extra], ["長い文字列" * 40 + str(i) for i in range(60)])
         self.assertEqual([extra[0][1:], extra[1][1]], [[12.0, -3.25, 0.01], 2147483648.0])
 
@@ -545,10 +546,10 @@ class WorkbookTest(Fixture):
         for content, reason in [(b"<html>", "not a workbook"), (legacy()[:4096], "")]:
             path.write_bytes(content)
             with self.assertRaisesRegex(Exception, reason):
-                workbook.read(path)
+                workbook.read(path.read_bytes())
 
     def test_a_column_becomes_a_train(self):
-        runs = [run for run in columns.runs(workbook.read(self.book())) if run.service == "平日"]
+        runs = [run for run in columns.runs(workbook.read(self.book().read_bytes())) if run.service == "平日"]
         self.assertEqual([(run.head, [(call.station, columns.clock(call.arrive), columns.clock(call.depart)) for call in run.calls])
                           for run in runs], [
             ("三ヶ町", [("一番町", "06:00:00", "06:00:00"), ("二番町", "06:03:30", "06:03:30"), ("三ケ町", "06:07:00", "06:07:00")]),
@@ -607,13 +608,54 @@ class WorkbookTest(Fixture):
         self.assertIn("rejected", self.errors)
 
 
+def board(name, heads, *departures):
+    return boards.Board("", name, heads, {"平日": sorted(departures)})
+
+
+class BoardsTest(unittest.TestCase):
+    def test_a_board_is_read_by_its_marks(self):
+        rows = [["一番町駅（三ヶ町方面）", None, None, None, None, None], ["平日", None, None, "土曜・日曜・休日", None, None],
+                [5.0, "30", None, 6.0, "05", None], [0.0, "★", "07", 0.0, None, "09"], ["備考", None, None, None, None, None],
+                ["無印…三ヶ町行", "★…二番町行", None, None, None, None]]
+        (sheet, read), = boards.read({"上り": rows}, "H01")
+        self.assertEqual((sheet, read.name, read.heads), ("上り", "一番町", {"無印": "三ヶ町", "★": "二番町"}))
+        self.assertEqual(read.departures, {"平日": [(330, "無印"), (1447, "★")], "土休": [(365, "無印"), (1449, "無印")]})
+        rows[2][1], rows[2][2] = "30", "10"
+        with self.assertRaisesRegex(ValueError, "order"):
+            list(boards.read({"上り": rows}, "H01"))
+
+    def test_departures_become_the_trains_that_make_them(self):
+        ring, harbour = {"無印": "金山", "回": "左回り", "港": "名古屋港"}, {"無印": "名古屋港"}
+        starts = range(360, 420, 5)
+        line = {
+            ("M", "下り"): {1: board("金山", ring, (390, "港")),
+                          2: board("東別院", ring, *((time + 2, "無印") for time in starts), (388, "港")),
+                          3: board("上前津", ring, *((time, "無印") for time in starts), (386, "回"))},
+            ("E", "下り"): {2: board("日比野", harbour, (392, "無印")), 3: board("六番町", harbour)},
+            ("E", "上り"): {1: board("金山", {})}, ("M", "上り"): {},
+        }
+        way = boards.Way(line, "下り")
+        trains, lost = boards.link(way, "平日", lambda here, there: 2)
+        self.assertEqual(lost, [])
+        branch, = [train for train in trains if train[-1][0][0] == "E"]
+        self.assertEqual([(way.names[stop], time, head) for stop, time, head, _, _ in branch],
+                         [("上前津", 386, "左回り"), ("東別院", 388, "名古屋港"), ("金山", 390, "名古屋港"), ("日比野", 392, "名古屋港")])
+        line["E", "下り"][2] = board("日比野", harbour)
+        self.assertEqual(len(boards.link(boards.Way(line, "下り"), "平日", lambda here, there: 2)[1]), 1)
+
+    def test_the_shortest_shift_that_fits_is_the_way(self):
+        times = {"a": {0, 5, 10, 15}, "b": {2, 7, 12, 17}, "c": {100}}
+        long = boards.minutes(times, None)
+        self.assertEqual([long("a", "b"), long("a", "c")], [2, 2])
+
+
 class ConfigurationTest(unittest.TestCase):
     railmap = json.loads((ROOT / "timetables/map.json").read_text(encoding="utf-8"))
 
     def test_shipped_feeds(self):
         feeds = {feed["operator"]: feed for feed in build.load_feeds(ROOT / "timetables/feeds.json", self.railmap)}
         self.assertEqual(set(feeds), {"都営", "とさでん交通", "弘南鉄道", "山形鉄道", "明知鉄道", "伊勢鉄道", "熊本市", "熊本電気鉄道",
-                                      "豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "万葉線", "神戸市営"})
+                                      "豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "万葉線", "神戸市営", "名古屋市営"})
         # The first two ask for a link to the operator's own site.
         self.assertEqual({name for name, feed in feeds.items() if "homepage" in feed}, {"豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "神戸市営"})
         self.assertEqual([file["title"] for file in feeds["福岡市地下鉄"]["files"]], ["空港線・箱崎線時刻表全駅版", "七隈線時刻表全駅版"])
@@ -640,7 +682,7 @@ class ConfigurationTest(unittest.TestCase):
                 ({"operator": "ことでん"}, "operator"), ({"key": "../x"}, "invalid feed"),
                 ({"extra": 1}, "invalid feed"), ({"until": "20270101"}, "date|Invalid"),
                 ({"withdrawn": [{"from": "2027-01-01", "to": "2027-02-30"}]}, "date|day"),
-                ({"files": BOOK["files"]}, "files"), ({"stations": {"中央": "zzz"}}, "stations"),
+                ({"files": BOOK["files"]}, "files"), ({"form": "boards"}, "form"), ({"stations": {"中央": "zzz"}}, "stations"),
                 ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "service": "毎日"}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "x", "url": "https://other.invalid/book.xls"}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "", "url": BOOK["url"]}]}, "files"),

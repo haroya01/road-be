@@ -13,7 +13,6 @@ from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
-from zipfile import ZipFile
 
 import columns
 import convert
@@ -25,7 +24,7 @@ OPEN_LICENSES = {
     "https://creativecommons.org/publicdomain/zero/1.0/",
 }
 REQUIRED = {"key", "operator", "url", "credit", "title", "license", "page", "terms"}
-OPTIONAL = {"homepage", "until", "withdrawn", "files", "from", "holidays", "stated", "stations"}
+OPTIONAL = {"homepage", "until", "withdrawn", "files", "from", "holidays", "stated", "stations", "form"}
 DOWNLOAD_LIMIT = 16 * 1024 * 1024
 DOWNLOAD_SECONDS = 25
 RETRY_SECONDS = 3
@@ -64,6 +63,8 @@ def load_feeds(path, railmap):
                         or file.get("service", "平日") not in columns.WEEKS \
                         or (link.scheme, link.hostname) != ("https", url.hostname):
                     raise ValueError(f"files {feed['key']}")
+        if feed.get("form", "boards") != "boards" or ("form" in feed and "files" not in feed):
+            raise ValueError(f"form {feed['key']}")
         for text in [feed.get("until"), feed.get("from")] + [
                 row[end] for name in ("withdrawn", "holidays") for row in feed.get(name, []) for end in ("from", "to")]:
             if text is not None and date.fromisoformat(text).isoformat() != text:
@@ -82,14 +83,6 @@ class SecureRedirects(urllib.request.HTTPRedirectHandler):
 
 
 def download(url, target):
-    save(url, target)
-    if urlsplit(url).path.endswith((".xls", ".xlsx", ".csv")):
-        return
-    with ZipFile(target) as archive:
-        archive.getinfo("feed_info.txt")
-
-
-def save(url, target):
     deadline = time.monotonic() + DOWNLOAD_SECONDS
     try:
         receive(url, target, deadline)
@@ -100,7 +93,7 @@ def save(url, target):
 
 # Every publisher's page or catalogue entry links the licence it grants, or names it in words.
 def confirm(page, target, licence):
-    save(page, target)
+    download(page, target)
     text = html.unescape(target.read_text(encoding="utf-8", errors="replace")).replace("\\/", "/")
     if licence.split("//", 1)[-1].rstrip("/") not in text:
         raise ValueError(f"licence not stated at {page}")

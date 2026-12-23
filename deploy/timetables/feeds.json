@@ -173,5 +173,33 @@
       {"from": "2027-02-11", "to": "2027-02-11"},
       {"from": "2027-02-23", "to": "2027-02-23"}
     ]
+  },
+  {
+    "key": "nagoya",
+    "operator": "名古屋市営",
+    "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/46beb3f0-6707-46ee-9d9d-2b3bb2567965/download/20250329_subway-timetable-higashiyamaline_.zip",
+    "credit": "名古屋市（交通局駅務課）",
+    "title": "【名古屋市】地下鉄駅別ポケット時刻表",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://data.bodik.jp/dataset/231002_7107070000_subway-timetable",
+    "terms": "https://data.bodik.jp/dataset/231002_7107070000_subway-timetable",
+    "form": "boards",
+    "files": [
+      {"title": "地下鉄駅別ポケット時刻表（東山線）2025年3月29日改正", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/46beb3f0-6707-46ee-9d9d-2b3bb2567965/download/20250329_subway-timetable-higashiyamaline_.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（名城線）2025年9月29日改正", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/e6fb0551-8fba-49fd-b0ef-c2dc5e2444e4/download/20250929_subway-timetable-meijoline.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（名港線）2025年9月29日改正", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/5e684b8c-81d4-4df3-b325-795325e0773c/download/20250929_subway-timetable-meikoline.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（鶴舞線）", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/4b864d8c-4652-4133-b3d2-1445d0c12ca4/download/20240316_subway-timetable-tsurumailine.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（桜通線）", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/874b00d8-ec39-4401-8cd2-0d1c535aa4c1/download/20230916_subway-timetable-sakuradoriline.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（上飯田線）", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/b0a77882-daae-45ee-b07a-8ed7d51f1bde/download/20240316_subway-timetable-kamiidaline.zip"}
+    ],
+    "from": "2026-11-21",
+    "until": "2027-03-12",
+    "holidays": [
+      {"from": "2026-11-23", "to": "2026-11-23"},
+      {"from": "2026-12-29", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
   }
 ]

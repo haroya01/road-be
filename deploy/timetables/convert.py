@@ -175,15 +175,17 @@ class Feed:
         changes = defaultdict(dict)
         for row in self.rows("calendar_dates"):
             changes[row["date"]][row["service_id"]] = row["exception_type"]
-        withdrawn = [(row["from"], row["to"]) for row in self.config.get("withdrawn", [])]
+        withdrawn, holidays = ([(row["from"], row["to"]) for row in self.config.get(name, [])]
+                               for name in ("withdrawn", "holidays"))
         running = defaultdict(set)
         for offset in range((last - first).days + 1):
             today = first + timedelta(days=offset)
             key, text = today.strftime("%Y%m%d"), today.isoformat()
             if any(start <= text <= end for start, end in withdrawn):
                 continue
+            weekday = 6 if any(start <= text <= end for start, end in holidays) else today.weekday()
             active = {rule["service_id"] for rule in weekly
-                      if rule["start_date"] <= key <= rule["end_date"] and rule[WEEK[today.weekday()]] == "1"}
+                      if rule["start_date"] <= key <= rule["end_date"] and rule[WEEK[weekday]] == "1"}
             for service, change in changes[key].items():
                 (active.add if change == "1" else active.discard)(service)
             for service in active:

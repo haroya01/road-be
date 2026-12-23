@@ -1,12 +1,12 @@
 import csv
 import io
 import re
-from collections import namedtuple
-from datetime import date, timedelta
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import boards
 import workbook
 from convert import plain
+from runs import Call, Run
 
 SHEET = re.compile(r"\((平日|土曜|休日)\s+\S+方面\)")
 WEEKS = {"平日": "1,1,1,1,1,0,0", "土曜": "0,0,0,0,0,1,0", "休日": "0,0,0,0,0,0,1", "土休": "0,0,0,0,0,1,1"}
@@ -15,9 +15,6 @@ HEADS = ("始発", "行先", "乗り入れ")
 FIRST = 2
 MORNING = 4 * 3600
 DAY = 24 * 3600
-
-Call = namedtuple("Call", "station arrive depart")
-Run = namedtuple("Run", "id service head calls")
 
 
 def clock(value):
@@ -107,32 +104,28 @@ def part_of_day(text):
 
 
 def pack(paths, config, target):
-    trains = [run for number, (file, path) in enumerate(zip(config["files"], paths), 1)
-              for run in (listed(path, number, file["service"]) if "service" in file else runs(workbook.read(path)))]
+    trains = []
+    if config.get("form") == "boards":
+        trains += boards.runs(paths)
+    else:
+        for number, (file, path) in enumerate(zip(config["files"], paths), 1):
+            trains += listed(path, number, file["service"]) if "service" in file else runs(workbook.read(path.read_bytes()))
     services = {run.service for run in trains}
     if services not in PLANS:
         raise ValueError("service days")
-    rest = "休日" if "休日" in services else "土休"
-    names = sorted({call.station for run in trains for call in run.calls})
     start, end = config["from"].replace("-", ""), config["until"].replace("-", "")
-    holidays = sorted(day for row in config.get("holidays", []) for day in span(row["from"], row["to"]))
-    changes = []
-    for day in holidays:
-        usual, = (key for key in services if WEEKS[key].split(",")[day.weekday()] == "1")
-        if usual != rest:
-            changes += [(usual, day.strftime("%Y%m%d"), 2), (rest, day.strftime("%Y%m%d"), 1)]
+    names = sorted({call.station for run in trains for call in run.calls})
     tables = {
         "feed_info": [("feed_start_date", "feed_end_date"), (start, end)],
         "calendar": [("service_id", *"monday tuesday wednesday thursday friday saturday sunday".split(),
                       "start_date", "end_date"),
                      *((key, *WEEKS[key].split(","), start, end) for key in sorted(services))],
-        "calendar_dates": [("service_id", "date", "exception_type"), *changes],
         "stops": [("stop_id", "stop_name"), *((name, name) for name in names)],
         "routes": [("route_id", "route_short_name", "route_long_name"), ("1", "", "")],
         "trips": [("route_id", "service_id", "trip_id", "trip_headsign"),
                   *(("1", run.service, run.id, run.head) for run in trains)],
-        "stop_times": [("trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence"),
-                       *((run.id, clock(call.arrive), clock(call.depart), call.station, number)
+        "stop_times": [("trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence", "stop_headsign"),
+                       *((run.id, clock(call.arrive), clock(call.depart), call.station, number, call.head)
                          for run in trains for number, call in enumerate(run.calls, 1))],
     }
     with ZipFile(target, "w", ZIP_DEFLATED) as archive:
@@ -140,10 +133,3 @@ def pack(paths, config, target):
             text = io.StringIO()
             csv.writer(text).writerows(rows)
             archive.writestr(name + ".txt", text.getvalue())
-
-
-def span(first, last):
-    day, end = date.fromisoformat(first), date.fromisoformat(last)
-    while day <= end:
-        yield day
-        day += timedelta(days=1)

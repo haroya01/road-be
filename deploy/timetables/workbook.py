@@ -1,3 +1,4 @@
+import io
 import re
 import struct
 import xml.etree.ElementTree as ElementTree
@@ -8,13 +9,11 @@ LINK = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 CELLS_LIMIT = 400_000
 
 
-def read(path):
-    with path.open("rb") as file:
-        mark = file.read(8)
-    if mark[:4] == b"PK\x03\x04":
-        return modern(path)
-    if mark == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-        return legacy(path.read_bytes())
+def read(content):
+    if content[:4] == b"PK\x03\x04":
+        return modern(content)
+    if content[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        return legacy(content)
     raise ValueError("not a workbook")
 
 
@@ -28,8 +27,8 @@ def table(cells):
     return [[cells.get((row, column)) for column in range(width)] for row in range(height)]
 
 
-def modern(path):
-    with ZipFile(path) as archive:
+def modern(content):
+    with ZipFile(io.BytesIO(content)) as archive:
         def parse(name):
             if archive.getinfo(name).file_size > 32 * 1024 * 1024:
                 raise ValueError("workbook too large")
