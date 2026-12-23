@@ -75,6 +75,13 @@ class TimetableApiTest {
   }
 
   @Test
+  void aSignedRequestKeepsTheAnswersOwnCacheRule() throws Exception {
+    publish("0a1B2c", "SQLite");
+    assertThat(header(get("/0a1B2c", "Authorization", "Bearer unknown"), "Cache-Control"))
+        .isEqualTo("max-age=31536000, public, immutable");
+  }
+
+  @Test
   void readsANewVersionWithoutARestart() throws Exception {
     publish("0a1B2c", "old");
     assertThat(get("").body()).isEqualTo(MANIFEST.getBytes(UTF_8));
@@ -128,9 +135,14 @@ class TimetableApiTest {
   }
 
   private HttpResponse<byte[]> get(String path) throws Exception {
+    return get(path, "Accept", "*/*");
+  }
+
+  private HttpResponse<byte[]> get(String path, String... headers) throws Exception {
     try (var client = HttpClient.newHttpClient()) {
       return client.send(
           HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/timetables" + path))
+              .headers(headers)
               .build(),
           HttpResponse.BodyHandlers.ofByteArray());
     }

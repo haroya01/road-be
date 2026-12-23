@@ -88,8 +88,10 @@ class ProfileApiTest {
   @Test
   void meAfterRename() {
     rename(" Ｔaro ");
+    var me = get("/api/me", author.bearer());
+    assertThat(me.getHeaders().getCacheControl()).contains("no-store");
     assertResponse(
-        get("/api/me", author.bearer()),
+        me,
         200,
         """
         {"nickname":"Ｔaro","mark":"%s","recordPublic":false,"recordUpdatedAt":null}
