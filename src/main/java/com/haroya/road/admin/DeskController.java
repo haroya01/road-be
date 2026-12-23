@@ -7,6 +7,7 @@ import com.haroya.road.odpt.api.FeedReport;
 import com.haroya.road.riders.api.Recordings;
 import com.haroya.road.riders.api.Timetables;
 import com.haroya.road.riders.api.Timetables.Departure;
+import com.haroya.road.riders.api.Timetables.Surveyed;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -71,6 +72,8 @@ class DeskController {
 
   record Hour(int hour, List<Departure> departures) {}
 
+  record SurveyHour(int hour, List<Surveyed> departures) {}
+
   static final class Labels {
     private final Instant now;
 
@@ -121,6 +124,24 @@ class DeskController {
         case "frequent" -> when + " 1시간에 " + band.perHour() + "대 이상";
         default -> when + " 모으는 중 " + Math.min(days, needed) + "/" + needed + "일";
       };
+    }
+
+    public String clock(int minute) {
+      return "%02d:%02d".formatted(minute / 60 % 24, minute % 60);
+    }
+
+    public List<SurveyHour> surveyHours(List<Surveyed> departures) {
+      var hours = new TreeMap<Integer, List<Surveyed>>();
+      for (var d : departures) hours.computeIfAbsent(d.shown() / 60, k -> new ArrayList<>()).add(d);
+      return hours.entrySet().stream()
+          .map(
+              e ->
+                  new SurveyHour(
+                      e.getKey() % 24,
+                      e.getValue().stream()
+                          .sorted(Comparator.comparingInt(Surveyed::shown))
+                          .toList()))
+          .toList();
     }
 
     public List<Hour> hours(List<Departure> departures) {
@@ -198,6 +219,7 @@ class DeskController {
     model.addAttribute("lines", lines);
     var chosen = lines.stream().filter(l -> l.id().equals(line)).findFirst().orElse(null);
     model.addAttribute("line", chosen);
+    if (chosen != null) model.addAttribute("number", AdminTimetables.number(chosen.id()));
     if (chosen == null) return "admin/timetables";
     var stops = timetables.stops(chosen.id());
     var stop = stops.stream().filter(s -> s.id().equals(station)).findFirst().orElse(null);

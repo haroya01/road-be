@@ -9,7 +9,9 @@
       "observed_runs",
       "surveyors",
       "survey_rides",
-      "survey_stops"
+      "survey_stops",
+      "open_lines",
+      "survey_edits"
     })
 package com.haroya.road.riders;
 

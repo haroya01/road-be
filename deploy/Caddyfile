@@ -60,6 +60,20 @@ admin.{$DOMAIN}:8443 {
 		Referrer-Policy no-referrer
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	}
+	@open {
+		method GET HEAD
+		path /timetables /timetables.csv
+	}
+	handle @open {
+		rewrite * /api/open{path}
+		encode zstd gzip
+		reverse_proxy app:8080 {
+			import clean
+			header_up Host api.{$DOMAIN}
+			header_up -Cookie
+			header_down -Set-Cookie
+		}
+	}
 	try_files {path} {path}.html
 	templates /contact.html
 	file_server

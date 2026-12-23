@@ -42,12 +42,17 @@ class ObservedController {
   private final Tickets tickets;
   private final Pieces pieces;
   private final Lines lines;
-  private final Surveys surveys;
+  private final OpenTimetables opened;
   private final Clock clock;
 
   ObservedController(
-      AppProof proof, Tickets tickets, Pieces pieces, Lines lines, Surveys surveys, Clock clock) {
-    this.surveys = surveys;
+      AppProof proof,
+      Tickets tickets,
+      Pieces pieces,
+      Lines lines,
+      OpenTimetables opened,
+      Clock clock) {
+    this.opened = opened;
     this.proof = proof;
     this.tickets = tickets;
     this.pieces = pieces;
@@ -83,7 +88,7 @@ class ObservedController {
       String station,
       int neededDays,
       List<Direction> directions,
-      List<SurveyController.Direction> surveyed) {}
+      List<SurveyTable.Direction> surveyed) {}
 
   record Hop(
       String from,
@@ -186,11 +191,7 @@ class ObservedController {
         });
     return shared(
         new Timetable(
-            line,
-            station,
-            Merge.DAYS,
-            List.copyOf(directions),
-            SurveyController.directions(surveys.departures(line, station))));
+            line, station, Merge.DAYS, List.copyOf(directions), opened.shown(line, station)));
   }
 
   @GetMapping("/api/observed/runs")

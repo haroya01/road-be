@@ -9,7 +9,9 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,12 +19,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 class CollectedTimetables implements Timetables {
   private static final List<String> DAYS = List.of("weekday", "saturday", "holiday");
+  private static final int FIX_MINUTES = 10;
   private final EntityManager em;
   private final Pieces pieces;
   private final Surveys surveys;
   private final Lines lines;
+  private final OpenTimetables opened;
 
-  CollectedTimetables(EntityManager em, Pieces pieces, Surveys surveys, Lines lines) {
+  CollectedTimetables(
+      EntityManager em, Pieces pieces, Surveys surveys, Lines lines, OpenTimetables opened) {
+    this.opened = opened;
     this.em = em;
     this.pieces = pieces;
     this.surveys = surveys;
@@ -45,13 +51,14 @@ class CollectedTimetables implements Timetables {
   @Override
   public List<Line> lines() {
     var found = new HashMap<String, Line>();
+    var open = opened.lines();
     for (var row :
         em.createQuery(
                 """
         select t.id.line, sum(t.seen), max(t.id.serviceDay) from ObservedTime t group by t.id.line
         """,
                 Seen.class)
-            .getResultList()) found.put(row.line, line(row.line, row.pieces, 0, 0, row.last));
+            .getResultList()) found.put(row.line, line(row.line, row.pieces, 0, 0, row.last, open));
     for (var row :
         em.createQuery(
                 """
@@ -64,15 +71,17 @@ class CollectedTimetables implements Timetables {
       var last = seen == null || seen.last().isBefore(row.last) ? row.last : seen.last();
       found.put(
           row.line,
-          line(row.line, seen == null ? 0 : seen.pieces(), row.rides, row.undecided, last));
+          line(row.line, seen == null ? 0 : seen.pieces(), row.rides, row.undecided, last, open));
     }
     return found.values().stream()
         .sorted(Comparator.comparing(Line::last).reversed().thenComparing(Line::id))
         .toList();
   }
 
-  private Line line(String id, long pieces, long rides, long undecided, LocalDate last) {
-    return new Line(id, lines.owner(id), lines.name(id), pieces, rides, undecided, last);
+  private Line line(
+      String id, long pieces, long rides, long undecided, LocalDate last, Set<String> open) {
+    return new Line(
+        id, lines.owner(id), lines.name(id), pieces, rides, undecided, last, open.contains(id));
   }
 
   @Override
@@ -116,13 +125,12 @@ class CollectedTimetables implements Timetables {
       sightings
           .computeIfAbsent(new Key(seen.toward(), seen.dayKind()), k -> new ArrayList<>())
           .add(seen.sighting());
-    var surveyed = new TreeMap<Key, List<Departure>>(order);
-    for (var direction : SurveyController.directions(surveys.departures(line, station)))
+    var surveyed = new TreeMap<Key, List<Surveyed>>(order);
+    var edits = opened.edits(line, station);
+    for (var direction : SurveyTable.directions(surveys.departures(line, station)))
       surveyed.put(
           new Key(direction.toward(), direction.day()),
-          direction.departures().stream()
-              .map(d -> new Departure(d.minute(), d.days(), d.grade()))
-              .toList());
+          SurveyTable.edited(direction, edits).stream().map(this::surveyed).toList());
     var keys = new java.util.TreeSet<>(order);
     keys.addAll(sightings.keySet());
     keys.addAll(surveyed.keySet());
@@ -132,6 +140,7 @@ class CollectedTimetables implements Timetables {
               var table = Merge.table(sightings.getOrDefault(key, List.of()));
               return new Direction(
                   lines.station(key.toward),
+                  key.toward,
                   key.day,
                   table.days(),
                   table.bands().stream()
@@ -143,5 +152,61 @@ class CollectedTimetables implements Timetables {
                   surveyed.getOrDefault(key, List.of()));
             })
         .toList();
+  }
+
+  private Surveyed surveyed(SurveyTable.Edited edited) {
+    var seen = edited.seen();
+    var edit = edited.edit();
+    String grade = seen.grade() == null ? "" : seen.grade();
+    return new Surveyed(
+        seen.minute(),
+        seen.days(),
+        seen.grade(),
+        edited.minute(),
+        edited.hidden(),
+        edit != null,
+        edit == null ? seen.minute() : edit.minute(),
+        edit == null ? grade : edit.grade());
+  }
+
+  @Override
+  @Transactional
+  public boolean open(String line) {
+    return opened.open(line);
+  }
+
+  @Override
+  @Transactional
+  public boolean close(String line) {
+    return opened.close(line);
+  }
+
+  @Override
+  @Transactional
+  public boolean hide(Edit edit) {
+    return opened.put(place(edit), edit(edit, null));
+  }
+
+  @Override
+  @Transactional
+  public boolean fix(Edit edit, int minute) {
+    if (minute < SurveyTable.START
+        || minute >= SurveyTable.END
+        || Math.abs(minute - edit.minute()) > FIX_MINUTES) throw new IllegalArgumentException();
+    return opened.put(place(edit), edit(edit, minute));
+  }
+
+  @Override
+  @Transactional
+  public boolean undo(Edit edit) {
+    return opened.drop(place(edit), edit(edit, null));
+  }
+
+  private static OpenTimetables.Place place(Edit edit) {
+    return new OpenTimetables.Place(edit.line(), edit.station());
+  }
+
+  private static SurveyTable.Edit edit(Edit edit, @Nullable Integer fixed) {
+    return new SurveyTable.Edit(edit.toward(), edit.day(), edit.minute(), edit.grade(), fixed);
   }
 }
