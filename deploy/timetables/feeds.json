@@ -101,5 +101,134 @@
     "page": "https://loc.bus-vision.jp/ryobi/view/opendata.html",
     "terms": "https://loc.bus-vision.jp/ryobi/view/opendata.html",
     "homepage": "https://www.okayama-kido.co.jp/tramway/"
+  },
+  {
+    "key": "fukuoka",
+    "operator": "福岡市地下鉄",
+    "url": "https://subway.city.fukuoka.lg.jp/subway/about/data/kukohakozaki_timetable.xls",
+    "credit": "福岡市交通局",
+    "title": "福岡市地下鉄時刻表（全駅版）",
+    "license": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "page": "https://subway.city.fukuoka.lg.jp/subway/about/material.php",
+    "terms": "https://subway.city.fukuoka.lg.jp/subway/about/material.php",
+    "homepage": "https://subway.city.fukuoka.lg.jp/",
+    "files": [
+      {"title": "空港線・箱崎線時刻表全駅版", "url": "https://subway.city.fukuoka.lg.jp/subway/about/data/kukohakozaki_timetable.xls"},
+      {"title": "七隈線時刻表全駅版", "url": "https://subway.city.fukuoka.lg.jp/subway/about/data/nanakuma_timetable.xlsx"}
+    ],
+    "from": "2026-11-21",
+    "until": "2027-03-12",
+    "holidays": [
+      {"from": "2026-11-23", "to": "2026-11-23"},
+      {"from": "2026-12-30", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
+  },
+  {
+    "key": "manyo",
+    "operator": "万葉線",
+    "url": "https://api.gtfs-data.jp/v2/organizations/manyosen/feeds/manyosen/files/feed.zip?rid=current",
+    "credit": "万葉線株式会社",
+    "title": "万葉線",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "page": "https://gtfs-data.jp/search",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/manyosen/feeds/manyosen"
+  },
+  {
+    "key": "kobe",
+    "operator": "神戸市営",
+    "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/04_/5lyb5qwt5qac6kab/44kq44o844ox44oz44oh44o844k/open_seishin_w_east_r070315.csv",
+    "credit": "神戸市交通局",
+    "title": "地下鉄 オープンデータ 時刻表",
+    "license": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "page": "https://kotsu.city.kobe.lg.jp/company/overview/open-data/subway-opendata/",
+    "terms": "https://kotsu.city.kobe.lg.jp/company/overview/open-data/subway-opendata/",
+    "stations": {"三宮": "s007105"},
+    "stated": "クリエイティブ・コモンズ・ライセンス 表示2.1日本（CC-BY 2.1 JP）のもとで提供いたします",
+    "homepage": "https://kotsu.city.kobe.lg.jp/",
+    "files": [
+      {"title": "西神・山手線、北神線 時刻表（平日ダイヤ）東行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/04_/5lyb5qwt5qac6kab/44kq44o844ox44oz44oh44o844k/open_seishin_w_east_r070315.csv", "service": "平日"},
+      {"title": "西神・山手線、北神線 時刻表（平日ダイヤ）西行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/04_/5lyb5qwt5qac6kab/44kq44o844ox44oz44oh44o844k/open_seishin_w_west_r070315.csv", "service": "平日"},
+      {"title": "西神・山手線、北神線 時刻表（土曜・休日ダイヤ）東行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/04_/5lyb5qwt5qac6kab/44kq44o844ox44oz44oh44o844k/open_seishin_h_east_r070315.csv", "service": "土休"},
+      {"title": "西神・山手線、北神線 時刻表（土曜・休日ダイヤ）西行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/04_/5lyb5qwt5qac6kab/44kq44o844ox44oz44oh44o844k/open_seishin_h_west_r070315.csv", "service": "土休"},
+      {"title": "海岸線 時刻表（平日ダイヤ）東行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/open_kaigan_w_east_r080314.csv", "service": "平日"},
+      {"title": "海岸線 時刻表（平日ダイヤ）西行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/open_kaigan_w_west_r080314.csv", "service": "平日"}
+    ],
+    "from": "2026-03-14",
+    "until": "2027-03-12",
+    "holidays": [
+      {"from": "2026-03-20", "to": "2026-03-20"},
+      {"from": "2026-04-29", "to": "2026-04-29"},
+      {"from": "2026-05-03", "to": "2026-05-06"},
+      {"from": "2026-07-20", "to": "2026-07-20"},
+      {"from": "2026-08-11", "to": "2026-08-11"},
+      {"from": "2026-09-21", "to": "2026-09-23"},
+      {"from": "2026-10-12", "to": "2026-10-12"},
+      {"from": "2026-11-03", "to": "2026-11-03"},
+      {"from": "2026-11-23", "to": "2026-11-23"},
+      {"from": "2026-12-30", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
+  },
+  {
+    "key": "nagoya",
+    "operator": "名古屋市営",
+    "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/46beb3f0-6707-46ee-9d9d-2b3bb2567965/download/20250329_subway-timetable-higashiyamaline_.zip",
+    "credit": "名古屋市（交通局駅務課）",
+    "title": "【名古屋市】地下鉄駅別ポケット時刻表",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://data.bodik.jp/dataset/231002_7107070000_subway-timetable",
+    "terms": "https://data.bodik.jp/dataset/231002_7107070000_subway-timetable",
+    "form": "boards",
+    "files": [
+      {"title": "地下鉄駅別ポケット時刻表（東山線）2025年3月29日改正", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/46beb3f0-6707-46ee-9d9d-2b3bb2567965/download/20250329_subway-timetable-higashiyamaline_.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（名城線）2025年9月29日改正", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/e6fb0551-8fba-49fd-b0ef-c2dc5e2444e4/download/20250929_subway-timetable-meijoline.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（名港線）2025年9月29日改正", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/5e684b8c-81d4-4df3-b325-795325e0773c/download/20250929_subway-timetable-meikoline.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（鶴舞線）", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/4b864d8c-4652-4133-b3d2-1445d0c12ca4/download/20240316_subway-timetable-tsurumailine.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（桜通線）", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/874b00d8-ec39-4401-8cd2-0d1c535aa4c1/download/20230916_subway-timetable-sakuradoriline.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（上飯田線）", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/b0a77882-daae-45ee-b07a-8ed7d51f1bde/download/20240316_subway-timetable-kamiidaline.zip"}
+    ],
+    "from": "2026-11-21",
+    "until": "2027-03-12",
+    "holidays": [
+      {"from": "2026-11-23", "to": "2026-11-23"},
+      {"from": "2026-12-29", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
+  },
+  {
+    "key": "kotoden",
+    "operator": "高松琴平電気鉄道",
+    "url": "https://www.kotoden.co.jp/publichtm/gtfs/gtfsdata/gtfs_kd.zip",
+    "credit": "高松琴平電気鉄道株式会社",
+    "title": "ことでん 電車データ（GTFS）",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://www.kotoden.co.jp/publichtm/gtfs/index.html",
+    "terms": "https://www.kotoden.co.jp/publichtm/gtfs/index.html",
+    "until": "2027-02-19",
+    "holidays": [
+      {"from": "2026-11-03", "to": "2026-11-03"},
+      {"from": "2026-11-23", "to": "2026-11-23"},
+      {"from": "2026-12-30", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"}
+    ]
+  },
+  {
+    "key": "yuirail",
+    "operator": "沖縄都市モノレール",
+    "url": "https://api3.ottop.org/download/gtfs/ooXuXei4op7y/4360001000447",
+    "credit": "OTTOP・沖縄都市モノレール株式会社",
+    "title": "沖縄都市モノレール GTFSデータ",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://www.ottop.org/gtfs-opendata",
+    "terms": "https://www.ottop.org/gtfs-opendata",
+    "stated": "ed03df_48bfea864e684299b4156482e08bd483.pdf"
   }
 ]
