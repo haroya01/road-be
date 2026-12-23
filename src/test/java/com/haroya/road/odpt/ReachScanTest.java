@@ -72,6 +72,18 @@ class ReachScanTest {
   }
 
   @Test
+  void tellsWhichArrivalStillMakesTheLastTrainBack() {
+    ride("red", "a", at(8, 0), "c", at(8, 20));
+    ride("blue", "a", at(8, 0), "c", at(8, 22));
+    ride("blue", "c", at(8, 29), "a", at(8, 50));
+    var place = from("a", "a", EIGHT - 60, 0, 0).stations().get("c");
+    assertThat(place.arrival()).isEqualTo(at(8, 20));
+    assertThat(place.last()).isEqualTo(at(8, 29));
+    assertThat(place.paired()).isEqualTo(at(8, 22));
+    assertThat(from("a", "a", EIGHT - 60, 0, 0).stations().get("a").paired()).isNull();
+  }
+
+  @Test
   void theAnswerHoldsUntilTheNextTrainThatCanStillBeCaught() {
     ride("red", "a", at(8, 0), "b", at(8, 10));
     ride("red", "a", at(8, 30), "b", at(8, 40));

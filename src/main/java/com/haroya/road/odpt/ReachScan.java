@@ -35,6 +35,7 @@ final class ReachScan {
       @Nullable Integer arrival,
       int changes,
       @Nullable Integer last,
+      @Nullable Integer paired,
       @Nullable Integer spare,
       @Nullable Closure closure,
       @Nullable Integer outbound,
@@ -56,6 +57,8 @@ final class ReachScan {
     int train = -1;
     int last = -1;
     int spare = -1;
+    int paired = -1;
+    int pairedTrain = -1;
   }
 
   private static final class Stretch {
@@ -292,6 +295,7 @@ final class ReachScan {
               best.arrival == NEVER ? null : best.arrival,
               best.changes,
               known(best.last),
+              best.last >= 0 && best.pairedTrain != best.train ? best.paired : null,
               known(best.spare),
               best.light == Light.NIGHT ? closure(station, out, ended) : null,
               known(out),
@@ -326,6 +330,8 @@ final class ReachScan {
     if (last > best.last || (last >= 0 && last == best.last && carrier[node] == best.train)) {
       best.last = last;
       best.spare = spare;
+      best.paired = at;
+      best.pairedTrain = carrier[node];
     }
   }
 
