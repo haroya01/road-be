@@ -72,10 +72,13 @@ class SurveyApiTest {
     var hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
     devices.track(hash);
     device = devices.idFor(hash);
+    jdbc.update("insert into open_lines values(?,?)", LINE, "2026-12-22");
   }
 
   @AfterEach
   void cleanup() {
+    jdbc.update("delete from open_lines where line=?", LINE);
+    jdbc.update("delete from survey_edits where line=?", LINE);
     devices.close();
   }
 
@@ -149,6 +152,56 @@ class SurveyApiTest {
     assertThat(contracts.capture("survey-delete", () -> delete(id)).value()).isEqualTo(204);
     assertThat(delete(id)).isEqualTo(204);
     assertThat(timetable().path("surveyed").size()).isZero();
+  }
+
+  private ResponseEntity<String> open(String path) {
+    return client.get().uri("/api/open/timetables" + path).retrieve().toEntity(String.class);
+  }
+
+  @Test
+  void aClosedLineShowsNothingToAnyone() {
+    jdbc.update("delete from open_lines where line=?", LINE);
+    surveyors.appoint(device);
+    assertThat(put(UUID.randomUUID(), ride())).isEqualTo(204);
+    assertThat(timetable().path("surveyed").size()).isZero();
+    assertThat(open("").getBody()).contains("公開している路線はまだありません").doesNotContain("新宿線");
+    assertThat(open("?line=" + LINE).getBody()).doesNotContain("篠崎");
+    assertThat(open(".csv").getBody().lines()).hasSize(1);
+  }
+
+  @Test
+  void anOpenLineIsPublishedWithoutDatesAccountsOrAnonymousTimes() throws Exception {
+    surveyors.appoint(device);
+    assertThat(put(UUID.randomUUID(), ride())).isEqualTo(204);
+    var late = ride().put("grade", "a,\"b");
+    at(late, 1452);
+    assertThat(put(UUID.randomUUID(), late)).isEqualTo(204);
+    jdbc.update(
+        "insert into observed_times values(?,?,'weekday',?,'2026-12-20',700,'','',3)",
+        LINE,
+        FROM,
+        TO);
+    jdbc.update("insert into survey_edits values(?,?,?,'weekday',481,?,483)", LINE, FROM, TO, "急行");
+    try {
+      var file = contracts.capture("open-timetables", () -> open(".csv")).value();
+      assertThat(file.getHeaders().getCacheControl()).contains("max-age=600");
+      assertThat(file.getHeaders().getContentDisposition().getFilename())
+          .isEqualTo("timetables.csv");
+      assertThat(file.getBody().lines())
+          .containsExactly(
+              "operator,line,line_id,station,station_id,next_station,next_station_id,day,departure,type,observed_days",
+              "都営,新宿線,8bc738b932,篠崎,s003565,瑞江,s003667,weekday,08:03,急行,1",
+              "都営,新宿線,8bc738b932,篠崎,s003565,瑞江,s003667,weekday,24:12,\"a,\"\"b\",1");
+      assertThat(open(".csv?line=unknown").getBody().lines()).hasSize(1);
+      assertThat(open("").getBody()).contains("新宿線", "/timetables?line=8bc738b932", "ODbL");
+      assertThat(open("?line=" + LINE).getBody())
+          .contains("篠崎 → 瑞江", "平日", "8時", "<b>03</b>", "急行", "翌0時")
+          .doesNotContain("2026-12", "11時");
+      var shown = contracts.capture("open-timetable", this::timetable).value();
+      assertThat(shown.at("/surveyed/0/departures/0/minute").asInt()).isEqualTo(483);
+    } finally {
+      jdbc.update("delete from observed_times where line=?", LINE);
+    }
   }
 
   @Test

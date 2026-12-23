@@ -113,6 +113,7 @@ body.desk {
 .desk main > h2 { margin-top: 2rem; }
 .desk main > header { display: flex; align-items: baseline; gap: 1.25rem; }
 .desk header p { margin: 0; }
+.desk header h1 { flex: none; }
 a { color: #154da2; text-underline-offset: .2rem; }
 .desk button { width: auto; padding: .55rem 1.1rem; }
 .desk .plain { background: white; color: #154da2; border-color: #c2cfdf; font-size: .92rem; }
@@ -196,8 +197,23 @@ h3 span + span { margin-left: .5rem; color: #53647a; font-weight: 500; }
 .board th { width: 2.5rem; background: #f7f9fc; text-align: right; }
 .board td { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; }
 .board td span { display: inline-flex; align-items: baseline; gap: .25rem; }
+.opening { display: flex; align-items: center; gap: 1.25rem; margin-bottom: 1rem; padding: .8rem 1.1rem; border-radius: .6rem; background: #eaf2ff; }
+.opening p { flex: 1; margin: 0; }
+.opening button { flex: none; }
+.board details { position: relative; }
+.board summary { display: inline-flex; align-items: baseline; gap: .25rem; padding: .1rem .4rem; border-radius: .35rem; cursor: pointer; list-style: none; }
+.board summary::-webkit-details-marker { display: none; }
+.board summary:hover, .board details[open] summary { background: #eaf2ff; }
+.board .hidden summary b { color: #889ab4; text-decoration: line-through; }
+.board .edited summary b { color: #154da2; text-decoration: underline; text-underline-offset: .2rem; }
+.board details form { position: absolute; z-index: 1; top: calc(100% + .3rem); left: 0; width: 15rem; padding: .9rem 1rem; border: 1px solid #c2cfdf; border-radius: .6rem; background: white; }
+.board details p { margin: 0 0 .6rem; }
+.board details label { display: block; margin-bottom: .7rem; }
+.board details button { padding: .4rem .8rem; }
 @media (max-width: 56rem) {
   body.desk { display: block; }
   .menu { position: static; height: auto; flex-flow: row wrap; }
   .split, .split.even, .split.wide { grid-template-columns: minmax(0, 1fr); }
+  .board td { position: relative; }
+  .board details { position: static; }
 }

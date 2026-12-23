@@ -251,6 +251,80 @@ class PeopleTest extends AdminWebTest {
     }
   }
 
+  private int surveyed() {
+    return api(
+            HttpMethod.GET, "/api/observed/timetables?line=8bc738b932&station=s003565", null, null)
+        .getBody()
+        .at("/surveyed/0/departures/0/minute")
+        .asInt(0);
+  }
+
+  @Test
+  void opensALineWithAPasskeyThenHidesFixesAndRestoresATime() throws Exception {
+    var rider = person("opener");
+    String id = rider.id().toString();
+    jdbc.update(
+        "insert into survey_rides values(uuid_to_bin(?),uuid_to_bin(?),'8bc738b932','2026-12-21','weekday','急行','rider')",
+        id,
+        id);
+    jdbc.update(
+        "insert into survey_stops values(uuid_to_bin(?),uuid_to_bin(?),0,'s003565','s003667',null,1439,true),(uuid_to_bin(?),uuid_to_bin(?),1,'s003667',null,1442,null,true)",
+        id,
+        id,
+        id,
+        id);
+    var number = AdminTimetables.number("8bc738b932");
+    String page = "/admin/timetables?line=8bc738b932&station=s003565";
+    String place = "line=8bc738b932&station=s003565";
+    String open = "version=0&action=OPEN&reason=TIMETABLE&" + place;
+    String opening = "/admin/timetables/" + number + "/open";
+    try {
+      assertThat(browser.exchange(page, null, 200)).contains("비공개입니다", opening, "23:59");
+      assertThat(surveyed()).isZero();
+      browser.exchange(opening, open, 403);
+      browser = login();
+      confirm(number, "OPEN", "TIMETABLE");
+      browser.exchange(opening, open, 303);
+      assertThat(browser.response.getHeaders().getFirst("Location")).isEqualTo(page);
+      assertThat(surveyed()).isEqualTo(1439);
+      assertThat(browser.exchange(page, null, 200)).contains("공개 중", "공개 끄기");
+      confirm(number, "OPEN", "TIMETABLE");
+      browser.exchange(opening, open, 409);
+      browser.exchange(opening, open.replace("8bc738b932", "0137a00000"), 400);
+
+      String time =
+          place + "&toward=s003667&day=weekday&minute=1439&grade=%E6%80%A5%E8%A1%8C&action=";
+      String edit = "/admin/timetables/edit";
+      browser.exchange(edit, time + "HIDE", 303);
+      assertThat(surveyed()).isZero();
+      assertThat(browser.exchange(page, null, 200)).contains("class=\"hidden\"", "되돌리기");
+      browser.exchange(edit, time + "FIX&time=00:01", 303);
+      assertThat(surveyed()).isEqualTo(1441);
+      assertThat(browser.exchange(page, null, 200))
+          .contains("class=\"edited\"", "잰 시각 23:59", "value=\"00:01\"");
+      browser.exchange(edit, time + "UNDO", 303);
+      assertThat(surveyed()).isEqualTo(1439);
+      browser.exchange(edit, time + "UNDO", 409);
+      browser.exchange(edit, time + "FIX", 400);
+      browser.exchange(edit, time + "FIX&time=23:40", 400);
+      browser.exchange(edit, time + "ADD", 400);
+      browser.exchange(edit, time.replace("1439", "1300") + "HIDE", 409);
+
+      browser.exchange("/admin/timetables/close", place, 303);
+      assertThat(surveyed()).isZero();
+      browser.exchange("/admin/timetables/close", "line=8bc738b932&station=", 409);
+      assertThat(
+              jdbc.queryForList(
+                  "select action from admin_audit where target_ref like '%8bc738b932%' and reason='TIMETABLE'",
+                  String.class))
+          .containsExactlyInAnyOrder("OPEN", "HIDE", "FIX", "UNDO", "CLOSE");
+      new Browser(false).exchange(edit, time + "HIDE", 403);
+    } finally {
+      jdbc.update("delete from open_lines where line='8bc738b932'");
+      jdbc.update("delete from survey_edits where line='8bc738b932'");
+    }
+  }
+
   @Test
   void downloadsReceivedRecordingsThroughAShortLivedAddress() throws Exception {
     assertThat(browser.exchange("/admin/recordings", null, 200)).contains("아직 받은 기록이 없습니다");

@@ -7,3 +7,5 @@
 @junit | survey-delete | 3 | 0 | 0 | 1 | 4
 @junit | recording-open | 2 | 0 | 0 | 0 | 2
 @junit | report-open | 0 | 0 | 0 | 0 | 0
+@junit | open-timetables | 2 | 0 | 0 | 0 | 2
+@junit | open-timetable | 4 | 0 | 0 | 0 | 4

@@ -93,6 +93,8 @@ class ErasureTest {
           "observed_times",
           "attest_challenges",
           "finds",
+          "open_lines",
+          "survey_edits",
           "odpt_feeds",
           "odpt_delays",
           "odpt_delay_steps",

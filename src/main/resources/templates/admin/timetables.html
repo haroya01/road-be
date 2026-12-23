@@ -3,15 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf" th:content="${_csrf.token}">
   <title>시각표</title>
   <link rel="stylesheet" href="/admin/assets/auth.css">
+  <script defer src="/admin/assets/passkey.js"></script>
 </head>
 <body class="desk">
 <nav th:replace="~{admin/menu :: menu('timetables')}"></nav>
 <main>
   <header>
     <h1>시각표</h1>
-    <p th:text="|이용자 조각은 ${needed}일 치가 모이면 앱에 시각표로 나옵니다. 직접 탄 기록은 바로 나옵니다.|"></p>
+    <p th:text="|이용자 조각은 ${needed}일 치가 모이면 앱에 시각표로 나옵니다. 직접 탄 기록은 공개를 켠 노선만 앱과 공개 페이지에 나옵니다.|"></p>
   </header>
   <p th:if="${lines.empty}">아직 모인 기록이 없습니다.</p>
   <div class="split wide" th:unless="${lines.empty}">
@@ -20,7 +22,7 @@
       <thead><tr><th>노선</th><th class="number">조각</th><th class="number">직접</th><th>최근</th></tr></thead>
       <tbody>
         <tr th:each="item : ${lines}" th:classappend="${line != null and line.id == item.id} ? 'chosen'">
-          <td lang="ja"><a th:href="@{/admin/timetables(line=${item.id})}" th:text="${item.name}"></a><small th:text="${item.owner}"></small></td>
+          <td lang="ja"><a th:href="@{/admin/timetables(line=${item.id})}" th:text="${item.name}"></a><small th:text="${item.open} ? |${item.owner} · 공개 중| : ${item.owner}"></small></td>
           <td class="number" th:text="${item.pieces}"></td>
           <td class="number"><span th:text="${item.rides}"></span><small th:if="${item.undecided > 0}" th:text="|구분 모름 ${item.undecided}|"></small></td>
           <td th:text="${#temporals.format(item.last,'M.d')}"></td>
@@ -32,6 +34,24 @@
     <p th:if="${line == null}">노선을 고르면 기록이 있는 역이 나옵니다.</p>
     <th:block th:if="${line != null}">
     <h2 lang="ja" th:text="${line.name}"></h2>
+    <form class="opening" th:unless="${line.open}" method="post" th:attr="action=|/admin/timetables/${number}/open|">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <input type="hidden" name="version" value="0">
+      <input type="hidden" name="action" value="OPEN">
+      <input type="hidden" name="reason" value="TIMETABLE">
+      <input type="hidden" name="line" th:value="${line.id}">
+      <input type="hidden" name="station" th:value="${stop == null ? '' : stop.id}">
+      <p>비공개입니다. 켜면 이 노선에서 직접 탄 시각이 앱에 나오고, 누구나 파일로 받을 수 있습니다. 이미 받아 간 파일은 되돌릴 수 없습니다.</p>
+      <button type="button" data-passkey="/admin/reauth">패스키 확인 후 공개</button>
+    </form>
+    <form class="opening" th:if="${line.open}" method="post" action="/admin/timetables/close">
+      <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+      <input type="hidden" name="line" th:value="${line.id}">
+      <input type="hidden" name="station" th:value="${stop == null ? '' : stop.id}">
+      <p>공개 중입니다. 끄거나 시각을 고치면 10분 안에 앱과 공개 페이지에 반영됩니다.</p>
+      <button class="plain">공개 끄기</button>
+    </form>
+    <p role="status"></p>
     <p th:if="${stops.empty}">시각이 있는 역이 없습니다.</p>
     <nav class="stops" aria-label="역" th:unless="${stops.empty}">
       <a lang="ja" th:each="item : ${stops}" th:href="@{/admin/timetables(line=${line.id},station=${item.id})}"
@@ -43,9 +63,25 @@
       <p class="bands"><span th:each="band : ${direction.bands}" th:text="${labels.band(band,direction.days,needed)}"></span></p>
       <table class="board" th:unless="${direction.surveyed.empty}">
         <caption>직접 탄 기록</caption>
-        <tr th:each="row : ${labels.hours(direction.surveyed)}">
+        <tr th:each="row : ${labels.surveyHours(direction.surveyed)}">
           <th th:text="${row.hour}"></th>
-          <td><span th:each="d : ${row.departures}" th:title="|${d.days}일|"><b th:text="${#numbers.formatInteger(d.minute % 60,2)}"></b><small lang="ja" th:text="${d.grade}"></small></span></td>
+          <td><details th:each="d : ${row.departures}" name="time" th:classappend="${d.hidden} ? 'hidden' : (${d.edited} ? 'edited')">
+            <summary th:title="|${d.days}일|"><b th:text="${#numbers.formatInteger(d.shown % 60,2)}"></b><small lang="ja" th:text="${d.grade}"></small></summary>
+            <form method="post" action="/admin/timetables/edit">
+              <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+              <input type="hidden" name="line" th:value="${line.id}">
+              <input type="hidden" name="station" th:value="${stop.id}">
+              <input type="hidden" name="toward" th:value="${direction.towardId}">
+              <input type="hidden" name="day" th:value="${direction.day}">
+              <input type="hidden" name="minute" th:value="${d.key}">
+              <input type="hidden" name="grade" th:value="${d.keyGrade}">
+              <p th:text="|잰 시각 ${labels.clock(d.minute)} · ${d.days}일|"></p>
+              <label>보일 시각 <input type="time" name="time" required th:value="${labels.clock(d.shown)}"></label>
+              <button name="action" value="FIX">고치기</button>
+              <button class="plain" name="action" value="HIDE" formnovalidate th:unless="${d.hidden}">빼기</button>
+              <button class="plain" name="action" value="UNDO" formnovalidate th:if="${d.edited}">되돌리기</button>
+            </form>
+          </details></td>
         </tr>
       </table>
       <table class="board" th:unless="${direction.collected.empty}">

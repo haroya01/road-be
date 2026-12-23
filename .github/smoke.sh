@@ -67,3 +67,9 @@ if ! node .github/admin.cjs; then
   docker compose logs app proxy | tail -40
   exit 1
 fi
+site() {
+  curl -ksSf --resolve "$DOMAIN:${PUBLIC_PORT##*:}:127.0.0.1" "https://$DOMAIN:${PUBLIC_PORT##*:}$1"
+}
+site /timetables | grep -F '<h1>実測の時刻データ</h1>'
+site /timetables.csv | grep -F 'operator,line,line_id'
+site /privacy | grep -F 'プライバシーポリシー' >/dev/null
