@@ -157,8 +157,7 @@ class ReachTimetables {
     var served = new HashSet<String>();
     tables.forEach(
         (line, directions) -> {
-          var linked =
-              new TrainLinks(lines.indexOf(line), line, TrainRoute.path(line)).trains(directions);
+          var linked = TrainLinks.all(lines.indexOf(line), line, directions);
           if (linked.isEmpty()) return;
           trains.add(operator.id(), line, linked);
           served.add(line);

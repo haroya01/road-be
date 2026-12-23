@@ -44,9 +44,10 @@ final class StationIndex {
 
   static String plain(String name) {
     return Normalizer.normalize(name, Normalizer.Form.NFKC)
-        .replaceAll("[(][^)]*[)]|〈[^〉]*〉|[ ・]", "")
+        .replaceAll("[(][^)]*[)]|〈[^〉]*〉|<[^>]*>|[ ・]", "")
         .replace('ヶ', 'ケ')
-        .replace('麴', '麹');
+        .replace('麴', '麹')
+        .replace('曾', '曽');
   }
 
   record Line(String id, Map<String, String> stops) {

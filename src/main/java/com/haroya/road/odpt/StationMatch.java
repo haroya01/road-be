@@ -12,10 +12,19 @@ import tools.jackson.databind.JsonNode;
 
 final class StationMatch {
   private static final double RADIUS = 6378137;
+  private static final double REACH = 400;
 
   private record Candidate(String id, double x, double y, String line) {}
 
-  record Stop(String id, String line, String railway) {}
+  record Stop(String id, List<String> lines, String railway) {
+    String line() {
+      return lines.getFirst();
+    }
+
+    Stop on(String line) {
+      return new Stop(id, List.of(line), railway);
+    }
+  }
 
   private final Map<String, List<Candidate>> names = new HashMap<>();
   private final Operator operator;
@@ -65,13 +74,15 @@ final class StationMatch {
     String railway = row.path("odpt:railway").asString("");
     String name = row.path("dc:title").asString(row.at("/odpt:stationTitle/ja").asString(""));
     var lines = operator.routes(railway);
-    Stop found = null;
+    String found = null;
+    var served = new ArrayList<String>();
     for (var candidate : names.getOrDefault(StationIndex.plain(name), List.of())) {
       if (!lines.contains(candidate.line())
-          || Math.hypot(x - candidate.x(), y - candidate.y()) * Math.cos(lat) > 300) continue;
-      if (found != null) return null;
-      found = new Stop(candidate.id(), candidate.line(), railway);
+          || Math.hypot(x - candidate.x(), y - candidate.y()) * Math.cos(lat) > REACH) continue;
+      if (found != null && !found.equals(candidate.id())) return null;
+      found = candidate.id();
+      served.add(candidate.line());
     }
-    return found;
+    return found == null ? null : new Stop(found, List.copyOf(served), railway);
   }
 }

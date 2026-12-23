@@ -174,6 +174,8 @@ final class StationFiles {
               entry.path("odpt:isOrigin").asBoolean(false)));
     }
     if (rows.isEmpty()) return false;
+    stop = toward(stop, rows);
+    if (stop == null) return false;
     rows.sort(Comparator.comparingInt(item -> item.departure().minute()));
     var numbers = rows.stream().map(Entry::number).toList();
     store(
@@ -191,6 +193,21 @@ final class StationFiles {
             numbers.contains(null) ? null : numbers,
             IntStream.range(0, rows.size()).filter(i -> rows.get(i).origin()).boxed().toList()));
     return true;
+  }
+
+  private Stop toward(Stop stop, List<Entry> rows) {
+    if (stop.lines().size() == 1) return stop;
+    var trains = new HashMap<String, Integer>();
+    for (var row : rows)
+      for (var destination : row.departure().destinations()) {
+        var end = stops.get(destination.code());
+        if (end == null || end.id().equals(stop.id())) continue;
+        for (String line : stop.lines())
+          if (end.lines().contains(line)) trains.merge(line, 1, Integer::sum);
+      }
+    int most = trains.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+    var lines = trains.keySet().stream().filter(line -> trains.get(line) == most).toList();
+    return lines.size() == 1 ? stop.on(lines.getFirst()) : null;
   }
 
   private Destination destination(String code) {
