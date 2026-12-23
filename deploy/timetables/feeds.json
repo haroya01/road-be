@@ -101,5 +101,77 @@
     "page": "https://loc.bus-vision.jp/ryobi/view/opendata.html",
     "terms": "https://loc.bus-vision.jp/ryobi/view/opendata.html",
     "homepage": "https://www.okayama-kido.co.jp/tramway/"
+  },
+  {
+    "key": "fukuoka",
+    "operator": "福岡市地下鉄",
+    "url": "https://subway.city.fukuoka.lg.jp/subway/about/data/kukohakozaki_timetable.xls",
+    "credit": "福岡市交通局",
+    "title": "福岡市地下鉄時刻表（全駅版）",
+    "license": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "page": "https://subway.city.fukuoka.lg.jp/subway/about/material.php",
+    "terms": "https://subway.city.fukuoka.lg.jp/subway/about/material.php",
+    "homepage": "https://subway.city.fukuoka.lg.jp/",
+    "files": [
+      {"title": "空港線・箱崎線時刻表全駅版", "url": "https://subway.city.fukuoka.lg.jp/subway/about/data/kukohakozaki_timetable.xls"},
+      {"title": "七隈線時刻表全駅版", "url": "https://subway.city.fukuoka.lg.jp/subway/about/data/nanakuma_timetable.xlsx"}
+    ],
+    "from": "2026-11-21",
+    "until": "2027-03-12",
+    "holidays": [
+      {"from": "2026-11-23", "to": "2026-11-23"},
+      {"from": "2026-12-30", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
+  },
+  {
+    "key": "manyo",
+    "operator": "万葉線",
+    "url": "https://api.gtfs-data.jp/v2/organizations/manyosen/feeds/manyosen/files/feed.zip?rid=current",
+    "credit": "万葉線株式会社",
+    "title": "万葉線",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "page": "https://gtfs-data.jp/search",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/manyosen/feeds/manyosen"
+  },
+  {
+    "key": "kobe",
+    "operator": "神戸市営",
+    "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/04_/5lyb5qwt5qac6kab/44kq44o844ox44oz44oh44o844k/open_seishin_w_east_r070315.csv",
+    "credit": "神戸市交通局",
+    "title": "地下鉄 オープンデータ 時刻表",
+    "license": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "page": "https://kotsu.city.kobe.lg.jp/company/overview/open-data/subway-opendata/",
+    "terms": "https://kotsu.city.kobe.lg.jp/company/overview/open-data/subway-opendata/",
+    "stations": {"三宮": "s007105"},
+    "stated": "クリエイティブ・コモンズ・ライセンス 表示2.1日本（CC-BY 2.1 JP）のもとで提供いたします",
+    "homepage": "https://kotsu.city.kobe.lg.jp/",
+    "files": [
+      {"title": "西神・山手線、北神線 時刻表（平日ダイヤ）東行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/04_/5lyb5qwt5qac6kab/44kq44o844ox44oz44oh44o844k/open_seishin_w_east_r070315.csv", "service": "平日"},
+      {"title": "西神・山手線、北神線 時刻表（平日ダイヤ）西行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/04_/5lyb5qwt5qac6kab/44kq44o844ox44oz44oh44o844k/open_seishin_w_west_r070315.csv", "service": "平日"},
+      {"title": "西神・山手線、北神線 時刻表（土曜・休日ダイヤ）東行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/04_/5lyb5qwt5qac6kab/44kq44o844ox44oz44oh44o844k/open_seishin_h_east_r070315.csv", "service": "土休"},
+      {"title": "西神・山手線、北神線 時刻表（土曜・休日ダイヤ）西行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/04_/5lyb5qwt5qac6kab/44kq44o844ox44oz44oh44o844k/open_seishin_h_west_r070315.csv", "service": "土休"},
+      {"title": "海岸線 時刻表（平日ダイヤ）東行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/open_kaigan_w_east_r080314.csv", "service": "平日"},
+      {"title": "海岸線 時刻表（平日ダイヤ）西行", "url": "https://kotsu.city.kobe.lg.jp/wp-content/uploads/open_kaigan_w_west_r080314.csv", "service": "平日"}
+    ],
+    "from": "2026-03-14",
+    "until": "2027-03-12",
+    "holidays": [
+      {"from": "2026-03-20", "to": "2026-03-20"},
+      {"from": "2026-04-29", "to": "2026-04-29"},
+      {"from": "2026-05-03", "to": "2026-05-06"},
+      {"from": "2026-07-20", "to": "2026-07-20"},
+      {"from": "2026-08-11", "to": "2026-08-11"},
+      {"from": "2026-09-21", "to": "2026-09-23"},
+      {"from": "2026-10-12", "to": "2026-10-12"},
+      {"from": "2026-11-03", "to": "2026-11-03"},
+      {"from": "2026-11-23", "to": "2026-11-23"},
+      {"from": "2026-12-30", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
   }
 ]

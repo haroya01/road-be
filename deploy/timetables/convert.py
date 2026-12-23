@@ -195,7 +195,8 @@ class Feed:
         for row in self.rows("stop_times"):
             stop = row["stop_id"]
             if stop not in stations:
-                stations[stop] = (stop, self.network.station(self.stops[stop]))
+                name = self.stops[stop]
+                stations[stop] = (stop, self.config.get("stations", {}).get(name) or self.network.station(name))
             stop, station = stations[stop]
             arrive, depart = seconds(row["arrival_time"]), seconds(row["departure_time"])
             times[row["trip_id"]].append((int(row["stop_sequence"]), Call(

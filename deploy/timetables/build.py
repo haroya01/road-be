@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
+import columns
 import convert
 
 HERE = Path(__file__).resolve().parent
@@ -24,7 +25,7 @@ OPEN_LICENSES = {
     "https://creativecommons.org/publicdomain/zero/1.0/",
 }
 REQUIRED = {"key", "operator", "url", "credit", "title", "license", "page", "terms"}
-OPTIONAL = {"homepage", "until", "withdrawn"}
+OPTIONAL = {"homepage", "until", "withdrawn", "files", "from", "holidays", "stated", "stations"}
 DOWNLOAD_LIMIT = 16 * 1024 * 1024
 DOWNLOAD_SECONDS = 25
 RETRY_SECONDS = 3
@@ -52,7 +53,19 @@ def load_feeds(path, railmap):
             raise ValueError(f"credit {feed['key']}")
         if feed["operator"] not in operators:
             raise ValueError(f"operator {feed['key']}")
-        for text in [feed.get("until")] + [row[end] for row in feed.get("withdrawn", []) for end in ("from", "to")]:
+        if not set(feed.get("stations", {}).values()) <= convert.Network(railmap, feed["operator"]).near.keys():
+            raise ValueError(f"stations {feed['key']}")
+        if "files" in feed:
+            if not {"from", "until"} <= feed.keys() or feed["url"] != feed["files"][0]["url"]:
+                raise ValueError(f"files {feed['key']}")
+            for file in feed["files"]:
+                link = urlsplit(file["url"])
+                if file.keys() - {"service"} != {"title", "url"} or not file["title"].strip() \
+                        or file.get("service", "平日") not in columns.WEEKS \
+                        or (link.scheme, link.hostname) != ("https", url.hostname):
+                    raise ValueError(f"files {feed['key']}")
+        for text in [feed.get("until"), feed.get("from")] + [
+                row[end] for name in ("withdrawn", "holidays") for row in feed.get(name, []) for end in ("from", "to")]:
             if text is not None and date.fromisoformat(text).isoformat() != text:
                 raise ValueError(f"date {feed['key']}")
     for name in ("key", "operator"):
@@ -70,6 +83,8 @@ class SecureRedirects(urllib.request.HTTPRedirectHandler):
 
 def download(url, target):
     save(url, target)
+    if urlsplit(url).path.endswith((".xls", ".xlsx", ".csv")):
+        return
     with ZipFile(target) as archive:
         archive.getinfo("feed_info.txt")
 
@@ -83,11 +98,11 @@ def save(url, target):
         receive(url, target, deadline)
 
 
-# Every publisher's page or catalogue entry links the licence it grants.
+# Every publisher's page or catalogue entry links the licence it grants, or names it in words.
 def confirm(page, target, licence):
     save(page, target)
     text = html.unescape(target.read_text(encoding="utf-8", errors="replace")).replace("\\/", "/")
-    if licence.split("//", 1)[1].rstrip("/") not in text:
+    if licence.split("//", 1)[-1].rstrip("/") not in text:
         raise ValueError(f"licence not stated at {page}")
 
 
@@ -168,8 +183,8 @@ class Builder:
         kept = sorted(self.raw.glob(f"{key}-*.zip"))
         arrived = self.work / f"{key}.zip"
         try:
-            self.confirm(config["terms"], self.work / "terms", config["license"])
-            self.fetch(config["url"], arrived)
+            self.confirm(config["terms"], self.work / "terms", config.get("stated", config["license"]))
+            self.collect(config, arrived)
             feed = self.accept(arrived, config, before)
         except Exception as error:
             print(f"timetables {key} rejected {type(error).__name__} {str(error)[:200]!r}", file=sys.stderr)
@@ -190,6 +205,15 @@ class Builder:
                 print(f"timetables {key} kept {path.stem}")
                 return feed
         return None
+
+    def collect(self, config, target):
+        if "files" not in config:
+            self.fetch(config["url"], target)
+            return
+        books = [self.work / f"{config['key']}-{number}" for number in range(len(config["files"]))]
+        for file, book in zip(config["files"], books):
+            self.fetch(file["url"], book)
+        columns.pack(books, config, target)
 
     def accept(self, path, config, before):
         feed = convert.Feed(path, config, self.railmap)
@@ -227,6 +251,8 @@ class Builder:
                 "operator": feed.operator, "credit": feed.config["credit"], "license": feed.config["license"],
                 "start": feed.start, "end": feed.end, "fetchedAt": fetched_at(feed.path),
                 "title": feed.config["title"], "page": feed.config["page"], "homepage": feed.config.get("homepage"),
+                **({"files": [{"title": file["title"], "url": file["url"]} for file in feed.config["files"]]}
+                   if "files" in feed.config else {}),
             } for feed in feeds],
         }, ensure_ascii=False, separators=(",", ":"))
         replace(self.manifest, lambda out: out.write(body.encode("utf-8")))

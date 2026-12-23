@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import gzip
 import hashlib
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -21,7 +23,9 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "timetables"))
 
 import build
+import columns
 import convert
+import workbook
 
 MAP = {
     "lines": [["tram", "市電", "本線"], ["branch", "市電", "支線"], ["coast", "海岸鉄道", "海岸線"],
@@ -416,6 +420,8 @@ class DownloadTest(unittest.TestCase):
              "https://creativecommons.org/licenses/by/2.1/jp/", True),
             ('<a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC</a>', BY, False),
             ('<a href="https://gtfs-jp.org/GTFS-RUL(ODPT).pdf">GTFS-RU</a>', BY, False),
+            ("<p>表示2.1日本（CC-BY 2.1 JP）のもとで提供</p>", "（CC-BY 2.1 JP）のもとで提供", True),
+            ("<p>CC-BY 2.1 JP</p>", "（CC-BY 2.1 JP）のもとで提供", False),
         ]:
             self.pages[:] = [stated.encode()]
             with self.subTest(stated):
@@ -445,15 +451,174 @@ class DownloadTest(unittest.TestCase):
             build.download(self.url + "/moved", self.target)
 
 
+SHEETS = {"平日": 6, "土曜": 7, "休日": 8}
+BOOK = {**TRAM, "key": "book", "url": "https://example.invalid/book.xls", "from": "2026-12-21", "until": "2027-01-10",
+        "files": [{"title": "市電 全駅版", "url": "https://example.invalid/book.xls"}],
+        "holidays": [{"from": "2026-12-30", "to": "2027-01-03"}]}
+# Three sheets of trains and one of long strings, as Excel 97 stores them.
+LEGACY = (
+    'c-rlqX>3$g6vxk<tuyU(-%Dvrp?iVpzOYP-ENZkYiK&WF7AsK*XcZ6=6h)#jn2;D_FeZcqKd1@f7ZqHhAB<}PsUaptlcMpHAJ7DiA;5U'
+    'gd1sm#I4U*JT;bf#+;`u7zkA=C_kV{u|5xChJdr<s=<SNra7kGRez=&3Kq#fp*!N&^B@gWOL;{=1<$!%BwEVA1By5EY1>ybduQO0X)cZ'
+    '8};Ar3zTLb)P-}k`7Ftla!NX-<MMRW{n4IaY+6Smi$&t8!Mc-1a*pq!4afa>*B7gGHe@gGn<Ks_%|y}+{L=59C<A8PL9Yxz!JEp5xOwS'
+    'jkO%y-n&2F36>UdvDJHy#^=!O;iTZgO)&RUit7!K$}xWb?@A+D+q7WMw=Izb9${&L-pa;~MRs+I|DJ|IhUP459x;UjSe?B-R+b5cfhQe'
+    '6$|7WST~J^xmIGAQl<=Bi6t5*vPt<n`ry-4ax1*!{0w3Y~PsNp1=I^@ew$_#k+tWKM&P4&)DWt`?fp(>aLyJ{I-ASp{@N}ZDSub?1tN('
+    'yLqKu_vW#UHTxIGK0OcsGd%QsY-HuWSSUHF5u)3h?26gB%~k{3zW}rSrNyylM}}9IuF{qZtr(~%&b8W96!%)~DvEop4i&|{R;P;MUaLz'
+    '*aj(^_qPW-UQBmA$^{OcDwff*o6~#UC7*knXl%-8&aZ#3bmBmF_I#d=HW$9E|T$H6tWpPoKZk5GFS$b3!7iH;HSzMGQ#pTb3>KdbG#+_'
+    'eDs?~Q=7Pb0L%A!`^Nm<nDJ1L7=eJ5p6tM8;NYW1CzMXkP*vZ&Q}QWpJ%zLS5)Rb9T5vZ%{<QWkajPRgP#-$_~2<vS^hx_l>PQJ3$eEb'
+    '8)|lto>>ld@b>mp>mytBs!N|N1W{)#^Jbi&}jrWl^i|q%3Onos>nbzLT=3)pt@BwfauVqE_EYS=8z~DU1F>-^u@qM_s;?vZ%{<QWkajP'
+    'RgP#-$_~2<vS^hx_l>PQJ3$eEb8)|lto>>ld|+dCIEO(@5oDgdPg=r&mwB;`yrRw`SetaJP5=2*MA$kecg)qeblqt_9UO{Qil&AfCM~+'
+    'BkbTD+LBE*ZfT|wEmS{EvreOS1=U3m#AW@8Vs0$mL(DU@wchThgUUDYhLm=rZSVbM<$G0oe~LHR_K{_$cNQJ_Hhu_dA!3i-(9a%dHLd2'
+    'A16Yp5lS{)-|M-FG^2?qC687csu_yT9HMwws&KcPAfyG<%*)=n<=I3*Tqm3}y&}cvNhDHY_)^K!?NBe})J{pZ0J>kow=b7ZwUXl0H-qU'
+    '$M@fke7pOg&qXg}?H1CI{SCrKY2pwT`a9iY(>=7Yk~1=IN8#NPb&S_snKc8xXI*U7logGYbs!Lzp<JbNaNbB2UDLo{dd4233+0cQx&oa'
+    'YWNw=Zwb5Y4&zXwbfXr8&dGSqY~p7@klN`G~+r(lm<@pVT;$uKsjBb3!E~vV<A4(sap6J5yOSf8}S7*w-fd3{hc*Xxh1srk$54&EQ?<J'
+    'K_s{1@Mk9`E;dZ(b&IHV;`>&FZSPj1It)^>f*nV{s0)es`39ChX1)SjsJg&f6(~X_`fv%@1SyO3ge%?{&$_as`0;q5`a@0|IWq#{OdIS'
+    'arq&X(Pz(xcIrEGE|KsQ^-sjVPmKR8R>{z4uZ#~Squz*7A5DpKBgT1lN*-^-IL=9lTq8zqE)yYv@ZvC!i41|rAR?cMut0cmSCA5EMvSz'
+    '=e~qo8l-M$2Y!x#R6$meON|?wNh-@NCnaB}{93sk?$Q6iOBFdS_6No$_DwxO@h<qZZF;O581w>RbQ790FL`-L*NFa)csA8g6Ac~2oW}-'
+    'wON{FaoqEsMCiI~AenLv~gQOiWRK$H_PlZgs}s32k%6Vn7@8WD9&R0>2T5%o+=7l`RZG%!&m5LHApGEprM)kHKgQ6msFL^LxoLm*}l(Z'
+    'WQnK-3b^%EU~8m`TKJCT0o5EF$JGQ6~^}M9gKPULfj;h%wP15Di4MG0`XxjYPCF(IgN}M07CGED+5^bTZK*5G_P>G0`dztweM)F<T&J6'
+    'Vb!O9D$faL@yI_1!67{eN4mzB1S|%6Kw*~M#MZO+6BV<_L|Q`hd^`?v4DwAf#@V+AroB!(M3d@iEe@DCSrhz9)ai~Vvvbmf#@Y-5fgm^'
+    '(MQBhO!NyxKM{+Wm?sePh**M8xc=MBN{bdPTC`}n-izmSfqW=B%^=@NKtG6%FT&r6=*yyfR}kG(F5Ok|?!*+3^9FJv=rzzypkF8>cMg='
+    '*W8RLLIp*G&U1R=?88YU;nB`&~i<xR2-7^5nCoyAeqWcd(c^zhMn44kth4~d`P?#fO7KC{YW-^$oU^asJ24)nPGhkLQkMC$;CWN^TW-}'
+    'KPiNpo_#^sG#R>2ng^O)6Q32e5@QP?r5>!$>QCOMb6!ZCQhlkH)<_fgmg>*zQ(PWt*S0G~<yJXbt$_tgub$?pH+WRCM1@Bc5aF<e9'
+)
+
+
+def legacy():
+    return zlib.decompress(base64.b85decode(LEGACY))
+
+
+def at(hours, minutes, seconds=0):
+    return (hours * 3600 + minutes * 60 + seconds) / 86400
+
+
+def trains(hour):
+    return [["始発", None, "一番町", "二番町"], ["行先", None, "三ヶ町", "遠い駅"], ["乗り入れ", None, None, 2.0],
+            ["一番町(県)", "発", at(hour, 0), None], ["二番町", "着", None, None],
+            ["二番町", "発", at(hour, 3, 30), at(23, 58)], ["三ヶ町", "着", at(hour, 7), at(24, 2)],
+            [None] * 4, ["始発", None, "一番町", None], ["行先", None, "二番町", None], ["乗り入れ", None, None, None],
+            ["一番町(県)", "発", at(0, 5), None], ["二番町", "着", at(0, 9), None]]
+
+
+def modern(path, sheets):
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    shared = sorted({cell for rows in sheets.values() for row in rows for cell in row if isinstance(cell, str)})
+
+    def cell(row, column, value):
+        place = f'r="{chr(65 + column)}{row + 1}"'
+        if isinstance(value, str):
+            return f'<c {place} t="s"><v>{shared.index(value)}</v></c>'
+        return f"<c {place}><v>{value!r}</v></c>" if value is not None else f"<c {place}/>"
+
+    with ZipFile(path, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("xl/workbook.xml", f'<workbook xmlns="{main}" xmlns:r="{office}"><sheets>' + "".join(
+            f'<sheet name="{name}" sheetId="{i}" r:id="r{i}"/>' for i, name in enumerate(sheets, 1)) + "</sheets></workbook>")
+        archive.writestr("xl/_rels/workbook.xml.rels", "<Relationships>" + "".join(
+            f'<Relationship Id="r{i}" Target="worksheets/{i}.xml"/>' for i in range(1, len(sheets) + 1)) + "</Relationships>")
+        archive.writestr("xl/sharedStrings.xml", f'<sst xmlns="{main}">' + "".join(
+            f"<si><r><t>{text[:1]}</t></r><r><t>{text[1:]}</t></r><rPh><t>読み</t></rPh></si>" for text in shared) + "</sst>")
+        for i, rows in enumerate(sheets.values(), 1):
+            archive.writestr(f"xl/worksheets/{i}.xml", f'<worksheet xmlns="{main}"><sheetData>' + "".join(
+                f"<row>{''.join(cell(r, c, value) for c, value in enumerate(row))}</row>"
+                for r, row in enumerate(rows)) + "</sheetData></worksheet>")
+
+
+class WorkbookTest(Fixture):
+    def book(self, sheets=None):
+        path = self.base / "book"
+        modern(path, sheets or {f"({day}\u3000三ヶ町方面)": trains(hour) for day, hour in SHEETS.items()})
+        return path
+
+    def test_both_formats_read_alike(self):
+        old = self.base / "old"
+        old.write_bytes(legacy())
+        read = workbook.read(old)
+        extra = read.pop("x")
+        self.assertEqual({key: [row for row in rows if any(row)] for key, rows in read.items()},
+                         {key: [row + [None] * (4 - len(row)) for row in rows if any(row)]
+                          for key, rows in workbook.read(self.book()).items()})
+        self.assertEqual([row[0] for row in extra], ["長い文字列" * 40 + str(i) for i in range(60)])
+        self.assertEqual([extra[0][1:], extra[1][1]], [[12.0, -3.25, 0.01], 2147483648.0])
+
+    def test_anything_else_is_refused(self):
+        path = self.base / "page"
+        for content, reason in [(b"<html>", "not a workbook"), (legacy()[:4096], "")]:
+            path.write_bytes(content)
+            with self.assertRaisesRegex(Exception, reason):
+                workbook.read(path)
+
+    def test_a_column_becomes_a_train(self):
+        runs = [run for run in columns.runs(workbook.read(self.book())) if run.service == "平日"]
+        self.assertEqual([(run.head, [(call.station, columns.clock(call.arrive), columns.clock(call.depart)) for call in run.calls])
+                          for run in runs], [
+            ("三ヶ町", [("一番町", "06:00:00", "06:00:00"), ("二番町", "06:03:30", "06:03:30"), ("三ケ町", "06:07:00", "06:07:00")]),
+            ("遠い駅", [("二番町", "23:58:00", "23:58:00"), ("三ケ町", "24:02:00", "24:02:00")]),
+            ("二番町", [("一番町", "24:05:00", "24:05:00"), ("二番町", "24:09:00", "24:09:00")])])
+        self.assertEqual(len({run.id for run in runs}), 3)
+
+    def test_a_changed_layout_is_refused(self):
+        good = trains(6)
+        for change, reason in [
+            (lambda rows: rows[0].__setitem__(2, "二番町"), "train"), (lambda rows: rows[1].__setitem__(2, None), "train"),
+            (lambda rows: rows[2].__setitem__(3, None), "train"), (lambda rows: rows[2].__setitem__(0, "備考"), "sheet heads"),
+            (lambda rows: rows[5].__setitem__(2, "運休"), "time at"), (lambda rows: rows[5].__setitem__(2, at(5, 0)), "time goes back"),
+        ]:
+            rows = [list(row) for row in good]
+            change(rows)
+            with self.subTest(reason), self.assertRaisesRegex(ValueError, reason):
+                list(columns.runs({"(平日\u3000三ヶ町方面)": rows}))
+        with self.assertRaisesRegex(ValueError, "sheet"):
+            list(columns.runs({"運賃表": good}))
+
+    def test_lists_are_published_like_a_feed(self):
+        files = [{"title": day, "url": f"https://example.invalid/{name}.csv", "service": service}
+                 for name, day, service in [("w", "平日ダイヤ", "平日"), ("h", "休日ダイヤ", "土休")]]
+        config = {**BOOK, "url": files[0]["url"], "files": files, "stations": {"中央": "b"}}
+        for name, hour in [("w", 6), ("h", 9)]:
+            path = self.sources[f"{name}.csv"] = self.base / f"{name}.csv"
+            path.write_bytes("\r\n".join(["始発駅 ,,一番町,中央", "行先駅 ,,三ヶ町,三ヶ町", f"一番町 ,,{hour}:00,",
+                                          f"中央 ,,{hour}:03,23:59", f"三ヶ町 ,,{hour}:07,0:03", ""]).encode("cp932"))
+        manifest = self.run_builder(config)
+        self.assertEqual(manifest["sources"][0]["files"], [{key: file[key] for key in ("title", "url")} for file in files])
+        db = self.database(manifest["version"])
+        for day, hour in {"2026-12-24": 6, "2026-12-26": 9, "2026-12-30": 9, "2027-01-04": 6}.items():
+            rows = [(row[0], row[2], row[4]) for row in db.execute(DEPARTURES, (day,))]
+            self.assertEqual(rows, [("a", hour * 3600, "b"), ("b", hour * 3600 + 180, "c"), ("b", 86340, "c")], day)
+        for text, reason in [("始発駅,一番町\n行先駅,三ヶ町\n一番町,6:00\n三ヶ町,6:0", "cell"),
+                             ("始発駅,一番町\n行先駅,二番町\n一番町,6:00\n三ヶ町,6:07", "train"),
+                             ("始発駅,一番町\n行先駅,三ヶ町\n一番町,6:00\n三ヶ町", "columns")]:
+            path.write_bytes(text.encode("cp932"))
+            with self.subTest(text), self.assertRaisesRegex(ValueError, reason):
+                list(columns.listed(path, 1, "平日"))
+
+    def test_a_workbook_is_published_like_a_feed(self):
+        self.sources["book.xls"] = self.book()
+        manifest = self.run_builder(BOOK)
+        source, = manifest["sources"]
+        self.assertEqual((source["files"], source["start"], source["end"]), (BOOK["files"], "20261221", "20270110"))
+        db = self.database(manifest["version"])
+        read = lambda day: [(row[0], row[2], row[3], row[4]) for row in db.execute(DEPARTURES, (day,))]
+        self.assertEqual(read("2026-12-24"), [("a", 21600, "三ヶ町", "b"), ("b", 21810, "三ヶ町", "c"),
+                                              ("b", 86280, "遠い駅", "c"), ("a", 86700, "二番町", "b")])
+        for day, hour in {"2026-12-26": 7, "2026-12-27": 8, "2026-12-30": 8, "2027-01-02": 8, "2027-01-04": 6}.items():
+            self.assertEqual(read(day)[0][1], hour * 3600, day)
+        self.sources["book.xls"] = None
+        self.assertEqual(self.run_builder(BOOK), manifest)
+        self.assertIn("rejected", self.errors)
+
+
 class ConfigurationTest(unittest.TestCase):
     railmap = json.loads((ROOT / "timetables/map.json").read_text(encoding="utf-8"))
 
     def test_shipped_feeds(self):
         feeds = {feed["operator"]: feed for feed in build.load_feeds(ROOT / "timetables/feeds.json", self.railmap)}
         self.assertEqual(set(feeds), {"都営", "とさでん交通", "弘南鉄道", "山形鉄道", "明知鉄道", "伊勢鉄道", "熊本市", "熊本電気鉄道",
-                                      "豊橋鉄道", "岡山電気軌道"})
-        # Both ask for a link to the operator's own site.
-        self.assertEqual({name for name, feed in feeds.items() if "homepage" in feed}, {"豊橋鉄道", "岡山電気軌道"})
+                                      "豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "万葉線", "神戸市営"})
+        # The first two ask for a link to the operator's own site.
+        self.assertEqual({name for name, feed in feeds.items() if "homepage" in feed}, {"豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "神戸市営"})
+        self.assertEqual([file["title"] for file in feeds["福岡市地下鉄"]["files"]], ["空港線・箱崎線時刻表全駅版", "七隈線時刻表全駅版"])
+        # The weekend list of the coast line holds trains its public timetable does not.
+        self.assertEqual([file["service"] for file in feeds["神戸市営"]["files"] if file["title"].startswith("海岸線")], ["平日", "平日"])
         self.assertEqual(feeds["熊本市"]["withdrawn"], [{"from": "2026-12-29", "to": "2027-01-03"}])
         for operator in feeds:
             network = convert.Network(self.railmap, operator)
@@ -475,6 +640,10 @@ class ConfigurationTest(unittest.TestCase):
                 ({"operator": "ことでん"}, "operator"), ({"key": "../x"}, "invalid feed"),
                 ({"extra": 1}, "invalid feed"), ({"until": "20270101"}, "date|Invalid"),
                 ({"withdrawn": [{"from": "2027-01-01", "to": "2027-02-30"}]}, "date|day"),
+                ({"files": BOOK["files"]}, "files"), ({"stations": {"中央": "zzz"}}, "stations"),
+                ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "service": "毎日"}]}, "files"),
+                ({**BOOK, "operator": "熊本市", "files": [{"title": "x", "url": "https://other.invalid/book.xls"}]}, "files"),
+                ({**BOOK, "operator": "熊本市", "files": [{"title": "", "url": BOOK["url"]}]}, "files"),
             ]:
                 path.write_text(json.dumps([{**good, **change}]), encoding="utf-8")
                 with self.subTest(change), self.assertRaisesRegex(ValueError, reason):
