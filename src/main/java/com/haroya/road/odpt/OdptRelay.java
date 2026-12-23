@@ -42,6 +42,8 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 
 final class OdptRelay {
+  static final int FARES_PER_MINUTE = 30;
+  private static final int FARES_PER_DAY = 3000;
   private final FeedPolicy policy;
   private final Clock clock;
   private final OdptClient client;
@@ -50,7 +52,7 @@ final class OdptRelay {
   private final List<Operator> operators;
   private final StationIndex stations;
   private final Map<Operator, LineDelays> delays = new ConcurrentHashMap<>();
-  private final FareBudget fareBudget;
+  private final CallBudget fareBudget;
   private final FeedCache<Feed, StationIndex.Links> links;
   private final FeedCache<Feed, List<Notice>> notices;
   private final FeedCache<Feed, TrainBoard.Batch> trains;
@@ -66,7 +68,7 @@ final class OdptRelay {
       throws IOException {
     this.policy = policy;
     this.clock = clock;
-    fareBudget = new FareBudget(clock);
+    fareBudget = new CallBudget(clock, FARES_PER_MINUTE, FARES_PER_DAY);
     this.client = client;
     this.store = store;
     this.tokens = tokens;

@@ -39,7 +39,8 @@ class FeedGateTest {
         "/api/lines/status",
         "/api/lines/8bc738b932/delays",
         "/api/lines/655f3e84e3/running",
-        "/api/stations/s003908/timetable/655f3e84e3"
+        "/api/stations/s003908/timetable/655f3e84e3",
+        "/api/reach?origin=s003908&home=s003908"
       })
   void publicDataIsReadOnlyWithAPass(String path) {
     assertThat(get(path, null)).isEqualTo("401 {\"error\":\"feed_pass\"}");

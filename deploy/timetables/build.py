@@ -221,6 +221,9 @@ class Builder:
         packed = self.packed(version)
         if not packed.exists():
             replace(packed, lambda out: out.write(gzip.compress(content, 9, mtime=0)))
+        reach = self.reach(version)
+        if not reach.exists():
+            replace(reach, lambda out: out.write(gzip.compress(self.graph(merged), 9, mtime=0)))
         body = json.dumps({
             "schema": 1, "version": version, "sha256": digest, "bytes": len(content),
             "sources": [{
@@ -232,10 +235,11 @@ class Builder:
         replace(self.manifest, lambda out: out.write(body.encode("utf-8")))
         # A client that has just read the previous manifest still asks for that file.
         if current and current["version"] != version:
-            keep = {packed, self.packed(current["version"])}
-            for path in self.state.glob("*.sqlite.gz"):
-                if path not in keep:
-                    path.unlink()
+            keep = {packed, reach, self.packed(current["version"]), self.reach(current["version"])}
+            for pattern in ("*.sqlite.gz", "*.reach.gz"):
+                for path in self.state.glob(pattern):
+                    if path not in keep:
+                        path.unlink()
         print(f"timetables version={version} bytes={len(content)} gzip={packed.stat().st_size} operators={len(feeds)}")
 
     def part(self, config):
@@ -243,6 +247,15 @@ class Builder:
 
     def packed(self, version):
         return self.state / f"{version}.sqlite.gz"
+
+    def reach(self, version):
+        return self.state / f"{version}.reach.gz"
+
+    def graph(self, merged):
+        owners = {line: owner for line, owner, _ in self.railmap["lines"]}
+        with closing(sqlite3.connect(merged)) as db:
+            rows = convert.reach_lines(db, owners)
+            return "".join("\t".join(map(str, row)) + "\n" for row in rows).encode("utf-8")
 
 
 def enough(feed, db, before):

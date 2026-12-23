@@ -333,6 +333,20 @@ def combine(parts, db):
     number_tables(insert, codes, labels, nodes, paths)
 
 
+def reach_lines(db, owners):
+    read = db.execute
+    sources = {operator: number for number, (operator,) in enumerate(read("SELECT operator FROM sources ORDER BY operator"))}
+    yield from (("source", *row) for row in read("SELECT credit,license,page FROM sources ORDER BY operator"))
+    yield from (("line", line, sources[owners[line]]) for line, in read("SELECT DISTINCT line FROM reach_nodes ORDER BY line"))
+    yield from (("day", *row) for row in read("SELECT day,service FROM days ORDER BY day,service"))
+    yield from (("node", *row) for row in read("SELECT station,line,stop FROM reach_nodes ORDER BY id"))
+    yield from (("path", *row) for row in read("SELECT a,b,hops FROM reach_paths ORDER BY id"))
+    yield from (("kind", *row) for row in read(
+        "SELECT DISTINCT train,text FROM departures JOIN labels ON kind=id ORDER BY train,text"))
+    yield from (("leg", *row) for row in read(
+        "SELECT depart,arrive,train,path,service,board,exit FROM reach_legs ORDER BY depart,train,seq"))
+
+
 def service_days(rows):
     days = defaultdict(set)
     for text, service in rows:
