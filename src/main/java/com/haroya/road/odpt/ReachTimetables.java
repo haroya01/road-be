@@ -24,7 +24,6 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 class ReachTimetables {
-  // JR東日本の時刻表は利用条件の確認が取れるまで入れない
   static final Set<String> OPERATORS =
       Set.of(
           "TokyoMetro",
