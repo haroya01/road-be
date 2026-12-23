@@ -140,6 +140,7 @@ record TrainLinks(int number, String line, List<String> path) {
     int votes = 0;
     for (var station : calls.entrySet()) {
       int at = path.indexOf(station.getKey());
+      if (at < 0) continue;
       for (var call : station.getValue()) {
         String target = call.destination() == null ? null : target(call.destination());
         if (target != null && path.contains(target))
@@ -277,6 +278,12 @@ record TrainLinks(int number, String line, List<String> path) {
       int arrive = depart + shortest.get(hop) * 60 - DWELL;
       legs.add(new Leg(from, to, depart, arrive, arrive, last.call().trainType()));
       break;
+    }
+    var shuttle = TrainRoute.shuttle(line);
+    if (legs.isEmpty() && shuttle != null) {
+      int depart = last.call().minute() * 60;
+      int arrive = depart + shuttle;
+      legs.add(new Leg(from, to, depart, arrive, arrive, last.call().trainType()));
     }
     return List.copyOf(legs);
   }

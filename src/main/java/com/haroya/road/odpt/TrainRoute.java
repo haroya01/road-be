@@ -8,19 +8,23 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.springframework.core.io.ClassPathResource;
 
 record TrainRoute(String line, String from, String to, String failure) {
+  private static final double SHUTTLE_SPEED = 30 / 3.6;
   private static final Set<String> HOPS = readHops();
 
   private static Set<String> readHops() {
+    return Set.copyOf(read("odpt-hops.tsv"));
+  }
+
+  private static List<String> read(String file) {
     try {
-      return new ClassPathResource("odpt-hops.tsv")
+      return new ClassPathResource(file)
           .getContentAsString(StandardCharsets.UTF_8)
           .lines()
           .filter(s -> !s.startsWith("#"))
-          .collect(Collectors.toUnmodifiableSet());
+          .toList();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
@@ -28,6 +32,8 @@ record TrainRoute(String line, String from, String to, String failure) {
 
   private static final Map<String, List<String>> PATHS = paths();
   private static final Map<String, String> DIRECTIONS = directions();
+  private static final Map<String, List<String>> TRUNKS = trunks();
+  private static final Map<String, Integer> SHUTTLES = shuttles();
 
   private static Map<String, List<String>> paths() {
     var graphs = new HashMap<String, Map<String, List<String>>>();
@@ -60,6 +66,34 @@ record TrainRoute(String line, String from, String to, String failure) {
     return Map.copyOf(result);
   }
 
+  private static Map<String, List<String>> trunks() {
+    var result = new HashMap<String, List<String>>();
+    for (String row : read("odpt-trunks.tsv")) {
+      var fields = row.split("\t", -1);
+      result.put(fields[0], List.of(fields[1].split(",", -1)));
+    }
+    return Map.copyOf(result);
+  }
+
+  private static Map<String, Integer> shuttles() {
+    var places = new HashMap<String, double[]>();
+    for (String row : read("flag-stations.tsv")) {
+      var fields = row.split("\t", -1);
+      places.put(
+          fields[0], new double[] {Double.parseDouble(fields[2]), Double.parseDouble(fields[3])});
+    }
+    var result = new HashMap<String, Integer>();
+    PATHS.forEach(
+        (line, path) -> {
+          if (path.size() != 2) return;
+          var a = places.get(path.getFirst());
+          var b = places.get(path.getLast());
+          double metres = Math.hypot(a[0] - b[0], a[1] - b[1]) / Math.cosh(a[1] / 6378137);
+          result.put(line, (int) Math.max(120, Math.ceil(metres / SHUTTLE_SPEED / 60) * 60));
+        });
+    return Map.copyOf(result);
+  }
+
   private static Map<String, String> directions() {
     var result = new HashMap<String, String>();
     PATHS.forEach(
@@ -75,7 +109,11 @@ record TrainRoute(String line, String from, String to, String failure) {
   }
 
   static List<String> path(String line) {
-    return PATHS.getOrDefault(line, List.of());
+    return PATHS.getOrDefault(line, TRUNKS.getOrDefault(line, List.of()));
+  }
+
+  static Integer shuttle(String line) {
+    return SHUTTLES.get(line);
   }
 
   static String direction(String line, String from, String to) {

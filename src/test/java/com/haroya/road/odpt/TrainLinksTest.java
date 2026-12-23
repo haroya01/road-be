@@ -231,6 +231,46 @@ class TrainLinksTest {
   }
 
   @Test
+  void aLineOfTwoStationsTakesItsRideFromTheDistance() {
+    var path = TrainRoute.path("d3257b2c74");
+    var end = new Destination("odpt.Station:Tobu.Daishi.Daishimae", path.getLast());
+    var calls = Map.of(path.getFirst(), List.of(new Call(600, "Local", end, "1", false)));
+    assertThat(new TrainLinks(7, "d3257b2c74", path).trains(Map.of("Outbound", copy(calls))))
+        .singleElement()
+        .satisfies(
+            train ->
+                assertThat(train.legs())
+                    .singleElement()
+                    .satisfies(
+                        leg -> {
+                          assertThat(leg.to()).isEqualTo(path.getLast());
+                          assertThat(leg.arrive() - leg.depart()).isBetween(120, 240);
+                        }));
+  }
+
+  @Test
+  void aBranchedLineFollowsItsTrunkAndIgnoresTheBranch() {
+    var path = TrainRoute.path("27cd783492");
+    for (int i = 1; i < path.size(); i++)
+      assertThat(TrainRoute.adjacent("27cd783492", path.get(i - 1), path.get(i))).isTrue();
+    var west = new Destination("odpt.Station:Tobu.Koizumi.NishiKoizumi", path.getLast());
+    var branch = new Destination("odpt.Station:Tobu.KoizumiBranch.HigashiKoizumi", "s002471");
+    var calls = new HashMap<String, List<Call>>();
+    for (int i = 0; i < 6; i++)
+      calls.put(path.get(i), List.of(new Call(600 + 3 * i, "Local", west, "1", false)));
+    calls.put("s002449", List.of(new Call(500, "Local", branch, "9", false)));
+    assertThat(new TrainLinks(7, "27cd783492", path).trains(Map.of("Outbound", copy(calls))))
+        .singleElement()
+        .satisfies(train -> assertThat(train.legs()).hasSize(5));
+  }
+
+  private static Map<String, List<Call>> copy(Map<String, List<Call>> calls) {
+    var copy = new HashMap<String, List<Call>>();
+    calls.forEach((station, list) -> copy.put(station, new ArrayList<>(list)));
+    return copy;
+  }
+
+  @Test
   void hannoIsVisitedInTheOrderTrainsStop() {
     var path = TrainRoute.path("25b1faa626");
     int hanno = path.indexOf("s002999");
