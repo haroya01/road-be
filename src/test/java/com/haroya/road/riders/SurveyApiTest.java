@@ -15,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,10 +26,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -50,6 +53,7 @@ class SurveyApiTest {
   @Autowired QueryContracts contracts;
   @Autowired Surveyors surveyors;
   @Autowired PhotoObjects objects;
+  @Autowired ApplicationContext context;
   private DeviceFixture devices;
   private RestClient client;
   private String token;
@@ -266,6 +270,38 @@ class SurveyApiTest {
             Map.of("kind", "field", "bytes", 40_000_001)))
       assertThat(call(HttpMethod.POST, "/api/me/recordings", wrong).getStatusCode().value())
           .isEqualTo(400);
+  }
+
+  @Test
+  void anyRiderWithAnAppPassSendsReportsUntilTheDayIsFull() throws Exception {
+    var body = Map.of("kind", "report", "bytes", 4);
+    assertThat(report(body, null).getStatusCode().value()).isEqualTo(401);
+    String pass = pass();
+    var upload = contracts.capture("report-open", () -> report(body, pass)).value();
+    assertThat(upload.getBody().path("name").asString()).endsWith(".report");
+    assertThat(URI.create(upload.getBody().path("url").asString()).getPath())
+        .contains("recordings/" + upload.getBody().path("name").asString());
+    assertThat(report(Map.of("kind", "photo", "bytes", 4), pass).getStatusCode().value())
+        .isEqualTo(400);
+    var full = Map.of("kind", "field", "bytes", 40_000_000);
+    for (int i = 0; i < 49; i++)
+      assertThat(report(full, pass).getStatusCode().value()).isEqualTo(200);
+    var refused = report(full, pass);
+    assertThat(refused.getStatusCode().value()).isEqualTo(429);
+    assertThat(refused.getBody().path("error").asString()).isEqualTo("report_limit");
+    clock.set(NOW.plus(1, ChronoUnit.DAYS));
+    assertThat(report(full, pass()).getStatusCode().value()).isEqualTo(200);
+  }
+
+  private String pass() {
+    Object issued = ReflectionTestUtils.invokeMethod(context.getBean("feedPasses"), "issue");
+    return ReflectionTestUtils.invokeMethod(issued, "pass");
+  }
+
+  private ResponseEntity<JsonNode> report(Object body, String pass) {
+    var request = client.post().uri("/api/reports");
+    if (pass != null) request.header("X-Feed-Pass", pass);
+    return request.body(body).retrieve().toEntity(JsonNode.class);
   }
 
   @Test
