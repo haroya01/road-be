@@ -300,7 +300,7 @@ class TrainLinksTest {
 
   @Test
   void everyPathFollowsTheTracksAndLeavesTheTrunkOnce() {
-    for (String line : List.of("6fef0d0c82", "27cd783492")) {
+    for (String line : List.of("6fef0d0c82", "27cd783492", "b8fbae068d")) {
       var paths = TrainRoute.paths(line);
       assertThat(paths).hasSize(2);
       for (var path : paths)
