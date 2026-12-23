@@ -74,7 +74,7 @@ def spellings(name):
 
 
 def heading(text):
-    return re.sub(r"[（(][^（()）]*線[）)]$", "", text)
+    return re.sub(r"([（(][^（()）]*線[）)]|\s+行き)$", "", text)
 
 
 class Network:

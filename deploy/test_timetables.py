@@ -155,6 +155,10 @@ class Fixture(unittest.TestCase):
 
 
 class ConvertTest(Fixture):
+    def test_a_destination_is_only_the_name(self):
+        self.assertEqual([convert.heading(text) for text in ("四番町(支線)", "琴電琴平 行き", "いの（朝倉 経由）", "行き先")],
+                         ["四番町", "琴電琴平", "いの（朝倉 経由）", "行き先"])
+
     def test_departures_follow_the_map(self):
         feed, db = self.converted(TRAM, TRAM_TRIPS, TRAM_STOPS)
         self.assertEqual(db.execute(DEPARTURES, ("2026-12-22",)).fetchall(), [
