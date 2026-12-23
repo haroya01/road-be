@@ -249,19 +249,65 @@ class TrainLinksTest {
   }
 
   @Test
-  void aBranchedLineFollowsItsTrunkAndIgnoresTheBranch() {
-    var path = TrainRoute.path("27cd783492");
-    for (int i = 1; i < path.size(); i++)
-      assertThat(TrainRoute.adjacent("27cd783492", path.get(i - 1), path.get(i))).isTrue();
-    var west = new Destination("odpt.Station:Tobu.Koizumi.NishiKoizumi", path.getLast());
-    var branch = new Destination("odpt.Station:Tobu.KoizumiBranch.HigashiKoizumi", "s002471");
-    var calls = new HashMap<String, List<Call>>();
-    for (int i = 0; i < 6; i++)
-      calls.put(path.get(i), List.of(new Call(600 + 3 * i, "Local", west, "1", false)));
-    calls.put("s002449", List.of(new Call(500, "Local", branch, "9", false)));
-    assertThat(new TrainLinks(7, "27cd783492", path).trains(Map.of("Outbound", copy(calls))))
-        .singleElement()
-        .satisfies(train -> assertThat(train.legs()).hasSize(5));
+  void aTrainFromTheBranchContinuesOnTheTrunk() {
+    String line = "6fef0d0c82";
+    var trunk = TrainRoute.path(line).reversed();
+    int fork = trunk.indexOf("s003479");
+    String before = trunk.get(fork - 1);
+    String next = trunk.get(fork + 1);
+    var north = new Destination("odpt.Station:Tobu.TobuSkytree.Far", trunk.getLast());
+    var asakusa = new Destination("odpt.Station:Tobu.TobuSkytree.Asakusa", trunk.getFirst());
+    var subway = new Destination("odpt.Station:TokyoMetro.Hanzomon.Shibuya", null);
+    var out =
+        Map.of(
+            "s003526",
+            List.of(new Call(600, "Express", north, "B1", false)),
+            before,
+            List.of(new Call(596, "Local", north, "A1", false)),
+            "s003479",
+            List.of(
+                new Call(599, "Local", north, "A1", false),
+                new Call(603, "Express", north, "B1", false)),
+            next,
+            List.of(
+                new Call(602, "Local", north, "A1", false),
+                new Call(606, "Express", north, "B1", false)));
+    var in =
+        Map.of(
+            next,
+            List.of(
+                new Call(700, "Local", asakusa, "A2", false),
+                new Call(710, "Express", subway, "B2", false)),
+            "s003479",
+            List.of(
+                new Call(703, "Local", asakusa, "A2", false),
+                new Call(713, "Express", subway, "B2", false)),
+            before,
+            List.of(new Call(706, "Local", asakusa, "A2", false)));
+    var trains = TrainLinks.all(7, line, Map.of("Outbound", copy(out), "Inbound", copy(in)));
+    assertThat(trains)
+        .extracting(
+            train -> train.first().number(),
+            train -> train.legs().getFirst().from(),
+            train -> train.legs().getLast().to())
+        .containsExactlyInAnyOrder(
+            tuple("A1", before, next),
+            tuple("B1", "s003526", next),
+            tuple("A2", next, before),
+            tuple("B2", next, "s003526"));
+    assertThat(trains).extracting(TrainLinks.Train::id).doesNotHaveDuplicates();
+  }
+
+  @Test
+  void everyPathFollowsTheTracksAndLeavesTheTrunkOnce() {
+    for (String line : List.of("6fef0d0c82", "27cd783492")) {
+      var paths = TrainRoute.paths(line);
+      assertThat(paths).hasSize(2);
+      for (var path : paths)
+        for (int i = 1; i < path.size(); i++)
+          assertThat(TrainRoute.adjacent(line, path.get(i - 1), path.get(i))).isTrue();
+      assertThat(paths.getLast()).filteredOn(paths.getFirst()::contains).hasSize(1);
+    }
   }
 
   private static Map<String, List<Call>> copy(Map<String, List<Call>> calls) {
@@ -291,7 +337,8 @@ class TrainLinksTest {
         .isNotEmpty()
         .allSatisfy(
             row -> {
-              if (!row[2].equals("-")) assertThat(TrainRoute.path(row[0])).contains(row[2]);
+              if (!row[2].equals("-"))
+                assertThat(TrainRoute.paths(row[0])).anyMatch(path -> path.contains(row[2]));
             });
   }
 }

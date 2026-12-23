@@ -187,6 +187,28 @@ class RunningTrainsTest {
   }
 
   @Test
+  void oneTrainIsToldFromEndToEndWhileItRuns() throws IOException {
+    load(List.of(700), List.of());
+    clock.set(Instant.parse("2026-12-22T02:49:00Z"));
+    var train = running().path("trains").path(0);
+    long id = train.path("id").asLong();
+    assertThat(train.path("legs").size()).isLessThan(7);
+    var course = get(TAMA + "/running/" + id).getBody();
+    assertThat(course.path("id").asLong()).isEqualTo(id);
+    assertThat(course.path("source").path("credit").asString()).isNotBlank();
+    assertThat(course.path("sections").size()).isEqualTo(1);
+    var section = course.path("sections").path(0);
+    assertThat(section.path("line").asString()).isEqualTo(TAMA);
+    assertThat(minutes(section, "depart")).startsWith(700, 702).hasSize(7);
+    assertThat(course.toString()).doesNotContain("SECRET");
+    assertThat(get(TAMA + "/running/" + id, null).getStatusCode().value()).isEqualTo(401);
+    assertThat(get(TAMA + "/running/1").getStatusCode().value()).isEqualTo(404);
+    assertThat(get("nowhere/running/" + id).getStatusCode().value()).isEqualTo(404);
+    clock.set(Instant.parse("2026-12-22T04:00:00Z"));
+    assertThat(get(TAMA + "/running/" + id).getStatusCode().value()).isEqualTo(404);
+  }
+
+  @Test
   void waitsFiveMinutesBeforeTheFirstStationAndLooksTwentyMinutesAhead() throws IOException {
     load(List.of(720), List.of(720));
     clock.set(NOON.minusSeconds(301));

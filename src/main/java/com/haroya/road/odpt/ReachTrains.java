@@ -26,7 +26,7 @@ final class ReachTrains {
   }
 
   private final List<Section> sections = new ArrayList<>();
-  private final Map<String, Map<String, Integer>> places = new HashMap<>();
+  private final Map<List<String>, Map<String, Integer>> places = new IdentityHashMap<>();
 
   void add(String operator, String line, List<Train> trains) {
     for (var train : trains)
@@ -54,10 +54,14 @@ final class ReachTrains {
   }
 
   private int path(ReachGraph.Builder graph, String line, Leg leg) {
-    var order = TrainRoute.path(line);
+    var order =
+        TrainRoute.paths(line).stream()
+            .filter(path -> path.contains(leg.from()) && path.contains(leg.to()))
+            .findFirst()
+            .orElseThrow();
     var index =
         places.computeIfAbsent(
-            line,
+            order,
             k -> {
               var map = new HashMap<String, Integer>();
               for (int i = 0; i < order.size(); i++) map.put(order.get(i), i);

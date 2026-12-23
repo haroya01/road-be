@@ -28,6 +28,11 @@ class LineController {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(relay.history(id));
   }
 
+  @GetMapping("/{id}/running/{train}")
+  ResponseEntity<RunningTrains.Course> course(@PathVariable String id, @PathVariable long train) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(trains.course(id, train));
+  }
+
   @GetMapping("/{id}/running")
   ResponseEntity<RunningTrains.Running> running(@PathVariable String id) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(trains.running(id));

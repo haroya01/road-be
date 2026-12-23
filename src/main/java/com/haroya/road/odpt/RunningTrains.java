@@ -50,6 +50,20 @@ class RunningTrains {
       Instant validUntil,
       List<Train> trains) {}
 
+  record Section(String line, @Nullable String trainType, List<TrainLinks.Leg> legs) {}
+
+  record Course(
+      long id,
+      LocalDate serviceDay,
+      boolean estimated,
+      @Nullable Source source,
+      @Nullable String destination,
+      List<Section> sections) {}
+
+  private record Table(@Nullable Source source, List<Train> trains) {
+    private static final Table NONE = new Table(null, List.of());
+  }
+
   private record Key(String line, String day, @Nullable Instant fetchedAt) {}
 
   private record Linked(@Nullable String credit, List<Train> trains) {}
@@ -79,35 +93,70 @@ class RunningTrains {
   }
 
   Running running(String line) {
-    var operator =
-        operators.stream()
-            .filter(op -> op.lines().contains(line))
-            .findFirst()
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found"));
+    var operator = operator(line);
     Instant now = clock.instant();
     var day = ServiceDay.at(now);
-    Source source = null;
-    var trains = List.<Train>of();
-    if (OPERATORS.contains(operator.id()) && allowed(operator)) {
-      var fetchedAt = fetchedAt(operator);
-      var table =
-          linked.get(
-              new Key(line, day.separate(), fetchedAt), () -> load(operator, line, day, now));
-      if (table.credit() != null && allowed(operator)) {
-        source = new Source(table.credit(), fetchedAt);
-        trains = near(table.trains(), day.second(now));
-      }
-    }
+    var table = table(line, day, now);
+    var trains = near(table.trains(), day.second(now));
     var validUntil = now.plus(LIFETIME);
     if (operator.challenge() && now.isBefore(end)) validUntil = FeedTime.earlier(end, validUntil);
     return new Running(
         line,
         day.date(),
         true,
-        source,
+        table.source(),
         now.truncatedTo(ChronoUnit.SECONDS),
         validUntil.truncatedTo(ChronoUnit.SECONDS),
         trains);
+  }
+
+  Course course(String line, long id) {
+    Instant now = clock.instant();
+    var day = ServiceDay.at(now);
+    operator(line);
+    var table = table(line, day, now);
+    var train =
+        table.trains().stream()
+            .filter(t -> t.id() == id && !near(List.of(t), day.second(now)).isEmpty())
+            .findFirst()
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found"));
+    var parts =
+        ThroughTrain.parts(
+            new ThroughTrain.Part(line, train),
+            station ->
+                TrainRoute.lines(station).stream()
+                    .filter(lines::contains)
+                    .flatMap(
+                        other ->
+                            table(other, day, now).trains().stream()
+                                .map(t -> new ThroughTrain.Part(other, t)))
+                    .toList());
+    return new Course(
+        id,
+        day.date(),
+        true,
+        table.source(),
+        train.destination(),
+        parts.stream()
+            .map(p -> new Section(p.line(), p.train().trainType(), p.train().legs()))
+            .toList());
+  }
+
+  private Operator operator(String line) {
+    return operators.stream()
+        .filter(op -> op.lines().contains(line))
+        .findFirst()
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found"));
+  }
+
+  private Table table(String line, ServiceDay day, Instant now) {
+    var operator = operator(line);
+    if (!OPERATORS.contains(operator.id()) || !allowed(operator)) return Table.NONE;
+    var fetchedAt = fetchedAt(operator);
+    var table =
+        linked.get(new Key(line, day.separate(), fetchedAt), () -> load(operator, line, day, now));
+    if (table.credit() == null || !allowed(operator)) return Table.NONE;
+    return new Table(new Source(table.credit(), fetchedAt), table.trains());
   }
 
   private boolean allowed(Operator operator) {
@@ -137,8 +186,7 @@ class RunningTrains {
             .addAll(calls(table));
       }
     }
-    var trains =
-        new TrainLinks(lines.indexOf(line), line, TrainRoute.path(line)).trains(directions);
+    var trains = TrainLinks.all(lines.indexOf(line), line, directions);
     var until = day.date().plusDays(1).atTime(3, 0).atZone(ServiceDay.TOKYO).toInstant();
     return new FeedCache.Entry<>(new Linked(credit, trains), credit == null ? now : until);
   }
