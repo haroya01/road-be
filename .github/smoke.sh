@@ -18,7 +18,7 @@ services:
       - mysql:/var/lib/mysql
   proxy:
     ports: !override ["127.0.0.1::443", "127.0.0.1::8443"]
-    volumes: !override ["${STATE}/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    volumes: !override ["${STATE}/Caddyfile:/etc/caddy/Caddyfile:ro", "./site:/srv/site:ro"]
     command: !override ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
 volumes:
   mysql:
@@ -72,4 +72,4 @@ site() {
 }
 site /timetables | grep -F '<h1>実測の時刻データ</h1>'
 site /timetables.csv | grep -F 'operator,line,line_id'
-site /privacy | grep -F 'プライバシーポリシー' >/dev/null
+site /privacy | grep -F '<h1>プライバシーポリシー</h1>'
