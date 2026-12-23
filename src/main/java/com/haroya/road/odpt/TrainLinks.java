@@ -34,7 +34,13 @@ record TrainLinks(int number, String line, List<String> path) {
   record Leg(
       String from, String to, int depart, int arrive, int leave, @JsonIgnore String trainType) {}
 
-  record Train(long id, String trainType, String destination, List<Leg> legs) {}
+  record Train(
+      long id,
+      String trainType,
+      String destination,
+      List<Leg> legs,
+      @JsonIgnore Call first,
+      @JsonIgnore Call last) {}
 
   private record Service(String number, String trainType, String destination) {
     Service(Call call) {
@@ -98,7 +104,9 @@ record TrainLinks(int number, String line, List<String> path) {
                 FIRST_ID + slot + same * LINES * 2 * STATIONS * DAY,
                 first.call().trainType(),
                 destination == null ? null : destination.stationId(),
-                legs));
+                legs,
+                first.call(),
+                run.getLast().call()));
       }
     }
     return List.copyOf(trains);

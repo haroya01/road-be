@@ -260,7 +260,38 @@ class BuildTest(Fixture):
             ("海岸鉄道", "海岸鉄道株式会社", BY, START, END, "海岸線", TRAM["page"], None),
             ("市電", "市交通局", BY, START, END, "市電 時刻表", TRAM["page"], TRAM["homepage"])])
         self.assertEqual(sorted(path.name for path in self.state.iterdir()),
-                         sorted([f"{manifest['version']}.sqlite.gz", "current.json", "raw"]))
+                         sorted([f"{manifest['version']}.sqlite.gz", f"{manifest['version']}.reach.gz", "current.json", "raw"]))
+
+    def test_the_reach_file_says_the_same_as_the_database(self):
+        version = self.run_builder(TRAM, COAST)["version"]
+        db = self.database(version)
+        rows = [line.split("\t") for line in
+                gzip.decompress((self.state / f"{version}.reach.gz").read_bytes()).decode().splitlines()]
+        kinds = [row[0] for row in rows]
+        self.assertEqual(list(dict.fromkeys(kinds)), ["source", "line", "day", "node", "path", "leg"])
+        found = {kind: [tuple(row[1:]) for row in rows if row[0] == kind] for kind in kinds}
+        self.assertEqual([row[0] for row in found["source"]], ["市交通局", "海岸鉄道株式会社"])
+        self.assertEqual(dict(found["line"])["coast"], "1")
+        self.assertEqual(dict(found["line"])["tram"], "0")
+        for kind, query in {
+            "day": "SELECT day,service FROM days",
+            "node": "SELECT station,line,stop FROM reach_nodes",
+            "path": "SELECT a,b,hops FROM reach_paths",
+            "leg": "SELECT depart,arrive,train,path,service,board,exit FROM reach_legs",
+        }.items():
+            self.assertEqual(sorted(found[kind]), sorted(tuple(map(str, row)) for row in db.execute(query)), kind)
+        for table, kind in (("reach_nodes", "node"), ("reach_paths", "path")):
+            self.assertEqual([number for number, in db.execute(f"SELECT id FROM {table} ORDER BY id")],
+                             list(range(len(found[kind]))))
+        departures = [int(row[0]) for row in found["leg"]]
+        self.assertEqual(departures, sorted(departures))
+
+    def test_a_missing_reach_file_is_written_again(self):
+        path = self.state / f"{self.run_builder(TRAM, COAST)['version']}.reach.gz"
+        content = path.read_bytes()
+        path.unlink()
+        self.run_builder(TRAM, COAST)
+        self.assertEqual(path.read_bytes(), content)
 
     def test_operators_never_share_a_service_or_a_train(self):
         db = self.database(self.run_builder(TRAM, COAST)["version"])
@@ -368,7 +399,7 @@ class BuildTest(Fixture):
             self.serve("coast", trips, COAST_STOPS)
             versions.append(self.run_builder(TRAM, COAST)["version"])
         self.assertEqual({path.name for path in self.state.glob("*.gz")},
-                         {f"{version}.sqlite.gz" for version in versions[1:]})
+                         {f"{version}.{kind}.gz" for version in versions[1:] for kind in ("sqlite", "reach")})
 
 
 class DownloadTest(unittest.TestCase):
