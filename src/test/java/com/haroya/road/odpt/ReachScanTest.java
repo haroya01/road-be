@@ -137,4 +137,34 @@ class ReachScanTest {
     assertThat(track.outbound()).isEqualTo(at(21, 0));
     assertThat(track.roundTrip()).isEqualTo(at(20, 0));
   }
+
+  @Test
+  void theUsualWayIsTheFewestChangesThatWorkMostOfTheDay() {
+    ride("red", "a", at(6, 0), "c", at(6, 50));
+    for (int hour = 7; hour < 23; hour++) {
+      ride("red", "a", at(hour, 0), "b", at(hour, 20));
+      ride("red", "b", at(hour, 30), "c", at(hour, 50));
+    }
+    ride("red", "a", at(23, 0), "d", at(23, 5));
+    ride("red", "d", at(23, 15), "b", at(23, 30));
+    ride("red", "b", at(23, 40), "c", at(23, 59));
+    var places = from("a", "a", at(5, 0), 0, 0).stations();
+    assertThat(places.get("c").usualChanges()).isEqualTo(1);
+    assertThat(places.get("c").usualLast()).isEqualTo(at(22, 0));
+    assertThat(places.get("c").outbound()).isEqualTo(at(23, 0));
+    assertThat(places.get("b").usualChanges()).isZero();
+    assertThat(places.get("a").usualLast()).isNull();
+  }
+
+  @Test
+  void theLastDirectTrainEndsBeforeTheLastWayWithAChange() {
+    for (int hour = 6; hour < 23; hour++) ride("odakyu", "a", at(hour, 0), "c", at(hour, 40));
+    ride("odakyu", "a", at(23, 0), "b", at(23, 20));
+    ride("odakyu", "b", at(23, 30), "c", at(23, 55));
+    var place = from("a", "a", at(22, 30), 0, 0).stations().get("c");
+    assertThat(place.arrival()).isEqualTo(at(23, 55));
+    assertThat(place.changes()).isEqualTo(1);
+    assertThat(place.usualChanges()).isZero();
+    assertThat(place.usualLast()).isEqualTo(at(22, 0));
+  }
 }

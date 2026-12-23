@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 final class ReachScan {
   private static final int LIMIT = ReachGraph.LIMIT;
   private static final int NEVER = Integer.MAX_VALUE;
+  private static final int ROUNDS = 5;
 
   enum Light {
     NIGHT,
@@ -39,7 +40,9 @@ final class ReachScan {
       @Nullable Integer spare,
       @Nullable Closure closure,
       @Nullable Integer outbound,
-      @Nullable Integer roundTrip) {}
+      @Nullable Integer roundTrip,
+      @Nullable Integer usualChanges,
+      @Nullable Integer usualLast) {}
 
   record Track(
       Light light,
@@ -49,6 +52,8 @@ final class ReachScan {
 
   record Result(
       int next, Set<String> lines, Map<String, Place> stations, Map<String, Track> tracks) {}
+
+  record Usual(int[] changes, int[] last) {}
 
   private static final class Best {
     Light light = Light.NIGHT;
@@ -93,10 +98,19 @@ final class ReachScan {
   private final int[] pathArrival;
   private final int[] passedFrom;
   private final int[] passedBy;
+  private final @Nullable Usual usual;
   private int next = LIMIT;
 
-  private ReachScan(ReachGraph graph, int origin, int home, int time, int dwell, int access) {
+  private ReachScan(
+      ReachGraph graph,
+      int origin,
+      int home,
+      int time,
+      int dwell,
+      int access,
+      @Nullable Usual usual) {
     this.graph = graph;
+    this.usual = usual;
     this.origin = origin;
     this.home = home;
     this.time = time;
@@ -130,6 +144,23 @@ final class ReachScan {
   }
 
   static Result of(ReachGraph graph, String origin, String home, int time, int dwell, int access) {
+    return of(graph, origin, home, time, dwell, access, usual(graph, origin));
+  }
+
+  static @Nullable Usual usual(ReachGraph graph, String origin) {
+    Integer from = graph.stationIndex.get(origin);
+    if (from == null || !graph.served[graph.platforms[from][0]]) return null;
+    return new ReachScan(graph, from, from, 0, 0, 0, null).usual();
+  }
+
+  static Result of(
+      ReachGraph graph,
+      String origin,
+      String home,
+      int time,
+      int dwell,
+      int access,
+      @Nullable Usual usual) {
     var empty = new Result(LIMIT, Set.of(), Map.of(), Map.of());
     Integer from = graph.stationIndex.get(origin);
     if (from == null) return empty;
@@ -139,7 +170,7 @@ final class ReachScan {
     Integer back = graph.stationIndex.get(home);
     if (back == null || graph.component[graph.platforms[back][0]] != graph.component[start])
       return new Result(LIMIT, lines, Map.of(), Map.of());
-    var scan = new ReachScan(graph, from, back, time, dwell, access);
+    var scan = new ReachScan(graph, from, back, time, dwell, access, usual);
     scan.back();
     scan.profile();
     scan.ride();
@@ -223,6 +254,54 @@ final class ReachScan {
     }
   }
 
+  private Usual usual() {
+    int[] changes = filled(graph.stations.size(), -1);
+    int[] latest = filled(graph.stations.size(), -1);
+    int[][] last = new int[ROUNDS][];
+    int[][] hours = new int[ROUNDS][graph.stations.size()];
+    int[] pending = filled(graph.size(), -1);
+    for (int round = 0; round < ROUNDS; round++) {
+      last[round] = filled(graph.stations.size(), -1);
+      int[] following = round + 1 < ROUNDS ? filled(graph.size(), -1) : null;
+      within(pending, following, last[round], hours[round]);
+      if (following != null) pending = following;
+    }
+    for (int station = 0; station < graph.stations.size(); station++) {
+      int all = Integer.bitCount(hours[ROUNDS - 1][station]);
+      if (all == 0 || station == origin) continue;
+      int round = 0;
+      while (Integer.bitCount(hours[round][station]) * 2 < all) round++;
+      changes[station] = round;
+      latest[station] = last[round][station];
+    }
+    return new Usual(changes, latest);
+  }
+
+  private void within(int[] pending, int @Nullable [] following, int[] last, int[] hours) {
+    int[] started = filled(graph.kinds.length, -1);
+    int[] waiting = filled(nodes, -1);
+    for (int leg = 0; leg < graph.size(); leg++) {
+      var path = graph.paths[graph.path[leg]];
+      if (graph.arrive[leg] >= LIMIT || !covered(path.a())) continue;
+      int train = graph.train[leg];
+      if (graph.board(leg)) {
+        waiting[path.a()] = Math.max(waiting[path.a()], pending[leg]);
+        int start = station(path.a()) == origin ? graph.depart[leg] : waiting[path.a()];
+        started[train] = Math.max(started[train], start);
+      }
+      int start = started[train];
+      if (!graph.exit(leg) || start < 0) continue;
+      int station = station(path.b());
+      last[station] = Math.max(last[station], start);
+      hours[station] |= 1 << start / 3600;
+      if (following == null) continue;
+      for (int node : near(path.b())) {
+        int next = graph.nextBoarding(node, graph.arrive[leg] + graph.walk(path.b(), node));
+        if (next >= 0) following[next] = Math.max(following[next], start);
+      }
+    }
+  }
+
   private void ride() {
     int[] aboard = filled(graph.kinds.length, -1);
     for (int node : graph.platforms[origin]) {
@@ -299,7 +378,9 @@ final class ReachScan {
               known(best.spare),
               best.light == Light.NIGHT ? closure(station, out, ended) : null,
               known(out),
-              known(both)));
+              known(both),
+              usual == null ? null : known(usual.changes()[station]),
+              usual == null ? null : known(usual.last()[station])));
     }
     return places;
   }
