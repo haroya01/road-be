@@ -2,6 +2,7 @@ package com.haroya.road.flag;
 
 import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
+import com.haroya.road.flag.api.FlagErasure;
 import com.haroya.road.flag.api.FlagReview;
 import com.haroya.road.moderation.api.BlockList;
 import com.haroya.road.moderation.api.ReportIntake;
@@ -18,6 +19,7 @@ class FlagAccess {
   private final ReportIntake reports;
   private final FlagReview review;
   private final DeviceLifecycle lifecycle;
+  private final FlagErasure erasure;
 
   FlagAccess(
       DeviceLifecycle lifecycle,
@@ -25,7 +27,9 @@ class FlagAccess {
       BlockList blocks,
       FlagReceiptRepository receipts,
       ReportIntake reports,
-      FlagReview review) {
+      FlagReview review,
+      FlagErasure erasure) {
+    this.erasure = erasure;
     this.lifecycle = lifecycle;
     this.review = review;
     this.photos = photos;
@@ -53,5 +57,11 @@ class FlagAccess {
     }
     if (report && reports.accept(viewer, ReportIntake.Kind.FLAG, Long.toString(flag), null, note))
       review.setHidden(flag, true);
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  void delete(UUID author, long flag) {
+    lifecycle.requireActive(author);
+    if (!erasure.erase(author, flag)) throw FlagError.NOT_FOUND.exception();
   }
 }
