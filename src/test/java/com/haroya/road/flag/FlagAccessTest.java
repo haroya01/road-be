@@ -8,6 +8,7 @@ import com.haroya.road.common.ApiException;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.flag.api.FlagReview;
 import com.haroya.road.moderation.api.ReportIntake;
+import com.haroya.road.storage.api.PhotoObjects;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.RequestOutput;
@@ -45,6 +46,7 @@ import tools.jackson.databind.JsonNode;
 @IntegrationTest
 class FlagAccessTest {
   @Autowired TestS3 s3;
+  @Autowired PhotoObjects objects;
   @Autowired JdbcTemplate jdbc;
   @Autowired FlagRepository flags;
   @MockitoSpyBean FlagReview review;
@@ -497,6 +499,68 @@ class FlagAccessTest {
     }
     assertThat(hidden()).isTrue();
     assertThat(notes()).containsExactly("first");
+  }
+
+  @Test
+  void onlyTheAuthorDeletesTheirFlagAndItLeavesEveryShelf() throws Exception {
+    receive(reader, 2L);
+    long other = plant(jpeg);
+    String key = photoKey();
+    assertThat(delete(new User(null, null, null), flag).getStatusCode().value()).isEqualTo(401);
+    var denied = contracts.capture("flag-delete-missing", () -> delete(reader, flag)).value();
+    assertThat(denied.getStatusCode().value()).isEqualTo(404);
+    assertThat(denied.getBody().path("error").asString()).isEqualTo("not_found");
+    image(photo(reader, flag));
+    noContent(contracts.capture("flag-delete", () -> delete(author, flag)).value());
+    missing(photo(author, flag));
+    missing(photo(reader, flag));
+    assertThat(objects.list(key)).isEmpty();
+    assertThat(rows("people_flags", "id") + rows("flag_receipts", "flag")).isZero();
+    assertThat(rows("flag_photos", "flag")).isZero();
+    assertThat(delete(author, flag).getStatusCode().value()).isEqualTo(404);
+    image(photo(author, other));
+  }
+
+  @Test
+  void deletingAReportedFlagKeepsWhatWasReported() throws Exception {
+    receive(reader, 2L);
+    noContent(hide(reader, true, "note"));
+    String key = photoKey();
+    noContent(contracts.capture("flag-delete-reported", () -> delete(author, flag)).value());
+    assertThat(
+            jdbc.queryForMap(
+                "select body,object_key from case_evidence join moderation_cases using(case_number) where kind='flag' and target=?",
+                Long.toString(flag)))
+        .containsEntry("body", "title\nbody")
+        .containsEntry("object_key", key);
+    assertThat(objects.get(key)).hasValue(jpeg);
+    jdbc.update(
+        "delete e from case_evidence e join moderation_cases c using(case_number) where c.kind='flag' and c.target=?",
+        Long.toString(flag));
+    objects.delete(key);
+  }
+
+  @Test
+  void aHiddenFlagStaysForReview() throws Exception {
+    setHidden(true);
+    assertThat(delete(author, flag).getStatusCode().value()).isEqualTo(404);
+    assertThat(rows("people_flags", "id")).isEqualTo(1);
+  }
+
+  private String photoKey() {
+    return jdbc.queryForObject(
+        "select object_key from flag_photos where flag=?", String.class, flag);
+  }
+
+  private int rows(String table, String column) {
+    return jdbc.queryForObject(
+        "select count(*) from " + table + " where " + column + "=?", Integer.class, flag);
+  }
+
+  private ResponseEntity<JsonNode> delete(User user, long id) {
+    var request = client.delete().uri("/api/flags/{id}", id);
+    if (user.token() != null) request.headers(h -> h.setBearerAuth(user.token()));
+    return request.retrieve().toEntity(JsonNode.class);
   }
 
   private boolean hidden() {
