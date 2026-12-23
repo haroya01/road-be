@@ -310,6 +310,45 @@ class TrainLinksTest {
     }
   }
 
+  @Test
+  void railwaysOfOneLineWithOppositeDirectionNamesAreOneTrain() {
+    String line = "a82a9e1f92";
+    var path = TrainRoute.path(line);
+    int tokyo = path.indexOf("s003766");
+    int step = path.indexOf("s004173") > tokyo ? 1 : -1;
+    String before = path.get(tokyo - step);
+    String next = path.get(tokyo + step);
+    var chiba = new Destination("odpt.Station:JR-East.Sobu.Chiba", "s004173");
+    var south = new Destination("odpt.Station:JR-East.Yokosuka.South", path.get(tokyo - 2 * step));
+    var trains =
+        TrainLinks.all(
+            7,
+            line,
+            Map.of(
+                "Yokosuka\tInbound",
+                copy(Map.of(before, List.of(new Call(600, "Local", chiba, "1028S", false)))),
+                "Yokosuka\tOutbound",
+                copy(
+                    Map.of(
+                        "s003766",
+                        List.of(new Call(620, "Local", south, "1115S", true)),
+                        before,
+                        List.of(new Call(623, "Local", south, "1115S", false)))),
+                "SobuRapid\tOutbound",
+                copy(
+                    Map.of(
+                        "s003766",
+                        List.of(new Call(604, "Rapid", chiba, "1029F", false)),
+                        next,
+                        List.of(new Call(606, "Rapid", chiba, "1029F", false))))));
+    assertThat(trains)
+        .extracting(
+            train -> train.legs().getFirst().from(),
+            train -> train.legs().getLast().to(),
+            train -> train.legs().size())
+        .containsExactlyInAnyOrder(tuple(before, next, 2), tuple("s003766", before, 1));
+  }
+
   private static Map<String, List<Call>> copy(Map<String, List<Call>> calls) {
     var copy = new HashMap<String, List<Call>>();
     calls.forEach((station, list) -> copy.put(station, new ArrayList<>(list)));
