@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.core.io.ClassPathResource;
 
 record TrainRoute(String line, String from, String to, String failure) {
@@ -76,6 +77,19 @@ record TrainRoute(String line, String from, String to, String failure) {
 
   static List<String> path(String line) {
     return PATHS.getOrDefault(line, List.of());
+  }
+
+  private static final Map<String, Set<String>> LINES =
+      HOPS.stream()
+          .map(hop -> hop.split("\t", -1))
+          .flatMap(p -> Stream.of(Map.entry(p[1], p[0]), Map.entry(p[2], p[0])))
+          .collect(
+              Collectors.groupingBy(
+                  Map.Entry::getKey,
+                  Collectors.mapping(Map.Entry::getValue, Collectors.toUnmodifiableSet())));
+
+  static Set<String> lines(String station) {
+    return LINES.getOrDefault(station, Set.of());
   }
 
   static String direction(String line, String from, String to) {
