@@ -201,5 +201,34 @@
       {"from": "2027-02-11", "to": "2027-02-11"},
       {"from": "2027-02-23", "to": "2027-02-23"}
     ]
+  },
+  {
+    "key": "kotoden",
+    "operator": "高松琴平電気鉄道",
+    "url": "https://www.kotoden.co.jp/publichtm/gtfs/gtfsdata/gtfs_kd.zip",
+    "credit": "高松琴平電気鉄道株式会社",
+    "title": "ことでん 電車データ（GTFS）",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://www.kotoden.co.jp/publichtm/gtfs/index.html",
+    "terms": "https://www.kotoden.co.jp/publichtm/gtfs/index.html",
+    "until": "2027-02-19",
+    "holidays": [
+      {"from": "2026-11-03", "to": "2026-11-03"},
+      {"from": "2026-11-23", "to": "2026-11-23"},
+      {"from": "2026-12-30", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"}
+    ]
+  },
+  {
+    "key": "yuirail",
+    "operator": "沖縄都市モノレール",
+    "url": "https://api3.ottop.org/download/gtfs/ooXuXei4op7y/4360001000447",
+    "credit": "OTTOP・沖縄都市モノレール株式会社",
+    "title": "沖縄都市モノレール GTFSデータ",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://www.ottop.org/gtfs-opendata",
+    "terms": "https://www.ottop.org/gtfs-opendata",
+    "stated": "ed03df_48bfea864e684299b4156482e08bd483.pdf"
   }
 ]
