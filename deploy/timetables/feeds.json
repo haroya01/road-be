@@ -293,5 +293,17 @@
       {"from": "2027-02-11", "to": "2027-02-11"},
       {"from": "2027-02-23", "to": "2027-02-23"}
     ]
+  },
+  {
+    "key": "toyama",
+    "operator": "富山地方鉄道",
+    "url": "https://api.gtfs-data.jp/v2/organizations/chitetsu/feeds/chitetsushinaidensha/files/feed.zip?rid=current",
+    "credit": "富山地方鉄道株式会社",
+    "title": "富山地方鉄道市内電車",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "page": "https://gtfs-data.jp/search",
+    "terms": "https://api.gtfs-data.jp/v2/organizations/chitetsu/feeds/chitetsushinaidensha",
+    "withdrawn": [{"from": "2026-12-31", "to": "2027-01-01"}],
+    "holidays": [{"from": "2026-12-30", "to": "2026-12-30"}]
   }
 ]

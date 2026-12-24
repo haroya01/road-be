@@ -725,7 +725,7 @@ class ConfigurationTest(unittest.TestCase):
         feeds = {feed["operator"]: feed for feed in build.load_feeds(ROOT / "timetables/feeds.json", self.railmap)}
         self.assertEqual(set(feeds), {"都営", "とさでん交通", "弘南鉄道", "山形鉄道", "明知鉄道", "伊勢鉄道", "熊本市", "熊本電気鉄道",
                                       "豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "万葉線", "神戸市営", "名古屋市営",
-                                      "高松琴平電気鉄道", "沖縄都市モノレール", "京都市営", "仙台市地下鉄"})
+                                      "高松琴平電気鉄道", "沖縄都市モノレール", "京都市営", "仙台市地下鉄", "富山地方鉄道"})
         # The first two ask for a link to the operator's own site.
         self.assertEqual({name for name, feed in feeds.items() if "homepage" in feed}, {"豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "神戸市営"})
         self.assertEqual([file["title"] for file in feeds["福岡市地下鉄"]["files"]], ["空港線・箱崎線時刻表全駅版", "七隈線時刻表全駅版"])
