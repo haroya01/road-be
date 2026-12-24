@@ -60,13 +60,15 @@ def load_feeds(path, railmap):
                 raise ValueError(f"files {feed['key']}")
             for file in feed["files"]:
                 link = urlsplit(file["url"])
-                if file.keys() - {"service", "post"} != {"title", "url"} or not file["title"].strip() \
+                if file.keys() - {"service", "post", "fixes", "running"} != {"title", "url"} or not file["title"].strip() \
                         or file.get("service", "平日") not in columns.WEEKS \
+                        or not set(file.get("running", {}).values()) <= {None, *columns.WEEKS} \
                         or (link.scheme, link.hostname) != ("https", url.hostname):
                     raise ValueError(f"files {feed['key']}")
-        if feed.get("form", "boards") not in ("boards", "rows") or ("form" in feed and "files" not in feed) \
+        if feed.get("form", "boards") not in ("boards", "rows", "linkdata") or ("form" in feed and "files" not in feed) \
                 or (feed.get("form") == "rows" and any("service" not in file for file in feed["files"])) \
-                or ("beyond" in feed and feed.get("form") != "rows"):
+                or ("beyond" in feed and feed.get("form") not in ("rows", "linkdata")) \
+                or (feed.get("form") != "linkdata" and any({"fixes", "running"} & file.keys() for file in feed.get("files", ()))):
             raise ValueError(f"form {feed['key']}")
         for text in [feed.get("until"), feed.get("from")] + [
                 row[end] for name in ("withdrawn", "holidays") for row in feed.get(name, []) for end in ("from", "to")]:

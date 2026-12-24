@@ -661,6 +661,65 @@ class WorkbookTest(Fixture):
             with self.subTest(text), self.assertRaisesRegex(ValueError, reason):
                 list(columns.rowed(path, 1, "平日", ()))
 
+    def linked(self, *rows, heads=()):
+        path = self.base / "linked.xlsx"
+        heads = heads or ("行き先", "種別", "一番町_発", "中央_着", "四番町_着", "四番町_発", "中央_発", "三ヶ町_着", "隣の駅_着", "備考")
+        modern(path, {"LinkTable": [["#LINK"], ["#property", "列車番号", *heads], ["#object_type_xsd", "string"],
+                                    *([float(i), *row] for i, row in enumerate(rows, 1)), [None]]})
+        return path
+
+    def test_named_columns_are_published_like_a_feed(self):
+        holiday = "土休日及び12/29～1/3"
+        self.sources["linked.xlsx"] = self.linked(
+            [600.0, "駅経由三ヶ町", "普通", at(6, 0), at(6, 3), at(6, 8), at(6, 12), at(6, 15), at(6, 20), None, "福井駅経由"],
+            ["700Ｋ", "隣の駅（平日）", "急行", " 7:00", "→", None, None, "7:03", at(7, 7), at(7, 9), "平日は「隣の駅行き」"],
+            ["700Ｋ", "四番町（土休日等）", "急行", at(7, 0), at(7, 3), at(7, 8), None, None, None, None, holiday + "は「四番町駅行き」"],
+            [800.0, "三ヶ町", "普通", at(8, 0), at(8, 3), at(8, 8), at(8, 12), at(8, 15), at(38, 20), None,
+             holiday + "運休(一番町－四番町間)"],
+            [900.0, "三ヶ町", "普通", at(9, 0), None, None, None, at(8, 3), at(9, 7), None, holiday + "運休"],
+            [1000.0, "三ヶ町", "急行", at(10, 0), None, None, None, at(10, 3), at(10, 7), None, "運転日注意"],
+            [2359.0, "三ヶ町", "普通", at(23, 59), None, None, None, 0.0, at(0, 4), None, holiday + "運休"])
+        file = {"title": "市電", "url": "https://example.invalid/linked.xlsx", "running": {"900": None, "2359": "毎日"},
+                "fixes": [["800", "三ヶ町_着", "38:20", "8:20"], ["600", "一番町_発", "5:59", "6:01"]]}
+        config = {**BOOK, "url": file["url"], "files": [file], "form": "linkdata", "beyond": ["隣の駅"], "stations": {"中央": "b"}}
+        manifest = self.run_builder(config)
+        self.assertEqual(manifest["sources"][0]["files"], [{"title": "市電", "url": file["url"]}])
+        db = self.database(manifest["version"])
+        read = lambda day: [(row[0], columns.clock(row[2])[:5], row[3], row[4]) for row in db.execute(DEPARTURES, (day,))]
+        daily = [("a", "06:00", "三ヶ町", "b"), ("d", "06:12", "三ヶ町", "b"), ("b", "06:15", "三ヶ町", "c")]
+        last = [("a", "23:59", "三ヶ町", "b"), ("b", "24:00", "三ヶ町", "c")]
+        late = [("d", "08:12", "三ヶ町", "b"), ("b", "08:15", "三ヶ町", "c")]
+        self.assertEqual(read("2026-12-24"), daily + [("a", "07:00", "隣の駅", "b"), ("b", "07:03", "隣の駅", "c"),
+                                                      ("a", "08:00", "三ヶ町", "b")] + late + last)
+        self.assertEqual(read("2026-12-30"), daily + [("a", "07:00", "四番町", "b")] + late + last)
+
+    def test_each_railway_keeps_its_own_part_of_a_through_train(self):
+        rows = [["7Ｒ", "四番町", "普通", at(7, 0), None, None, None, at(7, 3), None, None, None],
+                ["8", "三ヶ町", "普通", at(8, 0), None, None, None, at(8, 3), at(8, 7), at(8, 9), None]]
+        path = self.linked(*rows, ["9", "役場", "普通", None, None, None, None, None, None, at(9, 0), None])
+        part, = columns.linked(path, 1, {}, ("一番町", "四番町", "隣の駅"))
+        self.assertEqual((part.head, [call.station for call in part.calls]), ("三ヶ町", ["中央", "三ケ町"]))
+        heads = ("列車種別", "始発～行先", "一番町", "中央", "三ヶ町公園前")
+        path = self.linked(["1", "電", "一番町～三ヶ町", at(6, 0), at(6, 3), at(6, 7)],
+                           ["2", "快速電（日・祝・振休・年末年始　運休）", "一番町～中央", at(7, 0), at(7, 3), "←止"],
+                           ["3", "相直電", "一番町～中央", at(8, 0), at(8, 3), None], heads=heads)
+        self.assertEqual([(run.service, run.head, len(run.calls)) for run in columns.linked(path, 1, {}, ())],
+                         [("毎日", "三ヶ町公園前", 3), ("平土", "中央", 2)])
+
+    def test_named_columns_that_changed_are_refused(self):
+        good = ["1", "三ヶ町", "普通", at(6, 0), None, None, None, at(6, 3), at(6, 7), None, None]
+        for place, value, file, reason in [
+            (1, "四番町", {}, "train"), (10, "木曜運休", {}, "note"), (7, "未定", {}, "cell"), (7, at(5, 0), {}, "goes back"),
+            (0, "1", {"running": {"2": None}}, "without"), (3, None, {"fixes": [["1", "三ヶ町_着", "6:07", ""]]}, "train"),
+        ]:
+            row = list(good)
+            row[place] = value
+            with self.subTest(reason), self.assertRaisesRegex(ValueError, reason):
+                list(columns.linked(self.linked(row), 1, file, ()))
+        with self.assertRaisesRegex(ValueError, "heads"):
+            modern(self.base / "linked.xlsx", {"LinkTable": [["列車番号", "行き先"], ["1", "三ヶ町"]]})
+            list(columns.linked(self.base / "linked.xlsx", 1, {}, ()))
+
     def test_a_workbook_is_published_like_a_feed(self):
         self.sources["book.xls"] = self.book()
         manifest = self.run_builder(BOOK)
@@ -725,7 +784,8 @@ class ConfigurationTest(unittest.TestCase):
         feeds = {feed["operator"]: feed for feed in build.load_feeds(ROOT / "timetables/feeds.json", self.railmap)}
         self.assertEqual(set(feeds), {"都営", "とさでん交通", "弘南鉄道", "山形鉄道", "明知鉄道", "伊勢鉄道", "熊本市", "熊本電気鉄道",
                                       "豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "万葉線", "神戸市営", "名古屋市営",
-                                      "高松琴平電気鉄道", "沖縄都市モノレール", "京都市営", "仙台市地下鉄", "富山地方鉄道"})
+                                      "高松琴平電気鉄道", "沖縄都市モノレール", "京都市営", "仙台市地下鉄", "福井鉄道", "えちぜん鉄道",
+                                      "富山地方鉄道"})
         # The first two ask for a link to the operator's own site.
         self.assertEqual({name for name, feed in feeds.items() if "homepage" in feed}, {"豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "神戸市営"})
         self.assertEqual([file["title"] for file in feeds["福岡市地下鉄"]["files"]], ["空港線・箱崎線時刻表全駅版", "七隈線時刻表全駅版"])
@@ -754,7 +814,9 @@ class ConfigurationTest(unittest.TestCase):
                 ({"withdrawn": [{"from": "2027-01-01", "to": "2027-02-30"}]}, "date|day"),
                 ({"files": BOOK["files"]}, "files"), ({"form": "boards"}, "form"), ({"beyond": ["中央"]}, "form"),
                 ({**BOOK, "operator": "熊本市", "form": "rows"}, "form"), ({"stations": {"中央": "zzz"}}, "stations"),
-                ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "service": "毎日"}]}, "files"),
+                ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "service": "日曜"}]}, "files"),
+                ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "running": {"1": None}}]}, "form"),
+                ({**BOOK, "operator": "熊本市", "form": "linkdata", "files": [{**BOOK["files"][0], "running": {"1": "日曜"}}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "x", "url": "https://other.invalid/book.xls"}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "", "url": BOOK["url"]}]}, "files"),
             ]:

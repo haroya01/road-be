@@ -295,6 +295,100 @@
     ]
   },
   {
+    "key": "fukutetsu",
+    "operator": "福井鉄道",
+    "url": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971_d/fil/fukutetsu_kudari.xlsx",
+    "credit": "福井市",
+    "title": "福井市オープンデータ 福井鉄道福武線時刻表（列車・時刻の一部を修正して使用）",
+    "license": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "page": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971.html",
+    "terms": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971.html",
+    "form": "linkdata",
+    "beyond": ["福大前西福井", "西福井", "日華化学前", "八ツ島", "新田塚", "中角", "鷲塚針原"],
+    "stations": {"スポ公": "s002883", "サンド西": "s002853", "ハ-モニ": "s002740", "商工会議": "s002698", "足羽山公": "s002695", "福井城址": "s002686", "仁愛女子": "s002680"},
+    "files": [
+      {"title": "福井鉄道福武線時刻表（下り）", "url": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971_d/fil/fukutetsu_kudari.xlsx",
+       "running": {"617": null, "657": null, "1612K": null, "1712K 福井(土休日等)": null, "1712K 田原町(平日)": "毎日"},
+       "fixes": [
+         ["628", "行き先", "福井駅", "田原町"],
+         ["915R", "北府_発", "8:17", "9:17"],
+         ["1934", "花堂_発", "20:14", "20:12"],
+         ["1934", "赤十字前_発", "20:17", "20:14"],
+         ["1934", "商工会議_発", "20:19", "20:17"],
+         ["1934", "足羽山公_発", "20:22", "20:19"],
+         ["1934", "福井城址_着", "20:29", "20:22"]
+       ]},
+      {"title": "福井鉄道福武線時刻表（上り）", "url": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971_d/fil/fukutetsu_nobori.xlsx",
+       "running": {"721K": null, "1734K": null, "1730K": null, "1830K": null, "1834K": "毎日"},
+       "fixes": [
+         ["648", "鳥羽中_発", "7:26", "7:27"],
+         ["648", "神明_発", "7:28", "7:30"],
+         ["734", "西山公園_発", "8:22", "8:23"],
+         ["734", "家久_発", "8:30", "8:31"],
+         ["734", "スポ公_発", "8:31", "8:33"],
+         ["759R", "泰澄の里_発", "8:33", "8:34"],
+         ["759R", "三十八社_発", "8:34", "8:37"],
+         ["904", "三十八社_発", "9:50", "9:51"],
+         ["949K", "北府_発", "11:11", "11:03"],
+         ["1554", "足羽山公_発", "16:16", "16:17"],
+         ["2001", "鳥羽中_発", "20:53", "20:54"],
+         ["2001", "神明_発", "20:55", "20:57"],
+         ["2001", "水落_発", "20:57", "21:00"],
+         ["2001", "西山公園_発", "21:00", "21:02"],
+         ["2212", "西鯖江_発", "38:10", "23:10"]
+       ]}
+    ],
+    "from": "2026-12-24",
+    "until": "2027-03-12",
+    "holidays": [
+      {"from": "2026-12-29", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
+  },
+  {
+    "key": "echizen",
+    "operator": "えちぜん鉄道",
+    "url": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971_d/fil/mikuni_kudari.xlsx",
+    "credit": "福井市",
+    "title": "福井市オープンデータ えちぜん鉄道三国芦原線・勝山永平寺線、福井鉄道福武線時刻表（列車・時刻の一部を修正して使用）",
+    "license": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "page": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971.html",
+    "terms": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971.html",
+    "form": "linkdata",
+    "beyond": ["たけふ新", "北府", "スポ公", "家久", "サンド西", "西鯖江", "西山公園", "水落", "神明", "鳥羽中", "三十八社", "泰澄の里", "浅水", "ハ-モニ", "清明", "江端", "ベル前", "花堂", "赤十字前", "商工会議", "足羽山公", "福井城址", "福井駅", "仁愛女子"],
+    "stations": {"西福井": "s002671"},
+    "files": [
+      {"title": "えちぜん鉄道三国芦原線時刻表（下り）", "url": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971_d/fil/mikuni_kudari.xlsx"},
+      {"title": "えちぜん鉄道三国芦原線時刻表（上り）", "url": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971_d/fil/mikuni_nobori.xlsx",
+       "fixes": [
+         ["3710M", "三国", "7:13", "7:12"],
+         ["3710M", "三国神社", "→", "7:14"]
+       ]},
+      {"title": "えちぜん鉄道勝山永平寺線時刻表（下り）", "url": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971_d/fil/katsuyama_kudari.xlsx",
+       "fixes": [
+         ["1125K", "松岡", "10:45", "11:45"],
+         ["1925K", "保田", "16:10", "20:10"]
+       ]},
+      {"title": "えちぜん鉄道勝山永平寺線時刻表（上り）", "url": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971_d/fil/katsuyama_nobori.xlsx"},
+      {"title": "福井鉄道福武線時刻表（下り）", "url": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971_d/fil/fukutetsu_kudari.xlsx",
+       "fixes": [
+         ["648R", "田原町_発", "7:51", "7:50"],
+         ["648R", "西福井_着", "", "7:51"]
+       ]},
+      {"title": "福井鉄道福武線時刻表（上り）", "url": "https://www.city.fukui.lg.jp/sisei/tokei/opendata/p018971_d/fil/fukutetsu_nobori.xlsx"}
+    ],
+    "from": "2026-12-24",
+    "until": "2027-03-12",
+    "holidays": [
+      {"from": "2026-12-29", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
+  },
+  {
     "key": "toyama",
     "operator": "富山地方鉄道",
     "url": "https://api.gtfs-data.jp/v2/organizations/chitetsu/feeds/chitetsushinaidensha/files/feed.zip?rid=current",
