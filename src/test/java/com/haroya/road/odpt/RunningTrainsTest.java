@@ -187,6 +187,47 @@ class RunningTrainsTest {
   }
 
   @Test
+  void theNextTrainsToBoardWithWhenTheyGetThere(@Autowired QueryContracts contracts)
+      throws Exception {
+    assertThat(get(TAMA + "/boarding?from=a&to=b", null).getStatusCode().value()).isEqualTo(401);
+    load(every(30), every(60));
+    clock.set(NOON.plusSeconds(301));
+    var path = TrainRoute.path(TAMA);
+    boolean out = names(path.getFirst()).contains(NAMES.getFirst());
+    String from = path.get(out ? 1 : 6);
+    String to = path.get(out ? 5 : 2);
+    var response =
+        contracts
+            .capture("odpt-boarding", () -> get(TAMA + "/boarding?from=" + from + "&to=" + to))
+            .value();
+    assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+    var body = response.getBody();
+    assertThat(body.path("estimated").asBoolean()).isTrue();
+    assertThat(body.at("/source/credit").asString()).startsWith("小田急電鉄 / ");
+    assertThat(body.path("trains").values().stream().map(t -> t.path("depart").asInt() / 60))
+        .containsExactly(752, 782, 812);
+    var train = body.at("/trains/0");
+    assertThat(train.propertyNames())
+        .containsExactly("depart", "arrive", "trainType", "destination", "waits");
+    assertThat(train.path("arrive").asInt()).isEqualTo(760 * 60 - 30);
+    assertThat(train.path("waits").size()).isZero();
+    assertThat(body.toString()).doesNotContain("SECRET");
+    assertThat(get(TAMA + "/boarding?from=nowhere&to=" + to).getBody().path("trains").size())
+        .isZero();
+    assertThat(get(TAMA + "/boarding?from=" + from).getStatusCode().value()).isEqualTo(400);
+  }
+
+  private static String names(String id) throws IOException {
+    return new ClassPathResource("flag-stations.tsv")
+        .getContentAsString(StandardCharsets.UTF_8)
+        .lines()
+        .map(row -> row.split("\t", -1))
+        .filter(row -> row[0].equals(id))
+        .findFirst()
+        .orElseThrow()[1];
+  }
+
+  @Test
   void oneTrainIsToldFromEndToEndWhileItRuns() throws IOException {
     load(List.of(700), List.of());
     clock.set(Instant.parse("2026-12-22T02:49:00Z"));
