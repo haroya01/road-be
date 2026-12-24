@@ -78,29 +78,51 @@ final class Apns implements AutoCloseable {
             message.link() == null
                 ? Map.of("aps", aps)
                 : Map.of("aps", aps, "link", message.link()));
-    var calls = devices.stream().map(d -> call(message.id(), payload, token, d)).toList();
+    var calls =
+        devices.stream()
+            .map(
+                d ->
+                    call(
+                        request(d, token, apple.topic(), "alert", Duration.ofDays(1), payload)
+                            .header("apns-collapse-id", message.id())))
+            .toList();
     return calls.stream().map(CompletableFuture::join).toList();
   }
 
-  private CompletableFuture<Result> call(
-      String id, byte[] payload, String token, PushDevice.Address device) {
-    var request =
-        HttpRequest.newBuilder(
-                URI.create(
-                    (device.sandbox() ? sandbox : production) + "/3/device/" + device.token()))
-            .timeout(Duration.ofSeconds(10))
-            .header("authorization", "bearer " + token)
-            .header("apns-topic", apple.topic())
-            .header("apns-push-type", "alert")
-            .header("apns-priority", "10")
-            .header("apns-collapse-id", id)
-            .header(
-                "apns-expiration",
-                Long.toString(clock.instant().plus(Duration.ofDays(1)).getEpochSecond()))
-            .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
-            .build();
+  Result start(LiveCard card, PushDevice.Address device) {
+    String token = bearer();
+    if (token == null) return Result.DENIED;
+    return call(request(
+            device,
+            token,
+            apple.topic() + ".push-type.liveactivity",
+            "liveactivity",
+            card.deliverable(),
+            json.writeValueAsBytes(card.payload(clock.instant()))))
+        .join();
+  }
+
+  private HttpRequest.Builder request(
+      PushDevice.Address device,
+      String token,
+      String topic,
+      String type,
+      Duration wait,
+      byte[] payload) {
+    return HttpRequest.newBuilder(
+            URI.create((device.sandbox() ? sandbox : production) + "/3/device/" + device.token()))
+        .timeout(Duration.ofSeconds(10))
+        .header("authorization", "bearer " + token)
+        .header("apns-topic", topic)
+        .header("apns-push-type", type)
+        .header("apns-priority", "10")
+        .header("apns-expiration", Long.toString(clock.instant().plus(wait).getEpochSecond()))
+        .POST(HttpRequest.BodyPublishers.ofByteArray(payload));
+  }
+
+  private CompletableFuture<Result> call(HttpRequest.Builder request) {
     streams.acquireUninterruptibly();
-    return http.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray())
+    return http.sendAsync(request.build(), HttpResponse.BodyHandlers.ofByteArray())
         .handle((response, failure) -> failure == null ? result(response) : Result.RETRY)
         .whenComplete((result, failure) -> streams.release());
   }
