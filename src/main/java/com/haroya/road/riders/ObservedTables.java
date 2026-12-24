@@ -11,35 +11,16 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-import org.springframework.data.domain.Persistable;
 
 @Entity
-@Table(name = "observed_tickets")
-class ObservedTicket implements Persistable<byte[]> {
-  @Id
-  @JdbcTypeCode(SqlTypes.BINARY)
-  @Column(length = 32)
-  private byte[] ticketHash;
+@Table(name = "observed_spent")
+class ObservedSpent {
+  @Embeddable
+  record Key(
+      @JdbcTypeCode(SqlTypes.CHAR) @Column(length = 6) String keyId,
+      @JdbcTypeCode(SqlTypes.BINARY) @Column(length = 32) byte[] messageHash) {}
 
-  @Column(nullable = false)
-  private LocalDate expiresOn;
-
-  protected ObservedTicket() {}
-
-  ObservedTicket(byte[] ticketHash, LocalDate expiresOn) {
-    this.ticketHash = ticketHash;
-    this.expiresOn = expiresOn;
-  }
-
-  @Override
-  public byte[] getId() {
-    return ticketHash;
-  }
-
-  @Override
-  public boolean isNew() {
-    return true;
-  }
+  @EmbeddedId private Key id;
 }
 
 @Entity
@@ -87,6 +68,50 @@ class ObservedTime {
       @JdbcTypeCode(SqlTypes.SMALLINT) int minute,
       @Column(length = 32) String grade,
       @Column(length = 7) String basis) {}
+
+  @EmbeddedId private Key id;
+
+  @Column(nullable = false)
+  private int seen;
+
+  Key id() {
+    return id;
+  }
+}
+
+@Entity
+@Table(name = "observed_minutes")
+class ObservedMinute {
+  @Embeddable
+  record Key(
+      @Column(length = 32) String line,
+      @Column(length = 16) String station,
+      @Column(length = 8) String dayKind,
+      @Column(length = 16) String toward,
+      LocalDate month,
+      @JdbcTypeCode(SqlTypes.SMALLINT) int minute,
+      @Column(length = 32) String grade,
+      @Column(length = 7) String basis) {}
+
+  @EmbeddedId private Key id;
+
+  @Column(nullable = false)
+  private int days;
+}
+
+@Entity
+@Table(name = "observed_tallies")
+class ObservedTally {
+  @Embeddable
+  record Key(
+      @Column(length = 32) String line,
+      @Column(length = 16) String station,
+      @Column(length = 8) String dayKind,
+      @Column(length = 16) String toward,
+      LocalDate month,
+      @Column(length = 4) String measure,
+      @Column(length = 8) String band,
+      int amount) {}
 
   @EmbeddedId private Key id;
 

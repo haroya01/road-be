@@ -6,19 +6,28 @@ import org.springframework.stereotype.Component;
 
 @Component
 class ObservedCleanup {
-  private final Pieces pieces;
+  private final Folds folds;
   private final Tickets tickets;
+  private final SigningKeys keys;
   private final HandledRecordings handled;
 
-  ObservedCleanup(Pieces pieces, Tickets tickets, HandledRecordings handled) {
-    this.pieces = pieces;
+  ObservedCleanup(Folds folds, Tickets tickets, SigningKeys keys, HandledRecordings handled) {
+    this.folds = folds;
     this.tickets = tickets;
+    this.keys = keys;
     this.handled = handled;
+  }
+
+  @Scheduled(fixedDelay = 12, timeUnit = TimeUnit.HOURS)
+  void prepare() {
+    keys.prepare(tickets.today());
   }
 
   @Scheduled(initialDelay = 1, fixedDelay = 12, timeUnit = TimeUnit.HOURS)
   void run() {
-    pieces.forget(tickets.today());
+    tickets.forget();
+    folds.forget();
     handled.forget();
+    folds.due().forEach(folds::fold);
   }
 }

@@ -69,6 +69,8 @@ public final class LogOutput extends UnsynchronizedAppenderBase<ILoggingEvent> {
           "invalid_attestation",
           "invalid_assertion",
           "observed_ticket",
+          "observed_request",
+          "observed_key",
           "observed_limit",
           "observed_piece",
           "feed_pass",

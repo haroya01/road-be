@@ -1,4 +1,5 @@
-select ot1_0.toward,ot1_0.day_kind,ot1_0.service_day,ot1_0.minute,ot1_0.grade,ot1_0.basis from observed_times ot1_0 where ot1_0.line=? and ot1_0.station=? order by ot1_0.day_kind,ot1_0.toward,ot1_0.service_day,ot1_0.minute
+select om1_0.toward,om1_0.day_kind,om1_0.minute,om1_0.grade,sum(om1_0.days) from observed_minutes om1_0 where om1_0.line=? and om1_0.station=? group by om1_0.toward,om1_0.day_kind,om1_0.minute,om1_0.grade
+select ot1_0.toward,ot1_0.day_kind,ot1_0.measure,ot1_0.band,ot1_0.amount,sum(ot1_0.seen) from observed_tallies ot1_0 where ot1_0.line=? and ot1_0.station=? group by ot1_0.toward,ot1_0.day_kind,ot1_0.measure,ot1_0.band,ot1_0.amount
 select ol1_0.line,ol1_0.opened_at from open_lines ol1_0 where ol1_0.line=?
 select ss1_0.toward,sr1_0.day_kind,sr1_0.service_day,ss1_0.departed,sr1_0.grade,sr1_0.basis from survey_stops ss1_0 join survey_rides sr1_0 on sr1_0.device=ss1_0.device and sr1_0.ride=ss1_0.ride where ss1_0.station=? and sr1_0.line=? and sr1_0.day_kind is not null and ss1_0.stopped=true and ss1_0.departed is not null and ss1_0.toward is not null order by sr1_0.day_kind,ss1_0.toward,ss1_0.departed,sr1_0.service_day
 select se1_0.line,se1_0.station,se1_0.toward,se1_0.day_kind,se1_0.minute,se1_0.grade,se1_0.fixed from survey_edits se1_0 where se1_0.line=? and se1_0.station=?

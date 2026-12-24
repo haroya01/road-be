@@ -16,13 +16,13 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
-import java.util.TreeMap;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -38,27 +38,41 @@ class ObservedController {
   private static final DateTimeFormatter MINUTE =
       DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mmXXX");
   private static final int ENOUGH_RUNS = 10;
-  private final AppProof proof;
+  private static final int ACCEPTED_DAYS = 5;
+  private final SigningKeys keys;
   private final Tickets tickets;
   private final Pieces pieces;
+  private final Folds folds;
   private final Lines lines;
   private final OpenTimetables opened;
   private final Clock clock;
 
   ObservedController(
-      AppProof proof,
+      SigningKeys keys,
       Tickets tickets,
       Pieces pieces,
+      Folds folds,
       Lines lines,
       OpenTimetables opened,
       Clock clock) {
     this.opened = opened;
-    this.proof = proof;
+    this.keys = keys;
     this.tickets = tickets;
     this.pieces = pieces;
+    this.folds = folds;
     this.lines = lines;
     this.clock = clock;
   }
+
+  record Key(
+      String id, String spki, LocalDate signsFrom, LocalDate signsUntil, LocalDate acceptsUntil) {}
+
+  record Keys(List<Key> keys) {}
+
+  record BlindRequest(
+      String keyId, String payload, String assertion, String key, List<String> blinded) {}
+
+  record Signed(String key, List<String> signatures) {}
 
   record TimeRequest(
       String line,
@@ -102,18 +116,53 @@ class ObservedController {
 
   record Hops(String line, List<Hop> hops) {}
 
+  @GetMapping("/api/observed/keys")
+  ResponseEntity<Keys> keys() {
+    return shared(
+        new Keys(
+            keys.accepting(tickets.today()).stream()
+                .map(
+                    k ->
+                        new Key(
+                            k.id(),
+                            Base64.getEncoder().encodeToString(k.spki()),
+                            k.signsFrom(),
+                            k.signsUntil(),
+                            k.acceptsUntil()))
+                .toList()));
+  }
+
   @PostMapping("/api/observed/tickets")
-  @Transactional
-  ResponseEntity<Tickets.Issued> issue(@RequestBody AppProof.Request request) {
-    var proven = proof.check(request);
-    var count = proven.payload().path("tickets");
-    if (proven.payload().size() != 2
-        || !count.isInt()
-        || count.asInt() < 1
-        || count.asInt() > Tickets.PER_REQUEST) throw bad();
+  ResponseEntity<Signed> issue(@RequestBody BlindRequest request) {
+    if (request.key == null
+        || request.blinded == null
+        || request.blinded.isEmpty()
+        || request.blinded.size() > Tickets.PER_REQUEST) throw Tickets.malformed();
+    var blinded = request.blinded.stream().map(ObservedController::blinded).toList();
+    var key =
+        tickets.approve(
+            new AppProof.Request(request.keyId, request.payload, request.assertion),
+            request.key,
+            blinded);
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(tickets.issue(proven.keyHash(), count.asInt()));
+        .body(
+            new Signed(
+                request.key,
+                blinded.stream()
+                    .map(b -> Base64.getEncoder().encodeToString(BlindRsa.sign(key, b)))
+                    .toList()));
+  }
+
+  private static byte[] blinded(String value) {
+    try {
+      byte[] decoded = Base64.getDecoder().decode(value == null ? "" : value);
+      if (decoded.length == BlindRsa.BYTES
+          && Base64.getEncoder().encodeToString(decoded).equals(value)) return decoded;
+    } catch (IllegalArgumentException e) {
+      throw Tickets.malformed();
+    }
+    throw Tickets.malformed();
   }
 
   @PostMapping("/api/observed/times")
@@ -178,20 +227,13 @@ class ObservedController {
   @GetMapping("/api/observed/timetables")
   ResponseEntity<Timetable> timetable(@RequestParam String line, @RequestParam String station) {
     if (!lines.serves(line, station)) throw bad();
-    var groups = new TreeMap<String, List<Merge.Sighting>>();
-    for (var seen : pieces.times(line, station))
-      groups
-          .computeIfAbsent(seen.toward() + "\t" + seen.dayKind(), k -> new ArrayList<>())
-          .add(seen.sighting());
-    var directions = new ArrayList<Direction>();
-    groups.forEach(
-        (key, sightings) -> {
-          var parts = key.split("\t");
-          directions.add(new Direction(parts[0], parts[1], Merge.table(sightings)));
-        });
+    var order = Comparator.comparing(Folds.Side::toward).thenComparing(Folds.Side::dayKind);
+    var directions =
+        folds.tables(line, station, order).entrySet().stream()
+            .map(e -> new Direction(e.getKey().toward(), e.getKey().dayKind(), e.getValue()))
+            .toList();
     return shared(
-        new Timetable(
-            line, station, Merge.DAYS, List.copyOf(directions), opened.shown(line, station)));
+        new Timetable(line, station, Merge.DAYS, directions, opened.shown(line, station)));
   }
 
   @GetMapping("/api/observed/runs")
@@ -243,7 +285,7 @@ class ObservedController {
       var now = clock.instant();
       if (!at.getOffset().equals(ZoneOffset.ofHours(9))
           || at.toInstant().isAfter(now.plus(1, ChronoUnit.MINUTES))
-          || at.toInstant().isBefore(now.minus(Tickets.LIFE_DAYS, ChronoUnit.DAYS))) throw bad();
+          || at.toInstant().isBefore(now.minus(ACCEPTED_DAYS, ChronoUnit.DAYS))) throw bad();
       return at.toLocalDateTime();
     } catch (DateTimeParseException e) {
       throw bad();

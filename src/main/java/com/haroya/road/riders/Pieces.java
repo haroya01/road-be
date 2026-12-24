@@ -1,6 +1,5 @@
 package com.haroya.road.riders;
 
-import com.haroya.road.riders.Merge.Sighting;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.util.List;
@@ -38,8 +37,6 @@ class Pieces {
       Grade grade) {}
 
   record Grade(String name, String basis) {}
-
-  record Seen(String toward, String dayKind, Sighting sighting) {}
 
   record Took(
       String from,
@@ -97,33 +94,6 @@ class Pieces {
   }
 
   @Transactional(readOnly = true)
-  List<Seen> times(String line, String station) {
-    return em
-        .createQuery(
-            """
-        select t.id.toward, t.id.dayKind, t.id.serviceDay, t.id.minute, t.id.grade, t.id.basis
-        from ObservedTime t where t.id.line = :line and t.id.station = :station
-        order by t.id.dayKind, t.id.toward, t.id.serviceDay, t.id.minute
-        """,
-            Object[].class)
-        .setParameter("line", line)
-        .setParameter("station", station)
-        .getResultList()
-        .stream()
-        .map(
-            r ->
-                new Seen(
-                    (String) r[0],
-                    (String) r[1],
-                    new Sighting(
-                        ((LocalDate) r[2]).toEpochDay(),
-                        (Integer) r[3],
-                        (String) r[4],
-                        "rider".equals(r[5]))))
-        .toList();
-  }
-
-  @Transactional(readOnly = true)
   List<Took> runs(String line) {
     return em.createQuery(
             """
@@ -139,18 +109,5 @@ class Pieces {
             Took.class)
         .setParameter("line", line)
         .getResultList();
-  }
-
-  @Transactional
-  void forget(LocalDate today) {
-    em.createQuery("delete from ObservedTime t where t.id.serviceDay < :day")
-        .setParameter("day", today.minusDays(90))
-        .executeUpdate();
-    em.createQuery("delete from ObservedTicket t where t.expiresOn <= :day")
-        .setParameter("day", today)
-        .executeUpdate();
-    em.createQuery("delete from ObservedGrant g where g.grantedOn < :day")
-        .setParameter("day", today)
-        .executeUpdate();
   }
 }

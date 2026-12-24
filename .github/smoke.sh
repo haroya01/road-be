@@ -55,7 +55,30 @@ docker compose exec -T app curl -fsS -H "Host: api.$DOMAIN" http://127.0.0.1:808
 docker compose exec -T app curl -s -H "Host: api.$DOMAIN" -w ' %{http_code}' http://127.0.0.1:8080/api/timetables | grep -Fx '{"error":"not_found"} 404'
 docker compose exec -T app sh -c 'test -r /bundle/timetables/build.py && ! test -w /var/lib/road-timetables'
 docker compose exec -T app sh -c 'test -w /run/road-admin'
-docker compose exec -T db sh -c 'MYSQL_PWD=$(cat /run/secrets/password) mysql -uroad road' <<'SQL'
+sql() {
+  docker compose exec -T db sh -c 'MYSQL_PWD=$(cat /run/secrets/password) mysql -uroad -N -B road'
+}
+keys() {
+  sql <<< 'select id, sha2(concat(public_key, private_key), 256) from observed_keys order by id'
+}
+for _ in {1..30}; do
+  if [[ $(keys | wc -l) -eq 5 ]]; then break; fi
+  sleep 1
+done
+before=$(keys)
+[[ $(wc -l <<< "$before") -eq 5 ]]
+sql <<'SQL'
+insert into observed_times values ('line', 'from', 'weekday', 'to', '2026-01-02', 500, '', '', 1);
+insert into observed_grants values (unhex(sha2('grant', 256)), '2026-01-02', 1);
+insert into observed_spent values ('2026Q1', unhex(sha2('spent', 256)));
+insert into observed_minutes values ('line', 'from', 'weekday', 'to', '2026-01-01', 500, '', '', 2);
+SQL
+bash deploy/backup.sh "$STATE/backup.tar"
+bash deploy/restore.sh "$STATE/backup.tar"
+[[ $(keys) == "$before" ]]
+[[ $(sql <<< 'select (select count(*) from observed_times), (select count(*) from observed_grants), (select count(*) from observed_spent), (select count(*) from observed_minutes)') == $'0\t0\t0\t1' ]]
+sql <<< 'delete from observed_minutes where days > 0'
+sql <<'SQL'
 insert into devices (id, token_hash, nickname, nickname_key, mark, created_at)
 values (uuid_to_bin(uuid()), unhex(sha2('smoke', 256)), 'smoke', 'smoke', '0123456789abcdef', utc_timestamp());
 SQL
@@ -73,3 +96,8 @@ site() {
 site /timetables | grep -F '<h1>実測の時刻データ</h1>'
 site /timetables.csv | grep -F 'operator,line,line_id'
 site /privacy | grep -F '<h1>プライバシーポリシー</h1>'
+docker compose stop app
+[[ $(curl -ksS -o /dev/null -w '%{http_code}' --resolve "api.$DOMAIN:${PUBLIC_PORT##*:}:127.0.0.1" -X POST -H 'X-Observed-Ticket: smoke-ticket' "https://api.$DOMAIN:${PUBLIC_PORT##*:}/api/observed/times") == 502 ]]
+docker compose logs proxy > "$STATE/proxy.log"
+grep -q '/api/observed/times' "$STATE/proxy.log"
+if grep -q smoke-ticket "$STATE/proxy.log"; then exit 1; fi

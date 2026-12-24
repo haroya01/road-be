@@ -25,7 +25,7 @@
           <td lang="ja"><a th:href="@{/admin/timetables(line=${item.id})}" th:text="${item.name}"></a><small th:text="${item.open} ? |${item.owner} · 공개 중| : ${item.owner}"></small></td>
           <td class="number" th:text="${item.pieces}"></td>
           <td class="number"><span th:text="${item.rides}"></span><small th:if="${item.undecided > 0}" th:text="|구분 모름 ${item.undecided}|"></small></td>
-          <td th:text="${#temporals.format(item.last,'M.d')}"></td>
+          <td th:text="${#temporals.format(item.last,item.dated ? 'M.d' : 'M월')}"></td>
         </tr>
       </tbody>
     </table>
