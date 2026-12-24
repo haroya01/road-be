@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
+import java.io.ByteArrayOutputStream;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -88,6 +89,7 @@ abstract class AdminWebTest {
                   || path.startsWith("/admin/notices")
                   || path.startsWith("/admin/timetables/")
                   || path.startsWith("/admin/recordings/")
+                  || path.equals("/admin/cards")
                   || path.startsWith("/admin/people/"));
       if (form && !body.startsWith("_csrf=")) body += "&_csrf=" + csrf;
       String headers =
@@ -133,10 +135,27 @@ abstract class AdminWebTest {
       return result.getBody();
     }
 
+    String upload(String path, byte[] zip, int expected) throws Exception {
+      String head =
+          "POST %s HTTP/1.0\r\nHost: %s\r\nCookie: %s\r\nOrigin: %s\r\nX-CSRF-TOKEN: %s\r\n"
+              .formatted(path, HOST, cookie, origin, csrf);
+      head += "Content-Type: application/zip\r\nContent-Length: " + zip.length + "\r\n\r\n";
+      var request = new ByteArrayOutputStream();
+      request.write(head.getBytes(UTF_8));
+      request.write(zip);
+      response = send(request.toByteArray());
+      assertThat(response.getStatusCode().value()).as(path).isEqualTo(expected);
+      return response.getBody();
+    }
+
     ResponseEntity<String> send(String request) throws Exception {
+      return send(request.getBytes(UTF_8));
+    }
+
+    ResponseEntity<String> send(byte[] request) throws Exception {
       try (var socket = new Socket("localhost", inside ? internal() : port)) {
         socket.setSoTimeout(10000);
-        socket.getOutputStream().write(request.getBytes(UTF_8));
+        socket.getOutputStream().write(request);
         String[] response =
             new String(socket.getInputStream().readAllBytes(), UTF_8).split("\r\n\r\n", 2);
         var result = ResponseEntity.status(Integer.parseInt(response[0].split(" ")[1]));

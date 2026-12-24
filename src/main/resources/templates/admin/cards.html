@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf" th:content="${_csrf.token}">
+  <title>카드</title>
+  <link rel="stylesheet" href="/admin/assets/auth.css">
+  <script defer src="/admin/assets/cards.js"></script>
+</head>
+<body class="desk">
+<nav th:replace="~{admin/menu :: menu('cards')}"></nav>
+<main>
+  <header>
+    <h1>카드</h1>
+    <p>앱 업데이트 없이 더하는 카드입니다. 공개한 카드는 이용자가 앱을 다음에 켤 때 나옵니다.</p>
+  </header>
+  <form class="find" data-bundle method="post" action="/admin/cards/bundle">
+    <label>카드 묶음(.zip)<input type="file" name="bundle" accept=".zip,application/zip" required></label>
+    <button>올리기</button>
+    <p role="status"></p>
+  </form>
+  <form method="post" action="/admin/cards" th:unless="${drafts.empty}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <div class="tools">
+      <h2 th:text="|공개 전 ${drafts.size()}장|"></h2>
+      <div class="actions">
+        <button class="plain" type="button" data-all>모두 고르기</button>
+        <button name="action" value="OPEN">고른 카드 공개</button>
+        <button class="plain" name="action" value="DISCARD">고른 카드 지우기</button>
+      </div>
+    </div>
+    <div class="cards">
+      <article th:each="entry : ${drafts}">
+        <th:block th:replace="~{:: card(${entry.draft}, ${entry.live != null})}"></th:block>
+      </article>
+    </div>
+  </form>
+  <form method="post" action="/admin/cards" th:unless="${open.empty}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <div class="tools">
+      <h2 th:text="|공개 중 ${open.size()}장|"></h2>
+      <div class="actions">
+        <button class="plain" type="button" data-all>모두 고르기</button>
+        <button class="plain" name="action" value="CLOSE">고른 카드 내리기</button>
+      </div>
+    </div>
+    <div class="cards">
+      <article th:each="entry : ${open}">
+        <th:block th:replace="~{:: card(${entry.live}, false)}"></th:block>
+      </article>
+    </div>
+  </form>
+  <p th:if="${drafts.empty and open.empty}">아직 올린 카드가 없습니다.</p>
+</main>
+<th:block th:remove="all">
+  <th:block th:fragment="card(card, replaces)">
+    <label class="face" lang="ja">
+      <img loading="lazy" alt="" th:src="|/admin/cards/${card.id}/${card.cover ?: card.picture}|">
+      <input type="checkbox" name="code" th:value="${card.id}" th:aria-label="|${card.name} 고르기|">
+    </label>
+    <div lang="ja">
+      <h3 th:text="${card.name}"></h3>
+      <p th:text="${card.lead}"></p>
+      <p th:text="${card.body}"></p>
+      <small th:text="|${card.prefecture}　${card.photo.author}　${card.photo.license}|"></small>
+    </div>
+    <img class="picture" loading="lazy" alt="" th:if="${card.cover != null}" th:src="|/admin/cards/${card.id}/${card.picture}|">
+    <p class="links">
+      <a target="_blank" rel="noreferrer" th:href="${card.photo.page}">사진 출처</a>
+      <a target="_blank" rel="noreferrer" th:href="|https://www.google.com/maps/search/?api=1&query=${card.lat},${card.lon}|">지도</a>
+    </p>
+    <p class="reason" th:if="${replaces}">공개 중인 카드를 바꿉니다</p>
+  </th:block>
+</th:block>
+</body>
+</html>

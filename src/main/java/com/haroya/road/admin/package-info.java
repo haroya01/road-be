@@ -7,6 +7,7 @@
       "community",
       "flag",
       "note",
+      "catalog",
       "legacy",
       "push",
       "riders"

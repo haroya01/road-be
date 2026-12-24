@@ -31,6 +31,8 @@ class AdminSecurity {
   private static final String NOTICE_PATH = "/admin/notices" + NUMBER;
   private static final String PERSON_PATH = "/admin/people" + NUMBER;
   private static final String TIMETABLE_PATH = "/admin/timetables" + NUMBER;
+  private static final String BUNDLE = "/admin/cards/bundle";
+  private static final int MAX_BUNDLE = 20 * 1024 * 1024;
   private static final Set<String> PUBLIC =
       Set.of(
           "/admin/auth/options",
@@ -107,7 +109,10 @@ class AdminSecurity {
         get
             && (internal
                     ? Set.of("/enroll/passkey.js", "/enroll/auth.css")
-                    : Set.of("/admin/assets/passkey.js", "/admin/assets/auth.css"))
+                    : Set.of(
+                        "/admin/assets/passkey.js",
+                        "/admin/assets/cards.js",
+                        "/admin/assets/auth.css"))
                 .contains(path);
     boolean view =
         !internal
@@ -121,6 +126,8 @@ class AdminSecurity {
                 || path.equals("/admin/timetables")
                 || path.equals("/admin/recordings")
                 || path.matches("/admin/recordings/[a-z0-9.-]{1,80}")
+                || path.equals("/admin/cards")
+                || path.matches("/admin/cards/[A-Za-z0-9-]{1,32}/[0-9a-f]{64}")
                 || path.equals("/admin/people")
                 || path.matches(PERSON_PATH));
     boolean submit =
@@ -132,6 +139,8 @@ class AdminSecurity {
                 || path.matches(TIMETABLE_PATH + "/open")
                 || path.matches("/admin/timetables/(close|edit)")
                 || path.equals("/admin/recordings/handle")
+                || path.equals("/admin/cards")
+                || path.equals(BUNDLE)
                 || path.matches(PERSON_PATH + "/(suspend|lift|survey)"));
     boolean post =
         submit
@@ -159,10 +168,12 @@ class AdminSecurity {
         && (!Collections.list(request.getHeaders("Origin"))
                 .equals(List.of("https://" + host + (internal ? ":8443" : "")))
             || request.getContentLengthLong() < 0
-            || request.getContentLengthLong() > 65536
-            || !((submit || path.equals("/enroll/approve") || path.equals("/admin/logout"))
-                    ? "application/x-www-form-urlencoded"
-                    : "application/json")
+            || request.getContentLengthLong() > (path.equals(BUNDLE) ? MAX_BUNDLE : 65536)
+            || !(path.equals(BUNDLE)
+                    ? "application/zip"
+                    : (submit || path.equals("/enroll/approve") || path.equals("/admin/logout"))
+                        ? "application/x-www-form-urlencoded"
+                        : "application/json")
                 .equals(request.getContentType()))) {
       deny(request, response, "INPUT");
       return;
