@@ -2,6 +2,7 @@ import csv
 import io
 import re
 import unicodedata
+from datetime import date, timedelta
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import boards
@@ -16,6 +17,7 @@ PLANS = ({"平日", "土曜", "休日"}, {"平日", "土休"}, {"毎日", "平�
 HEADS = ("始発", "行先", "乗り入れ")
 FIRST = 2
 MORNING = 4 * 3600
+ROUTES = ("２", "５")
 DAY = 24 * 3600
 LINKED = ("#property", "列車番号", "行き先", "種別", "備考", "列車種別", "始発~行先")
 # Trains run on no fixed days are left out, and so are through trains the other railway's sheet gives in full.
@@ -129,6 +131,26 @@ def rowed(path, number, service, beyond):
         yield Run(f"{service}-{number}-{column}", service, head, line)
 
 
+# Hakodate's trams, one to a row: a route number or the first letter of where the tram starts, a short form of where
+# it goes, then its time at each stop. The stops are named along the top.
+def marked(path, number, service):
+    heads, *rows = [[cell.strip() for cell in row] for row in csv.reader(io.StringIO(path.read_bytes().decode("cp932")))]
+    names = heads[1:]
+    if heads[0] or not all(names):
+        raise ValueError(f"trams {number} heads")
+    for place, row in enumerate(rows, 1):
+        if not any(row):
+            continue
+        if len(row) != len(heads):
+            raise ValueError(f"trams {number} columns")
+        mark, _, short = row[0].rpartition("\u3000")
+        line = calls([(name, "発", None, part_of_day(cell)) for name, cell in zip(names, row[1:])], FIRST + 1)
+        named = [name.partition("(")[0] for name, cell in zip(names, row[1:]) if cell]
+        if len(line) < 2 or not short or short not in named[-1] or mark not in ROUTES and mark not in named[0]:
+            raise ValueError(f"trams {number} tram {place} {row[0]}")
+        yield Run(f"{service}-{number}-{place}", service, named[-1], line)
+
+
 def cell_text(value):
     if isinstance(value, float):
         return "%d:%02d" % divmod(round(value * 1440), 60) if value < 2 else f"{value:g}"
@@ -196,13 +218,24 @@ def part_of_day(text):
     return (hours % 24 * 60 + minutes) / 1440
 
 
+def every(first, last):
+    first, last = date.fromisoformat(first), date.fromisoformat(last)
+    return [(first + timedelta(days)).strftime("%Y%m%d") for days in range((last - first).days + 1)]
+
+
 def pack(paths, config, target):
-    trains = []
+    trains, apart = [], {}
     if config.get("form") == "boards":
-        trains += boards.runs(paths)
+        for file, path in zip(config["files"], paths):
+            if "withdrawn" in file:
+                apart.update(dict.fromkeys(boards.letters(path), file["withdrawn"]))
+        trains += boards.runs(paths, apart)
     elif config.get("form") == "rows":
         for number, (file, path) in enumerate(zip(config["files"], paths), 1):
             trains += rowed(path, number, file["service"], config.get("beyond", ()))
+    elif config.get("form") == "marks":
+        for number, (file, path) in enumerate(zip(config["files"], paths), 1):
+            trains += marked(path, number, file["service"])
     elif config.get("form") == "linkdata":
         for number, (file, path) in enumerate(zip(config["files"], paths), 1):
             trains += linked(path, number, file, config.get("beyond", ()))
@@ -210,7 +243,7 @@ def pack(paths, config, target):
         for number, (file, path) in enumerate(zip(config["files"], paths), 1):
             trains += listed(path, number, file["service"]) if "service" in file else runs(workbook.read(path.read_bytes()))
     services = {run.service for run in trains}
-    if services not in PLANS:
+    if {key[:2] for key in services} not in PLANS:
         raise ValueError("service days")
     start, end = config["from"].replace("-", ""), config["until"].replace("-", "")
     names = sorted({call.station for run in trains for call in run.calls})
@@ -218,7 +251,10 @@ def pack(paths, config, target):
         "feed_info": [("feed_start_date", "feed_end_date"), (start, end)],
         "calendar": [("service_id", *"monday tuesday wednesday thursday friday saturday sunday".split(),
                       "start_date", "end_date"),
-                     *((key, *WEEKS[key].split(","), start, end) for key in sorted(services))],
+                     *((key, *WEEKS[key[:2]].split(","), start, end) for key in sorted(services))],
+        "calendar_dates": [("service_id", "date", "exception_type"),
+                           *((key, day, "2") for key in sorted(services) for row in apart.get(key[2:], ())
+                             for day in every(row["from"], row["to"]))],
         "stops": [("stop_id", "stop_name"), *((name, name) for name in names)],
         "routes": [("route_id", "route_short_name", "route_long_name"), ("1", "", "")],
         "trips": [("route_id", "service_id", "trip_id", "trip_headsign"),

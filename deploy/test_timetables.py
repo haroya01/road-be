@@ -661,6 +661,26 @@ class WorkbookTest(Fixture):
             with self.subTest(text), self.assertRaisesRegex(ValueError, reason):
                 list(columns.rowed(path, 1, "平日", ()))
 
+    def test_marked_rows_are_published_like_a_feed(self):
+        files = [{"title": day, "url": f"https://example.invalid/{day}.csv", "service": day} for day in ("平日", "土休")]
+        config = {**BOOK, "url": files[0]["url"], "files": files, "form": "marks", "stations": {"中央": "b"}}
+        for day, hour in [("平日", 6), ("土休", 9)]:
+            path = self.sources[f"{day}.csv"] = self.base / f"{day}.csv"
+            path.write_bytes(f",一番町,中央(広場前),三ヶ町\r\n２\u3000三ヶ,{hour}:00,{hour}:03,{hour}:07\r\n中\u3000三ヶ町,,23:59,0:03\r\n"
+                             f"中央,{hour}:10,{hour}:13,\r\n,,,\r\n".encode("cp932"))
+        db = self.database(self.run_builder(config)["version"])
+        for day, hour in {"2026-12-24": 6, "2026-12-26": 9}.items():
+            rows = [(row[0], row[2], row[3], row[4]) for row in db.execute(DEPARTURES, (day,))]
+            self.assertEqual(rows, [("a", hour * 3600, "三ヶ町", "b"), ("b", hour * 3600 + 180, "三ヶ町", "c"),
+                                    ("a", hour * 3600 + 600, "中央", "b"), ("b", 86340, "三ヶ町", "c")], day)
+        head = ",一番町,中央,三ヶ町\n"
+        for text, reason in [("行先,一番町\n", "heads"), (head + "三ヶ町,6:00,6:7,6:09", "cell"), (head + "三ヶ町,6:00,5:03,6:07", "goes back"),
+                             (head + "中央,6:00,6:03,6:07", "tram"), (head + "中\u3000三ヶ町,6:00,6:03,6:07", "tram"),
+                             (head + "三ヶ町,,,6:07", "tram"), (head + "三ヶ町,6:00,6:03", "columns")]:
+            path.write_bytes(text.encode("cp932"))
+            with self.subTest(text), self.assertRaisesRegex(ValueError, reason):
+                list(columns.marked(path, 1, "平日"))
+
     def linked(self, *rows, heads=()):
         path = self.base / "linked.xlsx"
         heads = heads or ("行き先", "種別", "一番町_発", "中央_着", "四番町_着", "四番町_発", "中央_発", "三ヶ町_着", "隣の駅_着", "備考")
@@ -771,6 +791,21 @@ class BoardsTest(unittest.TestCase):
         line["E", "下り"][2] = board("日比野", harbour)
         self.assertEqual(len(boards.link(boards.Way(line, "下り"), "平日", lambda here, there: 2)[1]), 1)
 
+    def test_one_line_can_stay_away_on_days_the_others_run(self):
+        call = [columns.Call("一番町", 36000, 36000, "三ヶ町"), columns.Call("三ヶ町", 36120, 36120)]
+        config = {"form": "boards", "from": "2026-12-28", "until": "2027-01-05", "files": [
+            {"withdrawn": [{"from": "2026-12-31", "to": "2027-01-03"}]}, {}]}
+        trains = [columns.Run(f"{key}-1", key, "三ヶ町", call) for key in ("平日", "土休", "平日H", "土休H")]
+        with mock.patch.object(boards, "letters", lambda path: {path}), \
+                mock.patch.object(boards, "runs", lambda paths, apart: trains):
+            columns.pack(["H", "S"], config, target := io.BytesIO())
+        with ZipFile(target) as archive:
+            days = archive.read("calendar_dates.txt").decode().split()[1:]
+        self.assertEqual(days, [f"{key},{day},2" for key in ("土休H", "平日H")
+                                for day in ("20261231", "20270101", "20270102", "20270103")])
+        with mock.patch.object(boards, "collect", lambda paths: {}), self.assertRaisesRegex(ValueError, "sharing"):
+            next(boards.runs([], {"E": []}))
+
     def test_the_shortest_shift_that_fits_is_the_way(self):
         times = {"a": {0, 5, 10, 15}, "b": {2, 7, 12, 17}, "c": {100}}
         long = boards.minutes(times, None)
@@ -785,7 +820,7 @@ class ConfigurationTest(unittest.TestCase):
         self.assertEqual(set(feeds), {"都営", "とさでん交通", "弘南鉄道", "山形鉄道", "明知鉄道", "伊勢鉄道", "熊本市", "熊本電気鉄道",
                                       "豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "万葉線", "神戸市営", "名古屋市営",
                                       "高松琴平電気鉄道", "沖縄都市モノレール", "京都市営", "仙台市地下鉄", "福井鉄道", "えちぜん鉄道",
-                                      "富山地方鉄道"})
+                                      "富山地方鉄道", "函館市"})
         # The first two ask for a link to the operator's own site.
         self.assertEqual({name for name, feed in feeds.items() if "homepage" in feed}, {"豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "神戸市営"})
         self.assertEqual([file["title"] for file in feeds["福岡市地下鉄"]["files"]], ["空港線・箱崎線時刻表全駅版", "七隈線時刻表全駅版"])
@@ -817,6 +852,7 @@ class ConfigurationTest(unittest.TestCase):
                 ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "service": "日曜"}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "running": {"1": None}}]}, "form"),
                 ({**BOOK, "operator": "熊本市", "form": "linkdata", "files": [{**BOOK["files"][0], "running": {"1": "日曜"}}]}, "files"),
+                ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "withdrawn": []}]}, "form"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "x", "url": "https://other.invalid/book.xls"}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "", "url": BOOK["url"]}]}, "files"),
             ]:

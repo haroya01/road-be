@@ -185,7 +185,8 @@
     "terms": "https://data.bodik.jp/dataset/231002_7107070000_subway-timetable",
     "form": "boards",
     "files": [
-      {"title": "地下鉄駅別ポケット時刻表（東山線）2025年3月29日改正", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/46beb3f0-6707-46ee-9d9d-2b3bb2567965/download/20250329_subway-timetable-higashiyamaline_.zip"},
+      {"title": "地下鉄駅別ポケット時刻表（東山線）2025年3月29日改正", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/46beb3f0-6707-46ee-9d9d-2b3bb2567965/download/20250329_subway-timetable-higashiyamaline_.zip",
+       "withdrawn": [{"from": "2026-12-31", "to": "2027-01-03"}]},
       {"title": "地下鉄駅別ポケット時刻表（名城線）2025年9月29日改正", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/e6fb0551-8fba-49fd-b0ef-c2dc5e2444e4/download/20250929_subway-timetable-meijoline.zip"},
       {"title": "地下鉄駅別ポケット時刻表（名港線）2025年9月29日改正", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/5e684b8c-81d4-4df3-b325-795325e0773c/download/20250929_subway-timetable-meikoline.zip"},
       {"title": "地下鉄駅別ポケット時刻表（鶴舞線）", "url": "https://data.bodik.jp/ja/dataset/e4b42f45-e415-4a48-9ff3-20faeb7c3400/resource/4b864d8c-4652-4133-b3d2-1445d0c12ca4/download/20240316_subway-timetable-tsurumailine.zip"},
@@ -399,5 +400,31 @@
     "terms": "https://api.gtfs-data.jp/v2/organizations/chitetsu/feeds/chitetsushinaidensha",
     "withdrawn": [{"from": "2026-12-31", "to": "2027-01-01"}],
     "holidays": [{"from": "2026-12-30", "to": "2026-12-30"}]
+  },
+  {
+    "key": "hakodate",
+    "operator": "函館市",
+    "url": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/file_contents/jikoku_weekday_20260510_iki.csv",
+    "credit": "函館市企業局交通部",
+    "title": "函館市電 全停留場時刻表",
+    "license": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "page": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/",
+    "terms": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/",
+    "form": "marks",
+    "files": [
+      {"title": "平日時刻表 往線", "url": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/file_contents/jikoku_weekday_20260510_iki.csv", "service": "平日"},
+      {"title": "平日時刻表 復線", "url": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/file_contents/jikoku_weekday_20260510_kaeri.csv", "service": "平日"},
+      {"title": "土日祝時刻表 往線", "url": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/file_contents/jikoku_holiday_20260510_iki.csv", "service": "土休"},
+      {"title": "土日祝時刻表 復線", "url": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/file_contents/jikoku_holiday_20260510_kaeri.csv", "service": "土休"}
+    ],
+    "stations": {"アリーナ前": "s000449"},
+    "from": "2026-12-24",
+    "until": "2027-03-12",
+    "withdrawn": [{"from": "2026-12-31", "to": "2027-01-03"}],
+    "holidays": [
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
   }
 ]

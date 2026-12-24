@@ -60,6 +60,19 @@ def read(book, code):
             yield sheet, Board(code, title, heads, dict(departures))
 
 
+def code_of(item):
+    name = item.filename if item.flag_bits & 0x800 else item.filename.encode("cp437").decode("cp932")
+    code = CODE.search(unicodedata.normalize("NFKC", name.rsplit("/", 1)[-1]))
+    if not code or not name.endswith(".xlsx") or item.file_size > 4 * 1024 * 1024:
+        raise ValueError(f"file {name}")
+    return code
+
+
+def letters(path):
+    with ZipFile(path) as archive:
+        return {code_of(item)[1] for item in archive.infolist() if not item.is_dir()}
+
+
 def collect(paths):
     found = defaultdict(dict)
     for path in paths:
@@ -67,10 +80,7 @@ def collect(paths):
             for item in archive.infolist():
                 if item.is_dir():
                     continue
-                name = item.filename if item.flag_bits & 0x800 else item.filename.encode("cp437").decode("cp932")
-                code = CODE.search(unicodedata.normalize("NFKC", name.rsplit("/", 1)[-1]))
-                if not code or not name.endswith(".xlsx") or item.file_size > 4 * 1024 * 1024:
-                    raise ValueError(f"file {name}")
+                code = code_of(item)
                 for sheet, board in read(workbook.read(archive.read(item)), code[0]):
                     if (code[1], sheet) not in WAYS:
                         raise ValueError(f"board {code[0]} {sheet}")
@@ -151,8 +161,11 @@ def link(way, service, long):
     return trains, [(stop, *item) for stop, items in due.items() for item in items]
 
 
-def runs(paths):
+# The trains of a line with days of its own are kept apart by its letter.
+def runs(paths, apart=()):
     boards = collect(paths)
+    if {LOOP, BRANCH} & set(apart):
+        raise ValueError("lines sharing trains")
     if boards.keys() != WAYS.keys():
         raise ValueError("missing boards")
     ways = {sheet: Way(boards, sheet) for sheet in (UP, DOWN)}
@@ -169,5 +182,6 @@ def runs(paths):
             for number, train in enumerate(trains, 1):
                 calls = [Call(way.names[stop], time * 60, time * 60, head) for stop, time, head, _, _ in train]
                 end, arrive = train[-1][3:]
+                letter = train[0][0][0]
                 calls.append(Call(way.names[end], arrive * 60, arrive * 60))
-                yield Run(f"{sheet}-{service}-{number}", service, train[-1][2], calls)
+                yield Run(f"{sheet}-{service}-{number}", service + letter * (letter in apart), train[-1][2], calls)
