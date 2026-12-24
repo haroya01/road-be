@@ -217,10 +217,22 @@ h3 span + span { margin-left: .5rem; color: #53647a; font-weight: 500; }
 .board details p { margin: 0 0 .6rem; }
 .board details label { display: block; margin-bottom: .7rem; }
 .board details button { padding: .4rem .8rem; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 1.25rem; }
+.cards article { display: grid; gap: .6rem; align-content: start; margin: 0; padding: .9rem; border: 1px solid #dce3ed; border-radius: .7rem; background: white; }
+.cards article:has(:checked) { border-color: #154da2; background: #f7faff; }
+.cards img { display: block; width: 100%; border-radius: .5rem; }
+.cards p { margin: .2rem 0 0; }
+.cards [lang="ja"] { word-break: normal; line-break: strict; }
+.face { position: relative; cursor: pointer; }
+.desk .face input { position: absolute; top: .6rem; right: .6rem; width: 1.4rem; height: 1.4rem; margin: 0; accent-color: #154da2; }
 @media (max-width: 56rem) {
   body.desk { display: block; }
   .menu { position: static; height: auto; flex-flow: row wrap; }
   .split, .split.even, .split.wide { grid-template-columns: minmax(0, 1fr); }
   .board td { position: relative; }
   .board details { position: static; }
+}
+@media (max-width: 40rem) {
+  .cards article { grid-template-columns: 8.5rem minmax(0, 1fr); column-gap: .9rem; }
+  .cards .face { grid-row: 1 / span 4; }
 }

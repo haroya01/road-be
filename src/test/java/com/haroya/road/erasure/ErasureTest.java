@@ -105,7 +105,8 @@ class ErasureTest {
           "odpt_delay_steps",
           "odpt_station_imports",
           "odpt_station_info",
-          "handled_recordings");
+          "handled_recordings",
+          "catalog_cards");
 
   @Test
   void everyDeviceReferenceHasARule() {
