@@ -57,7 +57,6 @@ final class CatalogBundle {
     return new CatalogBundle(store).read(in);
   }
 
-  // cards.json comes first, so nothing is stored for a bundle whose cards are refused.
   private List<CatalogCard> read(InputStream in) throws IOException {
     try (var zip = new ZipInputStream(in)) {
       var first = zip.getNextEntry();

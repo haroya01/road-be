@@ -45,7 +45,6 @@ class Catalog implements CardCatalog {
     this.transaction = transaction;
   }
 
-  // The recorder's photos are swept by number, so a card's code keeps these out of that sweep.
   private static String folder(String code) {
     return "cards/catalog/" + code + "/";
   }
