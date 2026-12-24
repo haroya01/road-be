@@ -35,7 +35,7 @@ cleanup() {
   rm -rf "$STATE"
 }
 trap cleanup EXIT
-mkdir "$STATE"/{secrets,keys,approvals}
+mkdir "$STATE"/{secrets,keys,approvals,status}
 chmod 777 "$STATE/approvals"
 for name in root DB_PASSWORD pepper; do
   openssl rand -hex 32 | tr -d '\n' > "$STATE/secrets/$name"
