@@ -265,7 +265,7 @@ def fill(feed, db):
     for train, trip in enumerate(feed.trips(), 1):
         service = services[trip.service]
         calls = feed.network.follow(trip.calls)
-        kind = train_type(feed.operator, trip, calls, lines)
+        kind = trip.route if config.get("form") == "linkdata" else train_type(feed.operator, trip, calls, lines)
         number, owner = train_number(feed.operator, trip, lines[calls[0].line])
         insert("trains", [(train, number, owner, codes[calls[-1].station], calls[-1].arrive)])
         for here, after in zip(calls, calls[1:]):
