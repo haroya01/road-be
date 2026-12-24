@@ -11,7 +11,8 @@
       "survey_rides",
       "survey_stops",
       "open_lines",
-      "survey_edits"
+      "survey_edits",
+      "handled_recordings"
     })
 package com.haroya.road.riders;
 

@@ -138,6 +138,13 @@ a { color: #154da2; text-underline-offset: .2rem; }
   background: #eaf2ff;
 }
 .tools { display: flex; align-items: center; justify-content: space-between; margin: 1.25rem 0 .75rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.desk .tools h2 { margin: 0; }
+.button { padding: .55rem 1.1rem; border: 1px solid #154da2; border-radius: .55rem; background: #154da2; color: white; font-size: .92rem; font-weight: 650; text-decoration: none; }
+.list .pick { width: 1.2rem; padding: 0; }
+.pick label { display: block; position: relative; z-index: 1; padding: .6rem 0 .6rem .9rem; }
+.desk .pick input { display: block; width: 1.2rem; height: 1.2rem; margin: .2rem 0; accent-color: #154da2; }
+.done td, .done td a { color: #53647a; }
 .tabs { display: flex; gap: .35rem; }
 .tabs a { padding: .4rem .9rem; border-radius: .45rem; color: #46576e; text-decoration: none; }
 .tabs .active { background: #154da2; color: white; }

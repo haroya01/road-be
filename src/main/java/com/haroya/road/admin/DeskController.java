@@ -4,7 +4,6 @@ import com.haroya.road.common.Tally;
 import com.haroya.road.device.api.Accounts;
 import com.haroya.road.odpt.api.FeedAccess;
 import com.haroya.road.odpt.api.FeedReport;
-import com.haroya.road.riders.api.Recordings;
 import com.haroya.road.riders.api.Timetables;
 import com.haroya.road.riders.api.Timetables.Departure;
 import com.haroya.road.riders.api.Timetables.Surveyed;
@@ -25,7 +24,6 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 
 @Controller
@@ -44,7 +42,6 @@ class DeskController {
   private final FeedReport feeds;
   private final FeedAccess access;
   private final Timetables timetables;
-  private final Recordings recordings;
   private final Accounts accounts;
   private final List<Tally> tallies;
   private final Clock clock;
@@ -54,7 +51,6 @@ class DeskController {
       FeedReport feeds,
       FeedAccess access,
       Timetables timetables,
-      Recordings recordings,
       Accounts accounts,
       List<Tally> tallies,
       Clock clock) {
@@ -62,7 +58,6 @@ class DeskController {
     this.feeds = feeds;
     this.access = access;
     this.timetables = timetables;
-    this.recordings = recordings;
     this.accounts = accounts;
     this.tallies = tallies.stream().sorted(Comparator.comparingInt(Tally::order)).toList();
     this.clock = clock;
@@ -228,26 +223,6 @@ class DeskController {
     if (stop != null)
       model.addAttribute("directions", timetables.directions(chosen.id(), stop.id()));
     return "admin/timetables";
-  }
-
-  @GetMapping("/admin/recordings")
-  String recordings(Model model) {
-    model.addAttribute("labels", new Labels(clock.instant()));
-    model.addAttribute("items", recordings.recent());
-    return "admin/recordings";
-  }
-
-  @GetMapping("/admin/recordings/{name}")
-  ResponseEntity<Void> recording(@PathVariable String name) {
-    return recordings
-        .download(name)
-        .map(url -> ResponseEntity.status(303).location(url).<Void>build())
-        .orElseGet(() -> ResponseEntity.notFound().build());
-  }
-
-  @ExceptionHandler(com.haroya.road.common.ApiException.class)
-  ResponseEntity<Void> storage() {
-    return ResponseEntity.status(503).build();
   }
 
   @ExceptionHandler({

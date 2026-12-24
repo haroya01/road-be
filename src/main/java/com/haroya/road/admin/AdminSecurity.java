@@ -131,6 +131,7 @@ class AdminSecurity {
                 || path.matches(NOTICE_PATH + "/(test|send)")
                 || path.matches(TIMETABLE_PATH + "/open")
                 || path.matches("/admin/timetables/(close|edit)")
+                || path.equals("/admin/recordings/handle")
                 || path.matches(PERSON_PATH + "/(suspend|lift|survey)"));
     boolean post =
         submit
