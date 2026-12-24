@@ -65,8 +65,8 @@ def load_feeds(path, railmap):
                         or not set(file.get("running", {}).values()) <= {None, *columns.WEEKS} \
                         or (link.scheme, link.hostname) != ("https", url.hostname):
                     raise ValueError(f"files {feed['key']}")
-        if feed.get("form", "boards") not in ("boards", "rows", "linkdata") or ("form" in feed and "files" not in feed) \
-                or (feed.get("form") == "rows" and any("service" not in file for file in feed["files"])) \
+        if feed.get("form", "boards") not in ("boards", "rows", "marks", "linkdata") or ("form" in feed and "files" not in feed) \
+                or (feed.get("form") in ("rows", "marks") and any("service" not in file for file in feed["files"])) \
                 or ("beyond" in feed and feed.get("form") not in ("rows", "linkdata")) \
                 or (feed.get("form") != "linkdata" and any({"fixes", "running"} & file.keys() for file in feed.get("files", ()))):
             raise ValueError(f"form {feed['key']}")

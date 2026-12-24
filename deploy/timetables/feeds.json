@@ -399,5 +399,31 @@
     "terms": "https://api.gtfs-data.jp/v2/organizations/chitetsu/feeds/chitetsushinaidensha",
     "withdrawn": [{"from": "2026-12-31", "to": "2027-01-01"}],
     "holidays": [{"from": "2026-12-30", "to": "2026-12-30"}]
+  },
+  {
+    "key": "hakodate",
+    "operator": "函館市",
+    "url": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/file_contents/jikoku_weekday_20260510_iki.csv",
+    "credit": "函館市企業局交通部",
+    "title": "函館市電 全停留場時刻表",
+    "license": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "page": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/",
+    "terms": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/",
+    "form": "marks",
+    "files": [
+      {"title": "平日時刻表 往線", "url": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/file_contents/jikoku_weekday_20260510_iki.csv", "service": "平日"},
+      {"title": "平日時刻表 復線", "url": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/file_contents/jikoku_weekday_20260510_kaeri.csv", "service": "平日"},
+      {"title": "土日祝時刻表 往線", "url": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/file_contents/jikoku_holiday_20260510_iki.csv", "service": "土休"},
+      {"title": "土日祝時刻表 復線", "url": "https://www.city.hakodate.hokkaido.jp/docs/2014012100939/file_contents/jikoku_holiday_20260510_kaeri.csv", "service": "土休"}
+    ],
+    "stations": {"アリーナ前": "s000449"},
+    "from": "2026-12-24",
+    "until": "2027-03-12",
+    "withdrawn": [{"from": "2026-12-31", "to": "2027-01-03"}],
+    "holidays": [
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
   }
 ]

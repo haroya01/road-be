@@ -16,6 +16,7 @@ PLANS = ({"平日", "土曜", "休日"}, {"平日", "土休"}, {"毎日", "平�
 HEADS = ("始発", "行先", "乗り入れ")
 FIRST = 2
 MORNING = 4 * 3600
+ROUTES = ("２", "５")
 DAY = 24 * 3600
 LINKED = ("#property", "列車番号", "行き先", "種別", "備考", "列車種別", "始発~行先")
 # Trains run on no fixed days are left out, and so are through trains the other railway's sheet gives in full.
@@ -129,6 +130,26 @@ def rowed(path, number, service, beyond):
         yield Run(f"{service}-{number}-{column}", service, head, line)
 
 
+# Hakodate's trams, one to a row: a route number or the first letter of where the tram starts, a short form of where
+# it goes, then its time at each stop. The stops are named along the top.
+def marked(path, number, service):
+    heads, *rows = [[cell.strip() for cell in row] for row in csv.reader(io.StringIO(path.read_bytes().decode("cp932")))]
+    names = heads[1:]
+    if heads[0] or not all(names):
+        raise ValueError(f"trams {number} heads")
+    for place, row in enumerate(rows, 1):
+        if not any(row):
+            continue
+        if len(row) != len(heads):
+            raise ValueError(f"trams {number} columns")
+        mark, _, short = row[0].rpartition("\u3000")
+        line = calls([(name, "発", None, part_of_day(cell)) for name, cell in zip(names, row[1:])], FIRST + 1)
+        named = [name.partition("(")[0] for name, cell in zip(names, row[1:]) if cell]
+        if len(line) < 2 or not short or short not in named[-1] or mark not in ROUTES and mark not in named[0]:
+            raise ValueError(f"trams {number} tram {place} {row[0]}")
+        yield Run(f"{service}-{number}-{place}", service, named[-1], line)
+
+
 def cell_text(value):
     if isinstance(value, float):
         return "%d:%02d" % divmod(round(value * 1440), 60) if value < 2 else f"{value:g}"
@@ -203,6 +224,9 @@ def pack(paths, config, target):
     elif config.get("form") == "rows":
         for number, (file, path) in enumerate(zip(config["files"], paths), 1):
             trains += rowed(path, number, file["service"], config.get("beyond", ()))
+    elif config.get("form") == "marks":
+        for number, (file, path) in enumerate(zip(config["files"], paths), 1):
+            trains += marked(path, number, file["service"])
     elif config.get("form") == "linkdata":
         for number, (file, path) in enumerate(zip(config["files"], paths), 1):
             trains += linked(path, number, file, config.get("beyond", ()))
