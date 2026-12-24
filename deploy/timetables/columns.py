@@ -94,6 +94,33 @@ def listed(path, number, service):
         yield Run(f"{service}-{number}-{column - 1}", service, head, line)
 
 
+# The same turned on its side: under a title or two, one train to a row. Trains from another railway keep
+# only the stations of this one.
+def rowed(path, number, service, beyond):
+    content = path.read_bytes()
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = content.decode("cp932")
+    rows = [[cell.strip() for cell in row] for row in csv.reader(io.StringIO(text))]
+    top = next((i for i, row in enumerate(rows) if row and row[0].startswith("行先")), None)
+    if top is None or rows[top][1] != "始発":
+        raise ValueError(f"rows {number} heads")
+    names = rows[top][FIRST:]
+    for column, row in enumerate(rows[top + 1:], 1):
+        if not any(row):
+            continue
+        if len(row) != len(rows[top]):
+            raise ValueError(f"rows {number} columns")
+        head, origin, *cells = row
+        own = [(name, "発", part_of_day(cell)) for name, cell in zip(names, cells) if name not in beyond]
+        line = calls([(name, kind, None, value) for name, kind, value in own], FIRST + 1)
+        if len(line) < 2 or any(end not in beyond and call.station != plain(end)
+                                for call, end in ((line[0], origin), (line[-1], head))):
+            raise ValueError(f"rows {number} train {column} {origin} {head}")
+        yield Run(f"{service}-{number}-{column}", service, head, line)
+
+
 def part_of_day(text):
     if not text:
         return None
@@ -107,6 +134,9 @@ def pack(paths, config, target):
     trains = []
     if config.get("form") == "boards":
         trains += boards.runs(paths)
+    elif config.get("form") == "rows":
+        for number, (file, path) in enumerate(zip(config["files"], paths), 1):
+            trains += rowed(path, number, file["service"], config.get("beyond", ()))
     else:
         for number, (file, path) in enumerate(zip(config["files"], paths), 1):
             trains += listed(path, number, file["service"]) if "service" in file else runs(workbook.read(path.read_bytes()))

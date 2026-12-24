@@ -230,5 +230,68 @@
     "page": "https://www.ottop.org/gtfs-opendata",
     "terms": "https://www.ottop.org/gtfs-opendata",
     "stated": "ed03df_48bfea864e684299b4156482e08bd483.pdf"
+  },
+  {
+    "key": "kyoto",
+    "operator": "京都市営",
+    "url": "https://data.city.kyoto.lg.jp/resource/?id=21114",
+    "credit": "京都市交通局",
+    "title": "京都市オープンデータ 京都市営地下鉄時刻表",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://data.city.kyoto.lg.jp/dataset/00692/",
+    "terms": "https://data.city.kyoto.lg.jp/dataset/00692/",
+    "form": "rows",
+    "beyond": ["四宮", "びわ湖浜大津", "新田辺", "近鉄奈良"],
+    "files": [
+      {"title": "烏丸線 平日 上り（国際会館方面）", "url": "https://data.city.kyoto.lg.jp/resource/?id=21114", "service": "平日", "post": {"download": "Download", "upload_file": "20260313155657_tn020101_dia【R080314khu】.csv", "upload_url": ""}},
+      {"title": "烏丸線 平日 下り（竹田／新田辺・近鉄奈良方面）", "url": "https://data.city.kyoto.lg.jp/resource/?id=21115", "service": "平日", "post": {"download": "Download", "upload_file": "20260313155726_tn020100_dia【R080314khd】.csv", "upload_url": ""}},
+      {"title": "烏丸線 土曜・休日 上り（国際会館方面）", "url": "https://data.city.kyoto.lg.jp/resource/?id=21116", "service": "土休", "post": {"download": "Download", "upload_file": "20260313155751_tn020201_dia【R080314kdu】.csv", "upload_url": ""}},
+      {"title": "烏丸線 土曜・休日 下り（竹田／新田辺・近鉄奈良方面）", "url": "https://data.city.kyoto.lg.jp/resource/?id=21117", "service": "土休", "post": {"download": "Download", "upload_file": "20260313155807_tn020200_dia【R080314kdd】.csv", "upload_url": ""}},
+      {"title": "東西線 平日 上り（六地蔵/びわ湖浜大津方面）", "url": "https://data.city.kyoto.lg.jp/resource/?id=21119", "service": "平日", "post": {"download": "Download", "upload_file": "20260313160922_tn010101_dia【R070222thu】.csv", "upload_url": ""}},
+      {"title": "東西線 平日 下り（太秦天神川方面）", "url": "https://data.city.kyoto.lg.jp/resource/?id=21118", "service": "平日", "post": {"download": "Download", "upload_file": "20260313160854_tn010100_dia【R070222thd】.csv", "upload_url": ""}},
+      {"title": "東西線 土曜・休日 上り（六地蔵/びわ湖浜大津方面）", "url": "https://data.city.kyoto.lg.jp/resource/?id=21121", "service": "土休", "post": {"download": "Download", "upload_file": "20260313161000_tn010201_dia【R070222tdu】.csv", "upload_url": ""}},
+      {"title": "東西線 土曜・休日 下り（太秦天神川方面）", "url": "https://data.city.kyoto.lg.jp/resource/?id=21120", "service": "土休", "post": {"download": "Download", "upload_file": "20260313160946_tn010200_dia【R070222tdd】.csv", "upload_url": ""}}
+    ],
+    "from": "2026-12-24",
+    "until": "2027-03-12",
+    "holidays": [
+      {"from": "2026-12-30", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
+  },
+  {
+    "key": "sendai",
+    "operator": "仙台市地下鉄",
+    "url": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/documents/namboku_w_south_20230701.csv",
+    "credit": "仙台市交通局",
+    "title": "仙台市地下鉄時刻表データ",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "page": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/opendata_example.html",
+    "terms": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/opendata_example.html",
+    "stated": "クリエイティブ・コモンズ表示4.0国際ライセンス",
+    "form": "rows",
+    "files": [
+      {"title": "仙台市地下鉄南北線 時刻表（平日ダイヤ）南行", "url": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/documents/namboku_w_south_20230701.csv", "service": "平日"},
+      {"title": "仙台市地下鉄南北線 時刻表（平日ダイヤ）北行", "url": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/documents/namboku_w_north_20230701.csv", "service": "平日"},
+      {"title": "仙台市地下鉄南北線 時刻表（土曜・休日ダイヤ）南行", "url": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/documents/namboku_h_south_20230701.csv", "service": "土休"},
+      {"title": "仙台市地下鉄南北線 時刻表（土曜・休日ダイヤ）北行", "url": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/documents/namboku_h_north_20230701.csv", "service": "土休"},
+      {"title": "仙台市地下鉄東西線 時刻表（平日ダイヤ）東行", "url": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/documents/tozai_w_east_20230701.csv", "service": "平日"},
+      {"title": "仙台市地下鉄東西線 時刻表（平日ダイヤ）西行", "url": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/documents/tozai_w_west_20230701.csv", "service": "平日"},
+      {"title": "仙台市地下鉄東西線 時刻表（土曜・休日ダイヤ）東行", "url": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/documents/tozai_h_east_20230701.csv", "service": "土休"},
+      {"title": "仙台市地下鉄東西線 時刻表（土曜・休日ダイヤ）西行", "url": "https://www.city.sendai.jp/joho-kikaku/shise/security/kokai/documents/tozai_h_west_20230701.csv", "service": "土休"}
+    ],
+    "from": "2026-12-24",
+    "until": "2027-03-12",
+    "withdrawn": [
+      {"from": "2026-12-31", "to": "2027-01-01"}
+    ],
+    "holidays": [
+      {"from": "2026-12-29", "to": "2027-01-03"},
+      {"from": "2027-01-11", "to": "2027-01-11"},
+      {"from": "2027-02-11", "to": "2027-02-11"},
+      {"from": "2027-02-23", "to": "2027-02-23"}
+    ]
   }
 ]

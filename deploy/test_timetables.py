@@ -123,8 +123,8 @@ class Fixture(unittest.TestCase):
         gtfs(path, *args, **options)
         self.sources[key] = path
 
-    def fetch(self, url, target):
-        path = self.sources[url.rsplit("/", 1)[1]]
+    def fetch(self, url, target, post=None):
+        path = self.sources[post["upload_file"] if post else url.rsplit("/", 1)[1]]
         if path is None:
             raise OSError("offline")
         shutil.copy(path, target)
@@ -435,6 +435,13 @@ class DownloadTest(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(body)
 
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
             def log_message(self, *_):
                 pass
 
@@ -447,6 +454,10 @@ class DownloadTest(unittest.TestCase):
     def test_download(self):
         build.download(self.url + "/feed", self.target)
         self.assertEqual(self.target.read_bytes(), self.content)
+
+    def test_a_file_behind_a_form_is_asked_for_by_name(self):
+        build.download(self.url + "/resource", self.target, {"upload_file": "時刻.csv", "upload_url": ""})
+        self.assertEqual(self.target.read_text(), "upload_file=%E6%99%82%E5%88%BB.csv&upload_url=")
 
     def test_a_licence_must_be_stated_as_it_is_recorded(self):
         page = self.url + "/feed"
@@ -627,6 +638,29 @@ class WorkbookTest(Fixture):
             with self.subTest(text), self.assertRaisesRegex(ValueError, reason):
                 list(columns.listed(path, 1, "平日"))
 
+    def test_rows_are_published_like_a_feed(self):
+        files = [{"title": day, "url": f"https://example.invalid/resource/?id={day}", "service": service,
+                  "post": {"upload_file": day}} for day, service in [("平日", "平日"), ("土休", "土休")]]
+        config = {**BOOK, "url": files[0]["url"], "files": files, "form": "rows", "beyond": ["隣の駅"], "stations": {"中央": "b"}}
+        for day, hour in [("平日", 6), ("土休", 9)]:
+            path = self.sources[day] = self.base / day
+            path.write_text(f"\ufeff{day} 列車時刻表,,,,,\n行先（終着）,始発,一番町,中央,三ヶ町,隣の駅\n"
+                            f"三ヶ町,隣の駅,{hour}:00,{hour}:03,{hour}:07,{hour - 1}:50\n隣の駅,中央,,23:59,0:03,0:12\n,,,,,\n", encoding="utf-8")
+        manifest = self.run_builder(config)
+        self.assertEqual(manifest["sources"][0]["files"], [{key: file[key] for key in ("title", "url")} for file in files])
+        db = self.database(manifest["version"])
+        for day, hour in {"2026-12-24": 6, "2026-12-26": 9}.items():
+            rows = [(row[0], row[2], row[3], row[4]) for row in db.execute(DEPARTURES, (day,))]
+            self.assertEqual(rows, [("a", hour * 3600, "三ヶ町", "b"), ("b", hour * 3600 + 180, "三ヶ町", "c"),
+                                    ("b", 86340, "隣の駅", "c")], day)
+        head = "行先,始発,一番町,中央,三ヶ町\n"
+        for text, reason in [("三ヶ町,一番町,6:00,,6:07", "heads"), (head + "三ヶ町,一番町,6:00,6:7,6:09", "cell"),
+                             (head + "三ヶ町,一番町,6:00,5:03,6:07", "goes back"), (head + "中央,一番町,6:00,6:03,6:07", "train"),
+                             (head + "三ヶ町,一番町,,,6:07", "train"), (head + "三ヶ町,一番町,6:00,6:03", "columns")]:
+            path.write_text(text, encoding="utf-8")
+            with self.subTest(text), self.assertRaisesRegex(ValueError, reason):
+                list(columns.rowed(path, 1, "平日", ()))
+
     def test_a_workbook_is_published_like_a_feed(self):
         self.sources["book.xls"] = self.book()
         manifest = self.run_builder(BOOK)
@@ -691,7 +725,7 @@ class ConfigurationTest(unittest.TestCase):
         feeds = {feed["operator"]: feed for feed in build.load_feeds(ROOT / "timetables/feeds.json", self.railmap)}
         self.assertEqual(set(feeds), {"都営", "とさでん交通", "弘南鉄道", "山形鉄道", "明知鉄道", "伊勢鉄道", "熊本市", "熊本電気鉄道",
                                       "豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "万葉線", "神戸市営", "名古屋市営",
-                                      "高松琴平電気鉄道", "沖縄都市モノレール"})
+                                      "高松琴平電気鉄道", "沖縄都市モノレール", "京都市営", "仙台市地下鉄"})
         # The first two ask for a link to the operator's own site.
         self.assertEqual({name for name, feed in feeds.items() if "homepage" in feed}, {"豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "神戸市営"})
         self.assertEqual([file["title"] for file in feeds["福岡市地下鉄"]["files"]], ["空港線・箱崎線時刻表全駅版", "七隈線時刻表全駅版"])
@@ -718,7 +752,8 @@ class ConfigurationTest(unittest.TestCase):
                 ({"operator": "ことでん"}, "operator"), ({"key": "../x"}, "invalid feed"),
                 ({"extra": 1}, "invalid feed"), ({"until": "20270101"}, "date|Invalid"),
                 ({"withdrawn": [{"from": "2027-01-01", "to": "2027-02-30"}]}, "date|day"),
-                ({"files": BOOK["files"]}, "files"), ({"form": "boards"}, "form"), ({"stations": {"中央": "zzz"}}, "stations"),
+                ({"files": BOOK["files"]}, "files"), ({"form": "boards"}, "form"), ({"beyond": ["中央"]}, "form"),
+                ({**BOOK, "operator": "熊本市", "form": "rows"}, "form"), ({"stations": {"中央": "zzz"}}, "stations"),
                 ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "service": "毎日"}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "x", "url": "https://other.invalid/book.xls"}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "", "url": BOOK["url"]}]}, "files"),

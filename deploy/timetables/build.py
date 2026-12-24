@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import sys
 import time
+import urllib.parse
 import urllib.request
 from contextlib import closing
 from datetime import date, datetime, timezone
@@ -24,7 +25,7 @@ OPEN_LICENSES = {
     "https://creativecommons.org/publicdomain/zero/1.0/",
 }
 REQUIRED = {"key", "operator", "url", "credit", "title", "license", "page", "terms"}
-OPTIONAL = {"homepage", "until", "withdrawn", "files", "from", "holidays", "stated", "stations", "form"}
+OPTIONAL = {"homepage", "until", "withdrawn", "files", "from", "holidays", "stated", "stations", "form", "beyond"}
 DOWNLOAD_LIMIT = 16 * 1024 * 1024
 DOWNLOAD_SECONDS = 25
 RETRY_SECONDS = 3
@@ -59,11 +60,13 @@ def load_feeds(path, railmap):
                 raise ValueError(f"files {feed['key']}")
             for file in feed["files"]:
                 link = urlsplit(file["url"])
-                if file.keys() - {"service"} != {"title", "url"} or not file["title"].strip() \
+                if file.keys() - {"service", "post"} != {"title", "url"} or not file["title"].strip() \
                         or file.get("service", "平日") not in columns.WEEKS \
                         or (link.scheme, link.hostname) != ("https", url.hostname):
                     raise ValueError(f"files {feed['key']}")
-        if feed.get("form", "boards") != "boards" or ("form" in feed and "files" not in feed):
+        if feed.get("form", "boards") not in ("boards", "rows") or ("form" in feed and "files" not in feed) \
+                or (feed.get("form") == "rows" and any("service" not in file for file in feed["files"])) \
+                or ("beyond" in feed and feed.get("form") != "rows"):
             raise ValueError(f"form {feed['key']}")
         for text in [feed.get("until"), feed.get("from")] + [
                 row[end] for name in ("withdrawn", "holidays") for row in feed.get(name, []) for end in ("from", "to")]:
@@ -82,13 +85,15 @@ class SecureRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(request, response, code, message, headers, url)
 
 
-def download(url, target):
+# Some publishers hand a file out only in answer to the form on its page.
+def download(url, target, post=None):
     deadline = time.monotonic() + DOWNLOAD_SECONDS
+    form = urllib.parse.urlencode(post).encode() if post else None
     try:
-        receive(url, target, deadline)
+        receive(url, target, deadline, form)
     except OSError:
         time.sleep(RETRY_SECONDS)
-        receive(url, target, deadline)
+        receive(url, target, deadline, form)
 
 
 # Every publisher's page or catalogue entry links the licence it grants, or names it in words.
@@ -99,9 +104,9 @@ def confirm(page, target, licence):
         raise ValueError(f"licence not stated at {page}")
 
 
-def receive(url, target, deadline):
+def receive(url, target, deadline, form=None):
     size = 0
-    with urllib.request.build_opener(SecureRedirects).open(url, timeout=10) as response, target.open("wb") as out:
+    with urllib.request.build_opener(SecureRedirects).open(url, form, timeout=10) as response, target.open("wb") as out:
         while True:
             chunk = response.read1(65536)
             if not chunk:
@@ -205,7 +210,7 @@ class Builder:
             return
         books = [self.work / f"{config['key']}-{number}" for number in range(len(config["files"]))]
         for file, book in zip(config["files"], books):
-            self.fetch(file["url"], book)
+            self.fetch(file["url"], book, *([file["post"]] if "post" in file else []))
         columns.pack(books, config, target)
 
     def accept(self, path, config, before):
