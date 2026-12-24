@@ -2,6 +2,7 @@ package com.haroya.road.storage;
 
 import com.haroya.road.common.ApiException;
 import com.haroya.road.storage.api.PhotoObjects;
+import java.io.InputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
@@ -59,6 +60,15 @@ class S3Photos implements PhotoObjects {
   public Optional<byte[]> get(String key) {
     try {
       return Optional.of(client.getObjectAsBytes(request(key)).asByteArrayUnsafe());
+    } catch (SdkException e) {
+      throw unavailable();
+    }
+  }
+
+  @Override
+  public InputStream open(String key) {
+    try {
+      return client.getObject(request(key));
     } catch (SdkException e) {
       throw unavailable();
     }

@@ -11,20 +11,55 @@
 <main>
   <header>
     <h1>받은 기록</h1>
-    <p>앱의 신고 화면에서 보낸 신고 글과 승차 기록입니다. 누가 보냈는지는 남기지 않습니다. 신고 글의 recording 칸이 함께 온 승차 기록의 파일 이름입니다. 30일 뒤 자동으로 지웁니다.</p>
+    <p>앱의 신고 화면에서 보낸 신고 글과 승차 기록입니다. 누가 보냈는지는 남기지 않습니다. 신고 글의 recording 칸이 함께 온 승차 기록의 파일 이름입니다. 처리 여부와 상관없이 30일 뒤 자동으로 지웁니다.</p>
   </header>
-  <p th:if="${items.empty}">아직 받은 기록이 없습니다.</p>
-  <table class="list" th:unless="${items.empty}">
-    <thead><tr><th>받은 시각</th><th>종류</th><th class="number">크기</th><th>파일</th></tr></thead>
-    <tbody>
-      <tr th:each="item : ${items}">
-        <td><a th:href="|/admin/recordings/${item.name}|" th:text="${labels.time(item.storedAt)}"></a></td>
-        <td th:text="${item.report} ? '신고 글' : '센서 기록'"></td>
-        <td class="number" th:text="${labels.size(item.bytes)}"></td>
-        <td th:text="${item.name}"></td>
-      </tr>
-    </tbody>
-  </table>
+  <p th:if="${inbox.pending.empty and inbox.handled.empty}">아직 받은 기록이 없습니다.</p>
+  <p th:if="${inbox.pending.empty and !inbox.handled.empty}">모두 처리했습니다.</p>
+  <form method="post" action="/admin/recordings/handle" th:unless="${inbox.pending.empty}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <input type="hidden" name="shown" th:each="item : ${inbox.pending}" th:value="${item.name}">
+    <div class="tools">
+      <h2 th:text="|처리 안 된 것 ${inbox.pending.size()}개|"></h2>
+      <div class="actions">
+        <a class="button" href="/admin/recordings/pending.zip" download th:text="|모두 받기 · ${labels.size(inbox.bytes)}|"></a>
+        <button class="plain" name="action" value="HANDLE">체크한 것 처리 완료</button>
+        <button class="plain" name="action" value="ALL">모두 처리 완료</button>
+      </div>
+    </div>
+    <table class="list">
+      <thead><tr><th class="pick"></th><th>받은 시각</th><th>종류</th><th class="number">크기</th><th>파일</th></tr></thead>
+      <tbody>
+        <tr th:each="item : ${inbox.pending}">
+          <td class="pick"><label><input type="checkbox" name="name" th:value="${item.name}" th:aria-label="|${item.name} 고르기|"></label></td>
+          <td><a th:href="|/admin/recordings/${item.name}|" th:text="${labels.time(item.storedAt)}"></a></td>
+          <td th:text="${item.report} ? '신고 글' : '센서 기록'"></td>
+          <td class="number" th:text="${labels.size(item.bytes)}"></td>
+          <td th:text="${item.name}"></td>
+        </tr>
+      </tbody>
+    </table>
+    <p th:if="${inbox.more > 0}" th:text="|더 오래된 것이 ${inbox.more}개 있습니다. 위의 것을 처리하면 나옵니다.|"></p>
+  </form>
+  <form method="post" action="/admin/recordings/handle" th:unless="${inbox.handled.empty}">
+    <input type="hidden" name="_csrf" th:value="${_csrf.token}">
+    <div class="tools">
+      <h2>처리한 것</h2>
+      <button class="plain" name="action" value="REOPEN">체크한 것 되돌리기</button>
+    </div>
+    <table class="list done">
+      <thead><tr><th class="pick"></th><th>받은 시각</th><th>처리한 시각</th><th>종류</th><th class="number">크기</th><th>파일</th></tr></thead>
+      <tbody>
+        <tr th:each="item : ${inbox.handled}">
+          <td class="pick"><label><input type="checkbox" name="name" th:value="${item.name}" th:aria-label="|${item.name} 고르기|"></label></td>
+          <td><a th:href="|/admin/recordings/${item.name}|" th:text="${labels.time(item.storedAt)}"></a></td>
+          <td th:text="${labels.time(item.handledAt)}"></td>
+          <td th:text="${item.report} ? '신고 글' : '센서 기록'"></td>
+          <td class="number" th:text="${labels.size(item.bytes)}"></td>
+          <td th:text="${item.name}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </form>
 </main>
 </body>
 </html>

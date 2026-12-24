@@ -87,6 +87,7 @@ abstract class AdminWebTest {
                   || path.startsWith("/admin/cases/")
                   || path.startsWith("/admin/notices")
                   || path.startsWith("/admin/timetables/")
+                  || path.startsWith("/admin/recordings/")
                   || path.startsWith("/admin/people/"));
       if (form && !body.startsWith("_csrf=")) body += "&_csrf=" + csrf;
       String headers =

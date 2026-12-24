@@ -1,5 +1,6 @@
 package com.haroya.road.storage.api;
 
+import java.io.InputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
@@ -14,6 +15,8 @@ public interface PhotoObjects {
   void copy(String from, String to);
 
   Optional<byte[]> get(String key);
+
+  InputStream open(String key);
 
   boolean delete(String key);
 

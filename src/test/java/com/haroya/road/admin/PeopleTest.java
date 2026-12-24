@@ -1,6 +1,8 @@
 package com.haroya.road.admin;
 
 import static com.haroya.road.admin.VirtualPasskey.*;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.haroya.road.device.api.Suspensions;
@@ -340,6 +342,78 @@ class PeopleTest extends AdminWebTest {
     } finally {
       objects.delete("recordings/" + name);
     }
+  }
+
+  @Test
+  void checksOffRecordingsAndDownloadsOnlyWhatIsLeft() throws Exception {
+    String report = "20261224-010203-" + UUID.randomUUID() + ".report";
+    String field = "20261224-010204-" + UUID.randomUUID() + ".field";
+    String handle = "/admin/recordings/handle", zip = "/admin/recordings/pending.zip";
+    objects.put("recordings/" + report, "words".getBytes(UTF_8));
+    objects.put("recordings/" + field, "steps".getBytes(UTF_8));
+    try {
+      assertThat(browser.exchange("/admin/recordings", null, 200))
+          .contains("처리 안 된 것 2개", "모두 받기")
+          .doesNotContain("처리한 것");
+      assertThat(zipped()).isEqualTo(Map.of(report, "words", field, "steps"));
+
+      browser.exchange(handle, "action=HANDLE&name=" + report, 303);
+      assertThat(browser.exchange("/admin/recordings", null, 200))
+          .contains("처리 안 된 것 1개", "처리한 것", report);
+      assertThat(zipped()).isEqualTo(Map.of(field, "steps"));
+      browser.exchange(handle, "action=HANDLE&name=" + report, 303);
+
+      browser.exchange(handle, "action=ALL&shown=" + field + "&shown=" + report, 303);
+      assertThat(browser.exchange("/admin/recordings", null, 200)).contains("모두 처리했습니다");
+      browser.exchange(zip, null, 404);
+
+      browser.exchange(handle, "action=REOPEN&name=" + report + "&name=" + field, 303);
+      assertThat(zipped()).containsOnlyKeys(report, field);
+      browser.exchange(handle, "action=HANDLE", 303);
+      assertThat(zipped()).containsOnlyKeys(report, field);
+      assertThat(
+              jdbc.queryForList(
+                  "select concat(action,' ',target_ref) from admin_audit where reason='RECORDING'",
+                  String.class))
+          .containsExactlyInAnyOrder(
+              "HANDLE recordings/1", "HANDLE recordings/1", "REOPEN recordings/2");
+
+      browser.exchange(handle, "action=HANDLE&name=other.jpg", 400);
+      browser.exchange(handle, "action=DELETE&name=" + report, 400);
+      browser.exchange(handle, "action=HANDLE&extra=1&name=" + report, 400);
+      browser.exchange(handle, "name=" + report, 400);
+      new Browser(false).exchange(handle, "action=HANDLE&name=" + report, 403);
+      new Browser(false).exchange(zip, null, 403);
+    } finally {
+      objects.delete("recordings/" + report);
+      objects.delete("recordings/" + field);
+      jdbc.update("delete from handled_recordings");
+      jdbc.update("delete from admin_audit where reason='RECORDING'");
+    }
+  }
+
+  private Map<String, String> zipped() throws Exception {
+    var files = new java.util.HashMap<String, String>();
+    try (var socket = new java.net.Socket("localhost", port)) {
+      socket.setSoTimeout(10000);
+      socket
+          .getOutputStream()
+          .write(
+              ("GET /admin/recordings/pending.zip HTTP/1.0\r\nHost: admin.test\r\nCookie: "
+                      + browser.cookie
+                      + "\r\nConnection: close\r\n\r\n")
+                  .getBytes(UTF_8));
+      byte[] raw = socket.getInputStream().readAllBytes();
+      int split = new String(raw, ISO_8859_1).indexOf("\r\n\r\n");
+      assertThat(new String(raw, 0, split, ISO_8859_1))
+          .contains(" 200", "application/zip", "attachment; filename=\"recordings-");
+      var zip =
+          new java.util.zip.ZipInputStream(
+              new java.io.ByteArrayInputStream(raw, split + 4, raw.length - split - 4));
+      for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry())
+        files.put(entry.getName(), new String(zip.readAllBytes(), UTF_8));
+    }
+    return files;
   }
 
   @Test
