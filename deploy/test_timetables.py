@@ -791,6 +791,21 @@ class BoardsTest(unittest.TestCase):
         line["E", "下り"][2] = board("日比野", harbour)
         self.assertEqual(len(boards.link(boards.Way(line, "下り"), "平日", lambda here, there: 2)[1]), 1)
 
+    def test_one_line_can_stay_away_on_days_the_others_run(self):
+        call = [columns.Call("一番町", 36000, 36000, "三ヶ町"), columns.Call("三ヶ町", 36120, 36120)]
+        config = {"form": "boards", "from": "2026-12-28", "until": "2027-01-05", "files": [
+            {"withdrawn": [{"from": "2026-12-31", "to": "2027-01-03"}]}, {}]}
+        trains = [columns.Run(f"{key}-1", key, "三ヶ町", call) for key in ("平日", "土休", "平日H", "土休H")]
+        with mock.patch.object(boards, "letters", lambda path: {path}), \
+                mock.patch.object(boards, "runs", lambda paths, apart: trains):
+            columns.pack(["H", "S"], config, target := io.BytesIO())
+        with ZipFile(target) as archive:
+            days = archive.read("calendar_dates.txt").decode().split()[1:]
+        self.assertEqual(days, [f"{key},{day},2" for key in ("土休H", "平日H")
+                                for day in ("20261231", "20270101", "20270102", "20270103")])
+        with mock.patch.object(boards, "collect", lambda paths: {}), self.assertRaisesRegex(ValueError, "sharing"):
+            next(boards.runs([], {"E": []}))
+
     def test_the_shortest_shift_that_fits_is_the_way(self):
         times = {"a": {0, 5, 10, 15}, "b": {2, 7, 12, 17}, "c": {100}}
         long = boards.minutes(times, None)
@@ -837,6 +852,7 @@ class ConfigurationTest(unittest.TestCase):
                 ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "service": "日曜"}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "running": {"1": None}}]}, "form"),
                 ({**BOOK, "operator": "熊本市", "form": "linkdata", "files": [{**BOOK["files"][0], "running": {"1": "日曜"}}]}, "files"),
+                ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "withdrawn": []}]}, "form"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "x", "url": "https://other.invalid/book.xls"}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "", "url": BOOK["url"]}]}, "files"),
             ]:

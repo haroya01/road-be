@@ -60,7 +60,7 @@ def load_feeds(path, railmap):
                 raise ValueError(f"files {feed['key']}")
             for file in feed["files"]:
                 link = urlsplit(file["url"])
-                if file.keys() - {"service", "post", "fixes", "running"} != {"title", "url"} or not file["title"].strip() \
+                if file.keys() - {"service", "post", "fixes", "running", "withdrawn"} != {"title", "url"} or not file["title"].strip() \
                         or file.get("service", "平日") not in columns.WEEKS \
                         or not set(file.get("running", {}).values()) <= {None, *columns.WEEKS} \
                         or (link.scheme, link.hostname) != ("https", url.hostname):
@@ -68,10 +68,12 @@ def load_feeds(path, railmap):
         if feed.get("form", "boards") not in ("boards", "rows", "marks", "linkdata") or ("form" in feed and "files" not in feed) \
                 or (feed.get("form") in ("rows", "marks") and any("service" not in file for file in feed["files"])) \
                 or ("beyond" in feed and feed.get("form") not in ("rows", "linkdata")) \
-                or (feed.get("form") != "linkdata" and any({"fixes", "running"} & file.keys() for file in feed.get("files", ()))):
+                or (feed.get("form") != "linkdata" and any({"fixes", "running"} & file.keys() for file in feed.get("files", ()))) \
+                or (feed.get("form") != "boards" and any("withdrawn" in file for file in feed.get("files", ()))):
             raise ValueError(f"form {feed['key']}")
         for text in [feed.get("until"), feed.get("from")] + [
-                row[end] for name in ("withdrawn", "holidays") for row in feed.get(name, []) for end in ("from", "to")]:
+                row[end] for part in (feed, *feed.get("files", ())) for name in ("withdrawn", "holidays")
+                for row in part.get(name, []) for end in ("from", "to")]:
             if text is not None and date.fromisoformat(text).isoformat() != text:
                 raise ValueError(f"date {feed['key']}")
     for name in ("key", "operator"):
