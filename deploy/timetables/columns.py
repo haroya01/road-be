@@ -21,6 +21,7 @@ ROUTES = ("２", "５")
 DAY = 24 * 3600
 LINKED = ("#property", "列車番号", "行き先", "種別", "備考", "列車種別", "始発~行先")
 # Trains run on no fixed days are left out, and so are through trains the other railway's sheet gives in full.
+KINDS = re.compile("(普通|区間急行|急行)|(快速)?電(?:\\(.*\\))?|相直電")
 NOTES = ((r"|福井駅経由|区間急行\(.*\)|(快速)?電", "毎日"), (r"運転日注意|相直電", None),
          (r"(福井駅経由、)?土休日及び12/29~1/3運休(\(.*\))?|平日は.*|電\(土・日・祝・振休・年末年始 運休\)", "平日"),
          (r"土休日及び12/29~1/3は.*", "土休"), (r"(快速)?電\(日・祝・振休・年末年始 運休\)", "平土"))
@@ -157,6 +158,13 @@ def cell_text(value):
     return unicodedata.normalize("NFKC", value or "").strip()
 
 
+def train_kind(text):
+    found = KINDS.fullmatch(text)
+    if not found:
+        raise ValueError(f"train type {text}")
+    return found[1] or found[2] or "普通"
+
+
 def usual_days(note):
     for form, service in NOTES:
         if re.fullmatch(form, note):
@@ -188,6 +196,7 @@ def linked(path, number, file, beyond):
         service = running[key] if key else usual_days(note)
         if service is None:
             continue
+        grade = train_kind(row.get("種別") or row["列車種別"])
         stops = [(*name.partition("_")[::2], None if row[name] in ("→", "←止") else part_of_day(row[name]))
                  for name in names if name not in LINKED]
         line = calls([(name, kind, None, time) for name, kind, time in stops if name not in beyond], FIRST + 1)
@@ -200,11 +209,11 @@ def linked(path, number, file, beyond):
         # The table and its headings shorten different names.
         if head not in beyond:
             head = max([head] + [name for name, _, _ in stops if plain(name) == line[-1].station], key=len)
-        yield Run(f"{service}-{number}-{place}", service, head, line)
+        yield Run(f"{service}-{number}-{place}", service, head, line, grade)
         part = re.search(r"運休\(.+-(.+)間\)$", note)
         if part and not key:
             start = [call.station for call in line].index(plain(part[1]))
-            yield Run(f"土休-{number}-{place}", "土休", head, line[start:])
+            yield Run(f"土休-{number}-{place}", "土休", head, line[start:], grade)
     if running.keys() - met:
         raise ValueError(f"table {number} without {sorted(running.keys() - met)}")
 
@@ -246,6 +255,7 @@ def pack(paths, config, target):
     if {key[:2] for key in services} not in PLANS:
         raise ValueError("service days")
     start, end = config["from"].replace("-", ""), config["until"].replace("-", "")
+    kinds = {kind: str(number) for number, kind in enumerate(sorted({run.kind for run in trains}), 1)}
     names = sorted({call.station for run in trains for call in run.calls})
     tables = {
         "feed_info": [("feed_start_date", "feed_end_date"), (start, end)],
@@ -256,9 +266,10 @@ def pack(paths, config, target):
                            *((key, day, "2") for key in sorted(services) for row in apart.get(key[2:], ())
                              for day in every(row["from"], row["to"]))],
         "stops": [("stop_id", "stop_name"), *((name, name) for name in names)],
-        "routes": [("route_id", "route_short_name", "route_long_name"), ("1", "", "")],
+        "routes": [("route_id", "route_short_name", "route_long_name"),
+                   *((number, "", kind) for kind, number in kinds.items())],
         "trips": [("route_id", "service_id", "trip_id", "trip_headsign"),
-                  *(("1", run.service, run.id, run.head) for run in trains)],
+                  *((kinds[run.kind], run.service, run.id, run.head) for run in trains)],
         "stop_times": [("trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence", "stop_headsign", "pickup_type"),
                        *((run.id, clock(call.arrive), clock(call.depart), call.station, number, call.head,
                           "" if call.board else "1")

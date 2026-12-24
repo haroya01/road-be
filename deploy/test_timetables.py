@@ -712,6 +712,9 @@ class WorkbookTest(Fixture):
         self.assertEqual(read("2026-12-24"), daily + [("a", "07:00", "隣の駅", "b"), ("b", "07:03", "隣の駅", "c"),
                                                       ("a", "08:00", "三ヶ町", "b")] + late + last)
         self.assertEqual(read("2026-12-30"), daily + [("a", "07:00", "四番町", "b")] + late + last)
+        grades = db.execute("""SELECT DISTINCT head.text, kind.text FROM departures JOIN labels head ON head.id=label
+                               JOIN labels kind ON kind.id=kind ORDER BY 1""").fetchall()
+        self.assertEqual(sorted(grades), [("三ヶ町", "普通"), ("四番町", "急行"), ("隣の駅", "急行")])
 
     def test_each_railway_keeps_its_own_part_of_a_through_train(self):
         rows = [["7Ｒ", "四番町", "普通", at(7, 0), None, None, None, at(7, 3), None, None, None],
@@ -723,13 +726,14 @@ class WorkbookTest(Fixture):
         path = self.linked(["1", "電", "一番町～三ヶ町", at(6, 0), at(6, 3), at(6, 7)],
                            ["2", "快速電（日・祝・振休・年末年始　運休）", "一番町～中央", at(7, 0), at(7, 3), "←止"],
                            ["3", "相直電", "一番町～中央", at(8, 0), at(8, 3), None], heads=heads)
-        self.assertEqual([(run.service, run.head, len(run.calls)) for run in columns.linked(path, 1, {}, ())],
-                         [("毎日", "三ヶ町公園前", 3), ("平土", "中央", 2)])
+        self.assertEqual([(run.service, run.head, len(run.calls), run.kind) for run in columns.linked(path, 1, {}, ())],
+                         [("毎日", "三ヶ町公園前", 3, "普通"), ("平土", "中央", 2, "快速")])
 
     def test_named_columns_that_changed_are_refused(self):
         good = ["1", "三ヶ町", "普通", at(6, 0), None, None, None, at(6, 3), at(6, 7), None, None]
         for place, value, file, reason in [
             (1, "四番町", {}, "train"), (10, "木曜運休", {}, "note"), (7, "未定", {}, "cell"), (7, at(5, 0), {}, "goes back"),
+            (2, "特別", {}, "train type"),
             (0, "1", {"running": {"2": None}}, "without"), (3, None, {"fixes": [["1", "三ヶ町_着", "6:07", ""]]}, "train"),
         ]:
             row = list(good)
