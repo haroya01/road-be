@@ -2,6 +2,9 @@
 	email {$CONTACT}
 	log default {
 		level ERROR
+		format filter {
+			request>headers>X-Observed-Ticket delete
+		}
 	}
 	log certificates {
 		include tls.obtain tls.renew

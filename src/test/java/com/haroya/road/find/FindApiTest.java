@@ -4,15 +4,19 @@ import static com.haroya.road.find.SyntheticAttestation.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.haroya.road.riders.fixture.BlindTickets;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
 import java.nio.ByteBuffer;
 import java.security.KeyPair;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -24,6 +28,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -58,6 +63,12 @@ class FindApiTest {
   private RestClient client;
   private KeyPair device;
   private byte[] id;
+  private static KeyPair observed;
+
+  @BeforeAll
+  static void observedKey() throws Exception {
+    observed = BlindTickets.pair();
+  }
 
   static X509Certificate appAttestRoot() throws Exception {
     authority = new SyntheticAttestation();
@@ -67,6 +78,7 @@ class FindApiTest {
   @BeforeEach
   void setup(@LocalServerPort int port) throws Exception {
     clock.set(NOW);
+    BlindTickets.insert(jdbc, "2026Q1", LocalDate.of(2026, 1, 1), observed);
     device = pair();
     id = hash(point(device));
     client =
@@ -93,6 +105,10 @@ class FindApiTest {
       jdbc.update("delete from attest_challenges where challenge_hash = ?", hash(value));
     jdbc.update("delete from finds where key_id = ?", id);
     jdbc.update("delete from attest_keys where key_id = ?", id);
+    jdbc.update("delete from observed_spent where key_id>''");
+    jdbc.update("delete from observed_keys where id>''");
+    jdbc.update("delete from observed_grants where granted>0");
+    jdbc.update("delete from observed_times where seen>0");
   }
 
   @Test
@@ -286,12 +302,42 @@ class FindApiTest {
         .formatted(encode(challenge), NOW);
   }
 
-  private Map<String, String> asking(int count, int counter) throws Exception {
-    return request(
-        "{\"tickets\":" + count + ",\"challenge\":\"" + encode(issue()) + "\"}", counter);
+  private static List<String> values(int count) {
+    var values = new ArrayList<String>();
+    for (int i = 0; i < count; i++) {
+      byte[] value = BlindTickets.random(256);
+      value[0] = 0;
+      values.add(encode(value));
+    }
+    return values;
   }
 
-  private ResponseEntity<JsonNode> tickets(Map<String, String> body) {
+  private static String digest(String key, List<String> blinded) throws Exception {
+    var digest = MessageDigest.getInstance("SHA-256");
+    digest.update(key.getBytes(UTF_8));
+    digest.update((byte) 0);
+    for (String value : blinded) digest.update(Base64.getDecoder().decode(value));
+    return encode(digest.digest());
+  }
+
+  private Map<String, Object> asking(String key, List<String> blinded, int counter)
+      throws Exception {
+    return asking(
+        key,
+        blinded,
+        "{\"digest\":\"" + digest(key, blinded) + "\",\"challenge\":\"" + encode(issue()) + "\"}",
+        counter);
+  }
+
+  private Map<String, Object> asking(String key, List<String> blinded, String json, int counter)
+      throws Exception {
+    var body = new HashMap<String, Object>(request(json, counter));
+    body.put("key", key);
+    body.put("blinded", blinded);
+    return body;
+  }
+
+  private ResponseEntity<JsonNode> tickets(Map<String, Object> body) {
     return client
         .post()
         .uri("/api/observed/tickets")
@@ -301,7 +347,16 @@ class FindApiTest {
   }
 
   private ResponseEntity<JsonNode> tickets(int count, int counter) throws Exception {
-    return tickets(asking(count, counter));
+    return tickets(asking("2026Q1", values(count), counter));
+  }
+
+  private static void refused(ResponseEntity<JsonNode> response, int status, String error) {
+    assertThat(response.getStatusCode().value()).isEqualTo(status);
+    assertThat(response.getBody().toString()).isEqualTo("{\"error\":\"" + error + "\"}");
+  }
+
+  private int grants() {
+    return jdbc.queryForObject("select count(*) from observed_grants", Integer.class);
   }
 
   private ResponseEntity<JsonNode> pass(String purpose, byte[] challenge, int counter)
@@ -330,59 +385,136 @@ class FindApiTest {
   }
 
   @Test
-  void provenAppReceivesTicketsThatCannotBeTracedToItsKey() throws Exception {
-    try {
-      var body = asking(3, 1);
-      var response = contracts.capture("observed-tickets", () -> tickets(body)).value();
-      assertThat(response.getStatusCode().value()).isEqualTo(200);
-      assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
-      assertThat(response.getBody().get("expiresOn").asString()).isEqualTo("2026-01-09");
-      var given = new ArrayList<String>();
-      response.getBody().get("tickets").forEach(t -> given.add(t.asString()));
-      assertThat(given).hasSize(3).doesNotHaveDuplicates();
-      assertThat(jdbc.queryForList("select * from observed_tickets"))
-          .hasSize(3)
-          .allSatisfy(row -> assertThat(row).containsOnlyKeys("ticket_hash", "expires_on"));
-      for (String ticket : given)
-        assertThat(
-                jdbc.queryForObject(
-                    "select count(*) from observed_tickets where ticket_hash=?",
-                    Integer.class,
-                    hash(Base64.getDecoder().decode(ticket))))
-            .isOne();
-      assertThat(jdbc.queryForMap("select * from observed_grants"))
-          .containsOnlyKeys("key_hash", "granted_on", "granted")
-          .containsEntry("granted", 3);
-      assertThat(
-              jdbc.queryForObject(
-                  "select count(*) from observed_grants where key_hash=?", Integer.class, id))
-          .isZero();
-    } finally {
-      jdbc.update("delete from observed_tickets where expires_on>'2000-01-01'");
-      jdbc.update("delete from observed_grants where granted>0");
+  void aBlindedTicketIsSignedUnblindedAndSpentWithoutLeavingWhatWasSigned() throws Exception {
+    var open = (RSAPublicKey) observed.getPublic();
+    var tickets =
+        List.of(BlindTickets.blind(open), BlindTickets.blind(open), BlindTickets.blind(open));
+    var body = asking("2026Q1", tickets.stream().map(t -> encode(t.value())).toList(), 1);
+    var response = contracts.capture("observed-tickets", () -> tickets(body)).value();
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+    assertThat(response.getBody().propertyNames()).containsExactlyInAnyOrder("key", "signatures");
+    assertThat(response.getBody().get("key").asString()).isEqualTo("2026Q1");
+    assertThat(response.getBody().get("signatures")).hasSize(3);
+    assertThat(jdbc.queryForObject("select count(*) from observed_spent", Integer.class)).isZero();
+    assertThat(jdbc.queryForMap("select * from observed_grants"))
+        .containsOnlyKeys("key_hash", "granted_on", "granted")
+        .containsEntry("granted", 3)
+        .satisfies(row -> assertThat((byte[]) row.get("key_hash")).isNotEqualTo(id));
+    for (int i = 0; i < 3; i++) {
+      var ticket = tickets.get(i);
+      byte[] signed =
+          Base64.getDecoder().decode(response.getBody().get("signatures").get(i).asString());
+      assertThat(signed).hasSize(256);
+      String header =
+          BlindTickets.header(
+              ticket.message(), BlindTickets.unblind(open, signed, ticket.inverse()), "2026Q1");
+      assertThat(spend(header)).isEqualTo(204);
+      assertThat(spend(header)).isEqualTo(403);
     }
+  }
+
+  private int spend(String ticket) {
+    return client
+        .post()
+        .uri("/api/observed/times")
+        .header("X-Observed-Ticket", ticket)
+        .body(
+            Map.of(
+                "line",
+                "8bc738b932",
+                "station",
+                "s003565",
+                "toward",
+                "s003667",
+                "departed",
+                "2025-12-31T08:01+09:00",
+                "day",
+                "weekday"))
+        .retrieve()
+        .toBodilessEntity()
+        .getStatusCode()
+        .value();
   }
 
   @Test
   void ticketsAreLimitedPerDayAndNeedAFreshProof() throws Exception {
-    try {
-      for (int i = 1; i <= 3; i++)
-        assertThat(tickets(60, i).getStatusCode().value()).isEqualTo(200);
-      var refused = tickets(21, 4);
-      assertThat(refused.getStatusCode().value()).isEqualTo(429);
-      assertThat(refused.getBody().toString()).isEqualTo("{\"error\":\"observed_limit\"}");
-      assertThat(tickets(20, 5).getStatusCode().value()).isEqualTo(200);
-      assertThat(jdbc.queryForObject("select count(*) from observed_tickets", Integer.class))
-          .isEqualTo(200);
-      clock.set(NOW.plusSeconds(86400));
-      assertThat(tickets(60, 6).getStatusCode().value()).isEqualTo(200);
-      for (int count : new int[] {0, 61, -1})
-        assertThat(tickets(count, 7).getStatusCode().value()).isEqualTo(400);
-      assertThat(tickets(1, 6).getBody().toString()).isEqualTo("{\"error\":\"invalid_assertion\"}");
-    } finally {
-      jdbc.update("delete from observed_tickets where expires_on>'2000-01-01'");
-      jdbc.update("delete from observed_grants where granted>0");
+    for (int i = 1; i <= 3; i++) assertThat(tickets(60, i).getStatusCode().value()).isEqualTo(200);
+    refused(tickets(21, 4), 429, "observed_limit");
+    assertThat(tickets(20, 5).getStatusCode().value()).isEqualTo(200);
+    refused(tickets(1, 6), 429, "observed_limit");
+    clock.set(NOW.plusSeconds(86400));
+    assertThat(tickets(60, 7).getStatusCode().value()).isEqualTo(200);
+    refused(tickets(1, 7), 400, "invalid_assertion");
+    var again = asking("2026Q1", values(1), 8);
+    assertThat(tickets(again).getStatusCode().value()).isEqualTo(200);
+    refused(tickets(again), 400, "invalid_assertion");
+  }
+
+  @Test
+  void refusesWrongCountsLengthsValuesAndDigestsWithoutUsingTheProof() throws Exception {
+    var modulus = ((RSAPublicKey) observed.getPublic()).getModulus().toByteArray();
+    byte[] one = new byte[256];
+    one[255] = 1;
+    byte[] n = Arrays.copyOfRange(modulus, modulus.length - 256, modulus.length);
+    String good = values(1).getFirst();
+    for (var blinded :
+        Arrays.asList(
+            null,
+            List.<String>of(),
+            values(61),
+            Arrays.asList(good, null),
+            List.of(good, ""),
+            List.of("%%%"),
+            List.of(good + "\n"),
+            List.of(encode(new byte[255])),
+            List.of(encode(new byte[257])),
+            List.of(encode(new byte[256])),
+            List.of(good, encode(one)),
+            List.of(encode(n)))) {
+      var body = asking("2026Q1", values(1), 1);
+      body.put("blinded", blinded);
+      refused(tickets(body), 400, "observed_request");
     }
+    var challenge = encode(issue());
+    var blinded = values(2);
+    String digest = digest("2026Q1", blinded);
+    for (String json :
+        List.of(
+            "{\"challenge\":\"%s\"}".formatted(challenge),
+            "{\"challenge\":\"%s\",\"tickets\":2}".formatted(challenge),
+            "{\"challenge\":\"%s\",\"digest\":\"%s\",\"more\":1}".formatted(challenge, digest),
+            "{\"challenge\":\"%s\",\"digest\":1}".formatted(challenge),
+            "{\"challenge\":\"%s\",\"digest\":\"%s\"}"
+                .formatted(challenge, digest("2026Q2", blinded)),
+            "{\"challenge\":\"%s\",\"digest\":\"%s\"}"
+                .formatted(challenge, digest("2026Q1", blinded.reversed()))))
+      refused(tickets(asking("2026Q1", blinded, json, 1)), 400, "observed_request");
+    var keyless = asking("2026Q1", blinded, 1);
+    keyless.remove("key");
+    refused(tickets(keyless), 400, "observed_request");
+    var forged = asking("2026Q1", blinded, 1);
+    forged.put("assertion", "AA==");
+    refused(tickets(forged), 400, "invalid_assertion");
+    assertThat(grants()).isZero();
+    String json = "{\"challenge\":\"%s\",\"digest\":\"%s\"}".formatted(challenge, digest);
+    assertThat(tickets(asking("2026Q1", blinded, json, 1)).getStatusCode().value()).isEqualTo(200);
+  }
+
+  @Test
+  void onlyTheKeyOfTodayInTokyoSigns() throws Exception {
+    BlindTickets.insert(jdbc, "2025Q4", LocalDate.of(2025, 10, 1), BlindTickets.pair());
+    for (String key : List.of("2025Q4", "2026Q2", "2026q1", ""))
+      refused(tickets(asking(key, values(1), 1)), 409, "observed_key");
+    clock.set(Instant.parse("2025-12-31T14:59:59Z"));
+    refused(tickets(1, 1), 409, "observed_key");
+    assertThat(tickets(asking("2025Q4", values(1), 1)).getStatusCode().value()).isEqualTo(200);
+    clock.set(Instant.parse("2025-12-31T15:00:00Z"));
+    refused(tickets(asking("2025Q4", values(1), 2)), 409, "observed_key");
+    assertThat(tickets(1, 2).getStatusCode().value()).isEqualTo(200);
+    clock.set(Instant.parse("2026-03-31T15:00:00Z"));
+    refused(tickets(1, 3), 409, "observed_key");
+    refused(tickets(asking("2026Q2", values(1), 3)), 409, "observed_key");
   }
 
   private Map<String, String> request(String json, int count) throws Exception {

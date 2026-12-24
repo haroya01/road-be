@@ -234,22 +234,28 @@ class PeopleTest extends AdminWebTest {
         rider.id().toString(),
         rider.id().toString());
     jdbc.update(
-        "insert into observed_times values('8bc738b932','s003565','weekday','s003667','2026-12-20',481,'','',3)");
+        "insert into observed_times values('8bc738b932','s003565','weekday','s003667','2026-12-20',481,'','',1)");
+    jdbc.update(
+        "insert into observed_minutes values('8bc738b932','s003565','weekday','s003667','2026-12-01',481,'','',2),('0137a00000','s003565','weekday','s003667','2026-11-01',481,'','',2)");
+    jdbc.update(
+        "insert into observed_tallies values('8bc738b932','s003565','weekday','s003667','2026-12-01','days','',0,2)");
     try {
       assertThat(browser.exchange("/admin/timetables", null, 200))
-          .contains("新宿線", "12.21")
+          .contains("新宿線", "12.21", "<td>11월</td>")
           .doesNotContain("篠崎");
       assertThat(browser.exchange("/admin/timetables?line=8bc738b932", null, 200))
           .contains(">篠崎</a>", "조각 3 · 직접 1")
           .doesNotContain("瑞江");
       assertThat(browser.exchange("/admin/timetables?line=8bc738b932&station=s003565", null, 200))
-          .contains("篠崎 → 瑞江", "평일", "아침 모으는 중 1/10일", "직접 탄 기록", "<b>12</b>", "急行")
+          .contains("篠崎 → 瑞江", "평일", "아침 모으는 중 2/10일", "직접 탄 기록", "<b>12</b>", "急行")
           .containsPattern("<th>0</th>");
       assertThat(browser.exchange("/admin/timetables?line=unknown&station=x", null, 200))
           .contains("노선을 고르면");
       new Browser(false).exchange("/admin/timetables", null, 403);
     } finally {
       jdbc.update("delete from observed_times where seen>0");
+      jdbc.update("delete from observed_minutes where days>0");
+      jdbc.update("delete from observed_tallies where seen>0");
     }
   }
 

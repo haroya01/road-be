@@ -177,7 +177,7 @@ class SurveyApiTest {
     at(late, 1452);
     assertThat(put(UUID.randomUUID(), late)).isEqualTo(204);
     jdbc.update(
-        "insert into observed_times values(?,?,'weekday',?,'2026-12-20',700,'','',3)",
+        "insert into observed_minutes values(?,?,'weekday',?,'2026-12-01',700,'','',3)",
         LINE,
         FROM,
         TO);
@@ -200,7 +200,7 @@ class SurveyApiTest {
       var shown = contracts.capture("open-timetable", this::timetable).value();
       assertThat(shown.at("/surveyed/0/departures/0/minute").asInt()).isEqualTo(483);
     } finally {
-      jdbc.update("delete from observed_times where line=?", LINE);
+      jdbc.update("delete from observed_minutes where line=?", LINE);
     }
   }
 

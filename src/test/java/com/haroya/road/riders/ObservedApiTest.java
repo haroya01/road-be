@@ -1,23 +1,38 @@
 package com.haroya.road.riders;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.haroya.road.riders.fixture.BlindTickets;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.TestClock;
-import java.security.MessageDigest;
+import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.Signature;
+import java.security.interfaces.RSAPublicKey;
+import java.security.spec.X509EncodedKeySpec;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,13 +46,21 @@ class ObservedApiTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired TestClock clock;
   @Autowired QueryContracts contracts;
-  @Autowired Pieces pieces;
+  @Autowired ObservedCleanup cleanup;
+  @Autowired Folds folds;
+  @Autowired SigningKeys keys;
+  private static KeyPair KEY;
   private RestClient client;
-  private int issued;
+
+  @BeforeAll
+  static void key() throws Exception {
+    KEY = BlindTickets.pair();
+  }
 
   @BeforeEach
   void setup(@LocalServerPort int port) {
     clock.set(NOW);
+    BlindTickets.insert(jdbc, "2026Q4", LocalDate.of(2026, 10, 1), KEY);
     client =
         RestClient.builder()
             .baseUrl("http://localhost:" + port)
@@ -47,24 +70,25 @@ class ObservedApiTest {
 
   @AfterEach
   void cleanup() {
-    jdbc.update("delete from observed_tickets where expires_on>'2000-01-01'");
+    jdbc.update("delete from observed_spent where key_id>''");
+    jdbc.update("delete from observed_keys where id>''");
     jdbc.update("delete from observed_grants where granted>0");
     jdbc.update("delete from observed_times where seen>0");
     jdbc.update("delete from observed_runs where seen>0");
+    jdbc.update("delete from observed_minutes where days>0");
+    jdbc.update("delete from observed_tallies where seen>0");
   }
 
-  private String ticket(LocalDate expires) throws Exception {
-    byte[] raw = new byte[32];
-    raw[0] = (byte) ++issued;
-    jdbc.update(
-        "insert into observed_tickets values(?,?)",
-        MessageDigest.getInstance("SHA-256").digest(raw),
-        expires);
-    return Base64.getEncoder().encodeToString(raw);
+  private static String ticket(KeyPair signer, byte[] message, String keyId) throws Exception {
+    var signature = Signature.getInstance("RSASSA-PSS");
+    signature.setParameter(BlindRsa.PSS);
+    signature.initSign(signer.getPrivate());
+    signature.update(message);
+    return BlindTickets.header(message, signature.sign(), keyId);
   }
 
-  private String ticket() throws Exception {
-    return ticket(LocalDate.of(2026, 12, 30));
+  private static String ticket() throws Exception {
+    return ticket(KEY, BlindTickets.random(32), "2026Q4");
   }
 
   private ResponseEntity<JsonNode> send(String path, String ticket, Map<String, Object> body) {
@@ -155,21 +179,130 @@ class ObservedApiTest {
     assertThat(jdbc.queryForMap("select * from observed_runs"))
         .doesNotContainKeys("service_day", "minute")
         .containsEntry("seconds", 120);
-    assertThat(count("observed_tickets")).isZero();
+    assertThat(jdbc.queryForList("select * from observed_spent"))
+        .hasSize(3)
+        .allSatisfy(row -> assertThat(row).containsOnlyKeys("key_id", "message_hash"));
   }
 
   @Test
-  void refusesMissingForeignAndExpiredTickets() throws Exception {
-    for (String ticket :
+  void refusesMissingMalformedAndForeignTickets() throws Exception {
+    byte[] message = BlindTickets.random(32);
+    String good = ticket(KEY, message, "2026Q4");
+    var parts = good.split("[.]");
+    var tickets =
         Arrays.asList(
             null,
             "",
             "%%%",
-            "AA==",
-            Base64.getEncoder().encodeToString(new byte[32]),
-            ticket(LocalDate.of(2026, 12, 22))))
-      assertThat(send("times", ticket, time()).getStatusCode().value()).isEqualTo(403);
+            "..",
+            parts[0] + "." + parts[1],
+            good + ".",
+            good + "=",
+            parts[0] + "=." + parts[1] + ".2026Q4",
+            parts[0] + "." + parts[1] + "==.2026Q4",
+            parts[0].substring(1) + "." + parts[1] + ".2026Q4",
+            parts[0] + "." + parts[1].substring(4) + ".2026Q4",
+            parts[0] + "." + parts[1] + ".2027Q1",
+            parts[0] + "." + parts[1] + ".2026q4",
+            BlindTickets.header(message, new byte[256], "2026Q4"),
+            BlindTickets.header(
+                BlindTickets.random(32), Base64.getUrlDecoder().decode(parts[1]), "2026Q4"),
+            ticket(BlindTickets.pair(), message, "2026Q4"),
+            ticket(KEY, new byte[31], "2026Q4"));
+    for (String ticket : tickets) {
+      var refused = send("times", ticket, time());
+      assertThat(refused.getStatusCode().value()).as(ticket).isEqualTo(403);
+      assertThat(refused.getBody().toString()).isEqualTo("{\"error\":\"observed_ticket\"}");
+    }
     assertThat(count("observed_times")).isZero();
+    assertThat(count("observed_spent")).isZero();
+    assertThat(send("times", good, time()).getStatusCode().value()).isEqualTo(204);
+  }
+
+  @RepeatedTest(3)
+  void oneTicketSentTwiceAtTheSameTimeStoresOnePiece() throws Exception {
+    String ticket = ticket();
+    var gate = new CyclicBarrier(2);
+    Callable<Integer> spend =
+        () -> {
+          gate.await(10, TimeUnit.SECONDS);
+          return send("times", ticket, time()).getStatusCode().value();
+        };
+    try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      var results = pool.invokeAll(List.of(spend, spend), 20, TimeUnit.SECONDS);
+      assertThat(List.of(results.getFirst().get(), results.getLast().get()))
+          .containsExactlyInAnyOrder(204, 403);
+    }
+    assertThat(jdbc.queryForObject("select sum(seen) from observed_times", Integer.class)).isOne();
+    assertThat(count("observed_spent")).isOne();
+  }
+
+  @Test
+  void aFinishedQuarterIsAcceptedForEightDaysAndThenForgotten() throws Exception {
+    var next = BlindTickets.pair();
+    BlindTickets.insert(jdbc, "2027Q1", LocalDate.of(2027, 1, 1), next);
+    clock.set(Instant.parse("2027-01-08T14:59:59Z"));
+    var body = time();
+    body.put("departed", "2027-01-08T08:01+09:00");
+    byte[] message = BlindTickets.random(32);
+    assertThat(send("times", ticket(KEY, message, "2026Q4"), body).getStatusCode().value())
+        .isEqualTo(204);
+    assertThat(send("times", ticket(next, message, "2027Q1"), body).getStatusCode().value())
+        .isEqualTo(204);
+    String late = ticket();
+    cleanup.run();
+    assertThat(count("observed_spent")).isEqualTo(2);
+    clock.set(Instant.parse("2027-01-08T15:00:00Z"));
+    assertThat(send("times", late, body).getStatusCode().value()).isEqualTo(403);
+    assertThat(send("times", ticket(next, message, "2027Q1"), body).getStatusCode().value())
+        .isEqualTo(403);
+    cleanup.run();
+    assertThat(jdbc.queryForList("select key_id from observed_spent", String.class))
+        .containsExactly("2027Q1");
+  }
+
+  private JsonNode published() {
+    return client.get().uri("/api/observed/keys").retrieve().body(JsonNode.class).get("keys");
+  }
+
+  private static List<String> texts(JsonNode keys, String field) {
+    var values = new ArrayList<String>();
+    keys.forEach(k -> values.add(k.get(field).asString()));
+    return values;
+  }
+
+  @Test
+  void keysForThisQuarterAndTheNextFourAreMadeOnceAndPublished() throws Exception {
+    cleanup.prepare();
+    var first = contracts.capture("observed-keys", this::published).value();
+    assertThat(texts(first, "id"))
+        .containsExactly("2026Q4", "2027Q1", "2027Q2", "2027Q3", "2027Q4");
+    assertThat(first.get(0).propertyNames())
+        .containsExactlyInAnyOrder("id", "spki", "signsFrom", "signsUntil", "acceptsUntil");
+    assertThat(texts(first, "signsFrom").getFirst()).isEqualTo("2026-10-01");
+    assertThat(texts(first, "signsUntil").getFirst()).isEqualTo("2027-01-01");
+    assertThat(texts(first, "acceptsUntil").getFirst()).isEqualTo("2027-01-09");
+    assertThat(texts(first, "spki"))
+        .doesNotHaveDuplicates()
+        .startsWith(Base64.getEncoder().encodeToString(KEY.getPublic().getEncoded()))
+        .allSatisfy(
+            spki -> {
+              var key =
+                  (RSAPublicKey)
+                      KeyFactory.getInstance("RSA")
+                          .generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(spki)));
+              assertThat(key.getModulus().bitLength()).isEqualTo(2048);
+              assertThat(key.getPublicExponent()).isEqualTo(65537);
+            });
+    cleanup.prepare();
+    assertThat(published()).isEqualTo(first);
+    clock.set(Instant.parse("2026-12-31T15:00:00Z"));
+    cleanup.prepare();
+    assertThat(texts(published(), "id"))
+        .containsExactly("2026Q4", "2027Q1", "2027Q2", "2027Q3", "2027Q4", "2028Q1");
+    clock.set(Instant.parse("2027-01-08T15:00:00Z"));
+    assertThat(texts(published(), "id")).startsWith("2027Q1").hasSize(5);
+    assertThat(texts(published(), "spki")).startsWith(first.get(1).get("spki").asString());
   }
 
   @Test
@@ -183,7 +316,7 @@ class ObservedApiTest {
             "day", List.of("sunday"),
             "departed",
                 List.of(
-                    "2026-12-22T12:02+09:00", "2026-12-14T11:59+09:00", "2026-12-21T08:01Z", "now"),
+                    "2026-12-22T12:02+09:00", "2026-12-17T11:59+09:00", "2026-12-21T08:01Z", "now"),
             "grade", List.of("急行"),
             "gradeBasis", List.of("rider"));
     times.forEach(
@@ -219,7 +352,10 @@ class ObservedApiTest {
       body.remove(key);
       refused("runs", ticket, body, "no " + key);
     }
-    assertThat(count("observed_tickets")).isOne();
+    assertThat(count("observed_spent")).isZero();
+    var oldest = time();
+    oldest.put("departed", "2026-12-17T12:00+09:00");
+    assertThat(send("times", ticket, oldest).getStatusCode().value()).isEqualTo(204);
   }
 
   private void refused(String path, String ticket, Map<String, Object> body, String why) {
@@ -242,6 +378,15 @@ class ObservedApiTest {
         .isEqualTo("2026-12-21 1452 pattern");
   }
 
+  private JsonNode directions() {
+    return client
+        .get()
+        .uri("/api/observed/timetables?line=" + LINE + "&station=" + FROM)
+        .retrieve()
+        .body(JsonNode.class)
+        .get("directions");
+  }
+
   @Test
   void timetableAppearsAfterTenDaysAndSaysWhatIsStillMissing() throws Exception {
     for (int day = 1; day <= 12; day++)
@@ -258,10 +403,13 @@ class ObservedApiTest {
               "急行",
               "pattern");
     jdbc.update(
-        "insert into observed_times values(?,?,'holiday',?,'2026-12-20',600,'','',1)",
+        "insert into observed_times values(?,?,'holiday',?,'2026-12-13',600,'','',1)",
         LINE,
         FROM,
         TO);
+    assertThat(directions()).isEmpty();
+    cleanup.run();
+    assertThat(count("observed_times")).isZero();
     var response =
         contracts
             .capture(
@@ -324,19 +472,218 @@ class ObservedApiTest {
     assertThat(hops.at("/0/seen").asInt()).isEqualTo(10);
   }
 
+  private void seen(String day, int minute, String grade, String basis) {
+    jdbc.update(
+        "insert into observed_times values(?,?,'weekday',?,?,?,?,?,1)",
+        LINE,
+        FROM,
+        TO,
+        day,
+        minute,
+        grade,
+        basis);
+  }
+
+  private List<String> minutes() {
+    return jdbc.queryForList(
+        "select concat_ws(' ',month,minute,grade,basis,days) from observed_minutes order by 1",
+        String.class);
+  }
+
+  private List<String> tallies() {
+    return jdbc.queryForList(
+        "select concat_ws(' ',month,measure,band,amount,seen) from observed_tallies order by 1",
+        String.class);
+  }
+
   @Test
-  void forgetsTimesAfterNinetyDaysAndSpentAllowances() {
-    for (String day : List.of("2026-09-22", "2026-09-23", "2026-09-24"))
+  void aServiceDayIsFoldedOnTheSixthDayAndNotBefore() throws Exception {
+    seen("2026-12-22", 500, "", "");
+    seen("2026-12-22", 501, "急行", "rider");
+    seen("2026-12-22", 512, "急行", "pattern");
+    seen("2026-12-22", 1452, "", "");
+    clock.set(Instant.parse("2026-12-27T17:59:00Z"));
+    var last = time();
+    last.put("departed", "2026-12-23T02:59+09:00");
+    assertThat(send("times", ticket(), last).getStatusCode().value()).isEqualTo(204);
+    cleanup.run();
+    assertThat(count("observed_times")).isEqualTo(5);
+    assertThat(minutes()).isEmpty();
+    clock.set(Instant.parse("2026-12-27T18:00:00Z"));
+    last.put("departed", "2026-12-23T02:59+09:00");
+    assertThat(send("times", ticket(), last).getStatusCode().value()).isEqualTo(400);
+    var batch = folds.due();
+    assertThat(batch).containsExactly(new Folds.Batch(LocalDate.of(2026, 12, 22), LINE));
+    contracts.capture(
+        "observed-fold",
+        () -> {
+          folds.fold(batch.getFirst());
+          return null;
+        });
+    assertThat(count("observed_times")).isZero();
+    assertThat(minutes())
+        .containsExactly(
+            "2026-12-01 1452   1",
+            "2026-12-01 1619   1",
+            "2026-12-01 500 急行 rider 1",
+            "2026-12-01 512 急行 pattern 1");
+    assertThat(tallies())
+        .containsExactly(
+            "2026-12-01 days  0 1",
+            "2026-12-01 gap morning 12 1",
+            "2026-12-01 gap night 167 1",
+            "2026-12-01 hour morning 2 1",
+            "2026-12-01 hour night 1 2");
+    folds.fold(batch.getFirst());
+    cleanup.run();
+    assertThat(tallies()).hasSize(5).contains("2026-12-01 days  0 1");
+  }
+
+  @Test
+  void aFailureBetweenFoldingAndDeletingLeavesTheDayForTheNextRun() {
+    seen("2026-12-10", 500, "", "");
+    jdbc.execute(
+        """
+        create table observed_hold (
+          line varchar(32) not null, station varchar(16) not null, day_kind varchar(8) not null,
+          toward varchar(16) not null, service_day date not null, minute smallint not null,
+          grade varchar(32) character set utf8mb4 collate utf8mb4_0900_bin not null,
+          basis varchar(7) not null,
+          foreign key (line, station, day_kind, toward, service_day, minute, grade, basis)
+          references observed_times (line, station, day_kind, toward, service_day, minute, grade, basis)
+        ) character set ascii collate ascii_bin
+        """);
+    try {
       jdbc.update(
-          "insert into observed_times values(?,?,'weekday',?,?,600,'','',1)", LINE, FROM, TO, day);
-    for (String day : List.of("2026-12-22", "2026-12-23"))
-      jdbc.update("insert into observed_tickets values(unhex(sha2(?,256)),?)", day, day);
+          """
+          insert into observed_hold
+          select line,station,day_kind,toward,service_day,minute,grade,basis from observed_times
+          """);
+      assertThatThrownBy(cleanup::run).isInstanceOf(DataIntegrityViolationException.class);
+      assertThat(count("observed_times")).isOne();
+      assertThat(minutes()).isEmpty();
+      assertThat(tallies()).isEmpty();
+    } finally {
+      jdbc.execute("drop table observed_hold");
+    }
+    cleanup.run();
+    assertThat(count("observed_times")).isZero();
+    assertThat(minutes()).containsExactly("2026-12-01 500   1");
+  }
+
+  @RepeatedTest(3)
+  void twoRunsAtTheSameTimeFoldADayOnce() throws Exception {
+    for (int minute = 500; minute < 540; minute += 4) seen("2026-12-10", minute, "", "");
+    var batch = folds.due().getFirst();
+    var gate = new CyclicBarrier(2);
+    Callable<Void> fold =
+        () -> {
+          gate.await(10, TimeUnit.SECONDS);
+          folds.fold(batch);
+          return null;
+        };
+    try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (var result : pool.invokeAll(List.of(fold, fold), 30, TimeUnit.SECONDS)) result.get();
+    }
+    assertThat(minutes()).hasSize(10).allMatch(row -> row.endsWith(" 1"));
+    assertThat(tallies()).contains("2026-12-01 days  0 1", "2026-12-01 gap morning 4 9");
+  }
+
+  @Test
+  void storedFoldsGiveTheTableThatDatedRowsGave() {
+    var seen = new ArrayList<DatedMerge.Sighting>();
+    long first = LocalDate.of(2026, 11, 20).toEpochDay();
+    for (var s : MergeTest.ridden(12, 0.5, 25, 0.5, 1))
+      seen.add(new DatedMerge.Sighting(first + s.day(), s.minute(), "", false));
+    jdbc.batchUpdate(
+        "insert into observed_times values(?,?,'weekday',?,?,?,'','',1)",
+        seen,
+        500,
+        (row, s) -> {
+          row.setString(1, LINE);
+          row.setString(2, FROM);
+          row.setString(3, TO);
+          row.setObject(4, LocalDate.ofEpochDay(s.day()));
+          row.setInt(5, s.minute());
+        });
+    cleanup.run();
+    var before = DatedMerge.table(seen);
+    var after =
+        folds
+            .tables(LINE, FROM, Comparator.comparing(Folds.Side::dayKind))
+            .get(new Folds.Side(TO, "weekday"));
+    assertThat(before.departures()).hasSizeGreaterThan(20);
+    assertThat(after.days()).isEqualTo(25);
+    assertThat(after.departures())
+        .extracting(d -> d.minute() + " " + d.days())
+        .containsExactlyElementsOf(
+            before.departures().stream().map(d -> d.minute() + " " + d.days()).toList());
+  }
+
+  @Test
+  void forgetsOldMonthsMinutesSeenOnceAndFinishedAllowances() {
+    for (String month : List.of("2026-07-01", "2026-08-01", "2026-10-01", "2026-11-01")) {
+      for (int days : new int[] {1, 2})
+        jdbc.update(
+            "insert into observed_minutes values(?,?,'weekday',?,?,?,'','',?)",
+            LINE,
+            FROM,
+            TO,
+            month,
+            600 + days,
+            days);
+      for (String grade : List.of("急行", "快速"))
+        jdbc.update(
+            "insert into observed_minutes values(?,?,'weekday',?,?,603,?,'rider',1)",
+            LINE,
+            FROM,
+            TO,
+            month,
+            grade);
+      jdbc.update(
+          "insert into observed_tallies values(?,?,'weekday',?,?,'days','',0,3)",
+          LINE,
+          FROM,
+          TO,
+          month);
+    }
     for (String day : List.of("2026-12-21", "2026-12-22"))
       jdbc.update("insert into observed_grants values(unhex(sha2('k',256)),?,1)", day);
-    pieces.forget(LocalDate.of(2026, 12, 22));
-    assertThat(jdbc.queryForList("select service_day from observed_times", String.class))
-        .containsExactly("2026-09-23", "2026-09-24");
-    assertThat(count("observed_tickets")).isOne();
+    clock.set(Instant.parse("2026-11-30T14:59:59Z"));
+    cleanup.run();
+    assertThat(minutes())
+        .containsExactly(
+            "2026-07-01 602   2",
+            "2026-07-01 603 快速 rider 1",
+            "2026-07-01 603 急行 rider 1",
+            "2026-08-01 602   2",
+            "2026-08-01 603 快速 rider 1",
+            "2026-08-01 603 急行 rider 1",
+            "2026-10-01 601   1",
+            "2026-10-01 602   2",
+            "2026-10-01 603 快速 rider 1",
+            "2026-10-01 603 急行 rider 1",
+            "2026-11-01 601   1",
+            "2026-11-01 602   2",
+            "2026-11-01 603 快速 rider 1",
+            "2026-11-01 603 急行 rider 1");
+    clock.set(NOW);
+    cleanup.run();
+    cleanup.run();
+    assertThat(minutes())
+        .containsExactly(
+            "2026-08-01 602   2",
+            "2026-08-01 603 快速 rider 1",
+            "2026-08-01 603 急行 rider 1",
+            "2026-10-01 602   2",
+            "2026-10-01 603 快速 rider 1",
+            "2026-10-01 603 急行 rider 1",
+            "2026-11-01 601   1",
+            "2026-11-01 602   2",
+            "2026-11-01 603 快速 rider 1",
+            "2026-11-01 603 急行 rider 1");
+    assertThat(tallies())
+        .containsExactly("2026-08-01 days  0 3", "2026-10-01 days  0 3", "2026-11-01 days  0 3");
     assertThat(count("observed_grants")).isOne();
   }
 }

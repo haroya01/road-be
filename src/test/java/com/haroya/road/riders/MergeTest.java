@@ -2,7 +2,7 @@ package com.haroya.road.riders;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.haroya.road.riders.Merge.Sighting;
+import com.haroya.road.riders.DatedMerge.Sighting;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -27,6 +27,10 @@ class MergeTest {
     return seen;
   }
 
+  private static Merge.Table table(List<Sighting> seen) {
+    return Merge.table(FoldedMergeTest.folded(seen));
+  }
+
   private static String state(Merge.Table table) {
     return table.bands().stream()
         .filter(b -> b.band().equals("day"))
@@ -40,7 +44,7 @@ class MergeTest {
   void steadyLinesBecomeATimetableWithoutExtraTrains(int every, double late) {
     int times = 0;
     for (long seed = 0; seed < 40; seed++) {
-      var table = Merge.table(ridden(every, late, 20, 0.35, seed));
+      var table = table(ridden(every, late, 20, 0.35, seed));
       if (!state(table).equals("times")) continue;
       times++;
       int planned = (END - 20 - START + every - 1) / every;
@@ -61,7 +65,7 @@ class MergeTest {
   void lateStreetcarsNeverBecomeFalseTimetables(int every, double late) {
     int wrong = 0;
     for (long seed = 0; seed < 40; seed++) {
-      var table = Merge.table(ridden(every, late, 20, 0.35, seed));
+      var table = table(ridden(every, late, 20, 0.35, seed));
       if (state(table).equals("times")) wrong++;
       else assertThat(table.bands().getFirst().perHour()).isBetween(1, 60 / every + 3);
     }
@@ -70,8 +74,8 @@ class MergeTest {
 
   @Test
   void waitsForTenDifferentDays() {
-    assertThat(state(Merge.table(ridden(12, 0, 9, 1, 1)))).isEqualTo("collecting");
-    assertThat(state(Merge.table(ridden(12, 0, 10, 1, 1)))).isEqualTo("times");
+    assertThat(state(table(ridden(12, 0, 9, 1, 1)))).isEqualTo("collecting");
+    assertThat(state(table(ridden(12, 0, 10, 1, 1)))).isEqualTo("times");
   }
 
   @Test
@@ -83,7 +87,7 @@ class MergeTest {
       for (int minute = 605; minute < 700; minute += 10)
         seen.add(new Sighting(day, minute, "", false));
     }
-    var departures = Merge.table(seen).departures();
+    var departures = table(seen).departures();
     assertThat(departures.getFirst()).isEqualTo(new Merge.Departure(600, 12, "急行"));
     assertThat(departures.get(1).minute()).isEqualTo(605);
     assertThat(departures).hasSize(11);
@@ -97,7 +101,7 @@ class MergeTest {
         seen.add(new Sighting(day, hour * 60, "各停", false));
         seen.add(new Sighting(day, hour * 60 + 20, day % 2 == 0 ? "急行" : "快速", true));
       }
-    assertThat(Merge.table(seen).departures())
+    assertThat(table(seen).departures())
         .filteredOn(d -> d.minute() % 60 == 20)
         .extracting(Merge.Departure::grade)
         .containsOnly("急行", "快速")
@@ -106,6 +110,6 @@ class MergeTest {
 
   @Test
   void nothingSeenIsAnEmptyTable() {
-    assertThat(Merge.table(List.of())).isEqualTo(new Merge.Table(0, List.of(), List.of()));
+    assertThat(table(List.of())).isEqualTo(new Merge.Table(0, List.of(), List.of()));
   }
 }

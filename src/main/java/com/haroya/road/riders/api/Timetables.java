@@ -13,6 +13,7 @@ public interface Timetables {
       long rides,
       long undecided,
       LocalDate last,
+      boolean dated,
       boolean open) {}
 
   record Stop(String id, String name, long pieces, long surveyed) {}
