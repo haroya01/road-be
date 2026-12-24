@@ -10,12 +10,19 @@ class ObservedCleanup {
   private final Tickets tickets;
   private final SigningKeys keys;
   private final HandledRecordings handled;
+  private final PublishedTimes published;
 
-  ObservedCleanup(Folds folds, Tickets tickets, SigningKeys keys, HandledRecordings handled) {
+  ObservedCleanup(
+      Folds folds,
+      Tickets tickets,
+      SigningKeys keys,
+      HandledRecordings handled,
+      PublishedTimes published) {
     this.folds = folds;
     this.tickets = tickets;
     this.keys = keys;
     this.handled = handled;
+    this.published = published;
   }
 
   @Scheduled(fixedDelay = 12, timeUnit = TimeUnit.HOURS)
@@ -29,5 +36,6 @@ class ObservedCleanup {
     folds.forget();
     handled.forget();
     folds.due().forEach(folds::fold);
+    published.due().forEach(published::publish);
   }
 }

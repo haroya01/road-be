@@ -10,7 +10,7 @@
   <header><a href="/">乗りしろ</a></header>
   <main th:if="${chosen == null}">
     <h1>実測の時刻データ</h1>
-    <p>時刻表のデータが公開されていない路線があります。「乗りしろ」の運営者が実際に乗って測った発車時刻を、だれでも使える形で公開しています。</p>
+    <p>時刻表のデータが公開されていない路線があります。「乗りしろ」の利用者と運営者が実際に乗って測った発車時刻を、だれでも使える形で公開しています。利用者の時刻は、送ることを選んだ人の記録から作り、同じ時刻の記録がたまったものだけを載せています。</p>
     <p>鉄道会社の時刻表ではありません。実際の発車とずれることがあり、載っていない列車もあります。</p>
     <h2>路線</h2>
     <p th:if="${lines.empty}">公開している路線はまだありません。</p>
@@ -37,6 +37,8 @@
       <dd>列車の種別。わからないときは空です。</dd>
       <dt>observed_days</dt>
       <dd>同じ列車を測った日数。乗った日は載せていません。</dd>
+      <dt>source</dt>
+      <dd>riders は利用者の記録をまとめた時刻、operator は運営者が測った時刻です。</dd>
     </dl>
     <h2>利用条件</h2>
     <p><a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License (ODbL) 1.0</a> で公開しています。使うときは「乗りしろ 実測の時刻データ」と、下の出典を書いてください。</p>
@@ -45,10 +47,11 @@
   <main th:unless="${chosen == null}">
     <p class="label" th:text="${chosen.owner}"></p>
     <h1 th:text="${chosen.name}"></h1>
-    <p>「乗りしろ」の運営者が実際に乗って測った発車時刻です。鉄道会社の時刻表ではありません。</p>
+    <p>「乗りしろ」の利用者と運営者が実際に乗って測った発車時刻です。鉄道会社の時刻表ではありません。</p>
     <p><a th:href="|/timetables.csv?line=${chosen.id}|">この路線をCSVでダウンロード</a></p>
     <section th:each="way : ${ways}">
       <h3 th:text="|${way.station} → ${way.toward}　${way.day}|"></h3>
+      <p class="label" th:text="${way.riders} ? '利用者の記録' : '運営者の記録'"></p>
       <table>
         <tbody>
           <tr th:each="hour : ${way.hours}">
