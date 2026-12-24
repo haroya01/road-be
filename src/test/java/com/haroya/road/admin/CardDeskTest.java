@@ -48,7 +48,7 @@ class CardDeskTest extends AdminWebTest {
 
   @AfterEach
   void clear() {
-    jdbc.update("delete from catalog_cards");
+    jdbc.update("delete from catalog_cards where code=?", "Q1");
   }
 
   @Test

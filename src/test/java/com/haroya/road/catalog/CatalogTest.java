@@ -39,7 +39,8 @@ class CatalogTest {
 
   @AfterEach
   void clear() {
-    jdbc.update("delete from catalog_cards");
+    for (String code : List.of("Q1", "Q7", "Q71"))
+      jdbc.update("delete from catalog_cards where code=?", code);
   }
 
   private void load(Map<String, byte[]> files) throws Exception {
