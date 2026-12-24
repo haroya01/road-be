@@ -7,7 +7,8 @@
 @junit | survey-delete | 3 | 0 | 0 | 1 | 4
 @junit | recording-open | 2 | 0 | 0 | 0 | 2
 @junit | report-open | 0 | 0 | 0 | 0 | 0
-@junit | open-timetables | 2 | 0 | 0 | 0 | 2
+@junit | open-timetables | 4 | 0 | 0 | 0 | 4
 @junit | open-timetable | 5 | 0 | 0 | 0 | 5
 @junit | observed-keys | 1 | 0 | 0 | 0 | 1
 @junit | observed-fold | 1 | 9 | 0 | 1 | 11
+@junit | observed-publish | 2 | 10 | 0 | 1 | 13

@@ -189,14 +189,14 @@ class SurveyApiTest {
           .isEqualTo("timetables.csv");
       assertThat(file.getBody().lines())
           .containsExactly(
-              "operator,line,line_id,station,station_id,next_station,next_station_id,day,departure,type,observed_days",
-              "都営,新宿線,8bc738b932,篠崎,s003565,瑞江,s003667,weekday,08:03,急行,1",
-              "都営,新宿線,8bc738b932,篠崎,s003565,瑞江,s003667,weekday,24:12,\"a,\"\"b\",1");
+              "operator,line,line_id,station,station_id,next_station,next_station_id,day,departure,type,observed_days,source",
+              "都営,新宿線,8bc738b932,篠崎,s003565,瑞江,s003667,weekday,08:03,急行,1,operator",
+              "都営,新宿線,8bc738b932,篠崎,s003565,瑞江,s003667,weekday,24:12,\"a,\"\"b\",1,operator");
       assertThat(open(".csv?line=unknown").getBody().lines()).hasSize(1);
       assertThat(open("").getBody()).contains("新宿線", "/timetables?line=8bc738b932", "ODbL");
       assertThat(open("?line=" + LINE).getBody())
-          .contains("篠崎 → 瑞江", "平日", "8時", "<b>03</b>", "急行", "翌0時")
-          .doesNotContain("2026-12", "11時");
+          .contains("篠崎 → 瑞江", "平日", "8時", "<b>03</b>", "急行", "翌0時", "運営者の記録")
+          .doesNotContain("2026-12", "11時", "利用者の記録");
       var shown = contracts.capture("open-timetable", this::timetable).value();
       assertThat(shown.at("/surveyed/0/departures/0/minute").asInt()).isEqualTo(483);
     } finally {

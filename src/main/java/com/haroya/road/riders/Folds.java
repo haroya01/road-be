@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,12 +34,21 @@ class Folds {
 
   record Side(String toward, String dayKind) {}
 
+  record Stop(String station, Side side) {}
+
   private record Place(String station, String toward, String dayKind) {}
 
-  private record MinuteRow(String toward, String dayKind, int minute, String grade, long days) {}
+  private record MinuteRow(
+      String station, String toward, String dayKind, int minute, String grade, long days) {}
 
   private record TallyRow(
-      String toward, String dayKind, String measure, String band, int amount, long seen) {}
+      String station,
+      String toward,
+      String dayKind,
+      String measure,
+      String band,
+      int amount,
+      long seen) {}
 
   @Transactional(readOnly = true)
   List<Batch> due() {
@@ -128,38 +138,52 @@ class Folds {
 
   @Transactional(readOnly = true)
   TreeMap<Side, Merge.Table> tables(String line, String station, Comparator<Side> order) {
-    var sides = new TreeMap<Side, Folded>(order);
-    for (var row :
-        em.createQuery(
-                """
-        select m.id.toward, m.id.dayKind, m.id.minute, m.id.grade, sum(m.days)
-        from ObservedMinute m where m.id.line = :line and m.id.station = :station
-        group by m.id.toward, m.id.dayKind, m.id.minute, m.id.grade
-        """,
-                MinuteRow.class)
-            .setParameter("line", line)
-            .setParameter("station", station)
-            .getResultList())
-      sides
-          .computeIfAbsent(new Side(row.toward, row.dayKind), k -> new Folded())
-          .add(new Merge.Seen(row.minute, row.grade, (int) row.days));
-    for (var row :
-        em.createQuery(
-                """
-        select t.id.toward, t.id.dayKind, t.id.measure, t.id.band, t.id.amount, sum(t.seen)
-        from ObservedTally t where t.id.line = :line and t.id.station = :station
-        group by t.id.toward, t.id.dayKind, t.id.measure, t.id.band, t.id.amount
-        """,
-                TallyRow.class)
-            .setParameter("line", line)
-            .setParameter("station", station)
-            .getResultList())
-      sides
-          .computeIfAbsent(new Side(row.toward, row.dayKind), k -> new Folded())
-          .add(new Tally(row.measure, row.band, row.amount), (int) row.seen);
     var tables = new TreeMap<Side, Merge.Table>(order);
-    sides.forEach((side, folded) -> tables.put(side, Merge.table(folded)));
+    tables(" and x.id.station = :station", Map.of("line", line, "station", station))
+        .forEach((stop, table) -> tables.put(stop.side, table));
     return tables;
+  }
+
+  @Transactional(readOnly = true)
+  Map<Stop, Merge.Table> tables(String line) {
+    return tables("", Map.of("line", line));
+  }
+
+  private Map<Stop, Merge.Table> tables(String where, Map<String, String> of) {
+    var stops = new HashMap<Stop, Folded>();
+    var minutes =
+        em.createQuery(
+            """
+        select x.id.station, x.id.toward, x.id.dayKind, x.id.minute, x.id.grade, sum(x.days)
+        from ObservedMinute x where x.id.line = :line"""
+                + where
+                + " group by x.id.station, x.id.toward, x.id.dayKind, x.id.minute, x.id.grade",
+            MinuteRow.class);
+    of.forEach(minutes::setParameter);
+    for (var row : minutes.getResultList())
+      stops
+          .computeIfAbsent(stop(row.station, row.toward, row.dayKind), k -> new Folded())
+          .add(new Merge.Seen(row.minute, row.grade, (int) row.days));
+    var tallies =
+        em.createQuery(
+            """
+        select x.id.station, x.id.toward, x.id.dayKind, x.id.measure, x.id.band, x.id.amount, sum(x.seen)
+        from ObservedTally x where x.id.line = :line"""
+                + where
+                + " group by x.id.station, x.id.toward, x.id.dayKind, x.id.measure, x.id.band, x.id.amount",
+            TallyRow.class);
+    of.forEach(tallies::setParameter);
+    for (var row : tallies.getResultList())
+      stops
+          .computeIfAbsent(stop(row.station, row.toward, row.dayKind), k -> new Folded())
+          .add(new Tally(row.measure, row.band, row.amount), (int) row.seen);
+    var tables = new HashMap<Stop, Merge.Table>();
+    stops.forEach((stop, folded) -> tables.put(stop, Merge.table(folded)));
+    return tables;
+  }
+
+  private static Stop stop(String station, String toward, String dayKind) {
+    return new Stop(station, new Side(toward, dayKind));
   }
 
   @Transactional

@@ -48,6 +48,7 @@ class ObservedApiTest {
   @Autowired QueryContracts contracts;
   @Autowired ObservedCleanup cleanup;
   @Autowired Folds folds;
+  @Autowired PublishedTimes published;
   @Autowired SigningKeys keys;
   private static KeyPair KEY;
   private RestClient client;
@@ -77,6 +78,7 @@ class ObservedApiTest {
     jdbc.update("delete from observed_runs where seen>0");
     jdbc.update("delete from observed_minutes where days>0");
     jdbc.update("delete from observed_tallies where seen>0");
+    jdbc.update("delete from published_times where days>0");
   }
 
   private static String ticket(KeyPair signer, byte[] message, String keyId) throws Exception {
@@ -440,6 +442,65 @@ class ObservedApiTest {
                 .getStatusCode()
                 .value())
         .isEqualTo(400);
+  }
+
+  private String open(String path) {
+    return client.get().uri("/api/open/timetables" + path).retrieve().body(String.class);
+  }
+
+  private void ridden(int days) {
+    for (int day = 1; day <= days; day++)
+      for (int minute = 600; minute < 720; minute += 12)
+        jdbc.update(
+            "insert into observed_times values(?,?,'weekday',?,?,?,'急行','pattern',1)",
+            LINE,
+            FROM,
+            TO,
+            LocalDate.of(2026, 12, day),
+            minute);
+    jdbc.update(
+        "insert into observed_times values(?,?,'weekday',?,'2026-12-01',900,'','',1)",
+        LINE,
+        FROM,
+        TO);
+  }
+
+  @Test
+  void riderTimesAreOpenDataOnlyOnceTheTimetableShowsThem() throws Exception {
+    ridden(9);
+    cleanup.run();
+    assertThat(count("observed_minutes")).isPositive();
+    assertThat(open(".csv").lines()).hasSize(1);
+    assertThat(open("")).contains("公開している路線はまだありません");
+    jdbc.update("delete from observed_minutes where days>0");
+    jdbc.update("delete from observed_tallies where seen>0");
+    ridden(12);
+    cleanup.run();
+    contracts.capture(
+        "observed-publish",
+        () -> {
+          published.publish(LINE);
+          return null;
+        });
+    var shown = new ArrayList<String>();
+    for (var departure : directions().get(0).at("/table/departures"))
+      shown.add(
+          "都営,新宿線,8bc738b932,篠崎,s003565,瑞江,s003667,weekday,%02d:%02d,急行,%d,riders"
+              .formatted(
+                  departure.get("minute").asInt() / 60,
+                  departure.get("minute").asInt() % 60,
+                  departure.get("days").asInt()));
+    assertThat(shown).hasSize(10);
+    assertThat(open(".csv").lines().skip(1)).containsExactlyElementsOf(shown);
+    assertThat(open(".csv?line=unknown").lines()).hasSize(1);
+    assertThat(open("")).contains("新宿線", "<td>1</td>", "<td>10</td>");
+    assertThat(open("?line=" + LINE))
+        .contains("篠崎 → 瑞江", "10時", "急行", "利用者の記録")
+        .doesNotContain("運営者の記録", "2026-12", "15時");
+    clock.set(Instant.parse("2027-05-01T03:00:00Z"));
+    cleanup.run();
+    assertThat(count("published_times")).isZero();
+    assertThat(open(".csv").lines()).hasSize(1);
   }
 
   @Test

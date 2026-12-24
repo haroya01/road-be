@@ -15,6 +15,7 @@
       "survey_rides",
       "survey_stops",
       "open_lines",
+      "published_times",
       "survey_edits",
       "handled_recordings"
     })
