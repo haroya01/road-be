@@ -26,6 +26,7 @@ class FeedGate implements HandlerInterceptor, FeedAccess {
     "/api/stations/*/timetable/*",
     "/api/lines/*/running",
     "/api/lines/*/running/*",
+    "/api/lines/*/boarding",
     "/api/reach",
     "/api/reports"
   };

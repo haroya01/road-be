@@ -5,6 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -36,5 +37,13 @@ class LineController {
   @GetMapping("/{id}/running")
   ResponseEntity<RunningTrains.Running> running(@PathVariable String id) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(trains.running(id));
+  }
+
+  @GetMapping("/{id}/boarding")
+  ResponseEntity<RunningTrains.Choice> boarding(
+      @PathVariable String id, @RequestParam String from, @RequestParam String to) {
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(trains.boarding(id, from, to));
   }
 }
