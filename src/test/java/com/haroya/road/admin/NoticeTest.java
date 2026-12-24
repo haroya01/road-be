@@ -170,12 +170,16 @@ class NoticeTest extends AdminWebTest {
   }
 
   int call(HttpMethod method, String bearer, Object body) {
+    return call(method, "/api/push", bearer, body);
+  }
+
+  int call(HttpMethod method, String path, String bearer, Object body) {
     var request =
         RestClient.builder()
             .defaultStatusHandler(HttpStatusCode::isError, (q, r) -> {})
             .build()
             .method(method)
-            .uri("http://localhost:" + port + "/api/push")
+            .uri("http://localhost:" + port + path)
             .contentType(MediaType.APPLICATION_JSON)
             .body(body);
     if (bearer != null) request.headers(h -> h.setBearerAuth(bearer));
@@ -329,6 +333,52 @@ class NoticeTest extends AdminWebTest {
   void rejectsMalformedTokens(String token) {
     assertThat(call(HttpMethod.PUT, null, Map.of("token", token, "sandbox", false))).isEqualTo(400);
     assertThat(call(HttpMethod.DELETE, null, Map.of("token", token))).isEqualTo(400);
+  }
+
+  int askCard(Object token) {
+    return call(
+        HttpMethod.POST, "/api/rides/question", null, Map.of("token", token, "sandbox", true));
+  }
+
+  @Test
+  void anEmptyRideCardIsStartedOncePerPhoneAndNothingIsKept() {
+    String phone = "ab".repeat(128);
+    assertThat(askCard(phone)).isEqualTo(204);
+    assertThat(pushes).hasSize(1);
+    var push = pushes.getFirst();
+    assertThat(push.host()).isEqualTo("sandbox");
+    assertThat(push.token()).isEqualTo(phone);
+    assertThat(push.headers())
+        .containsEntry("apns-topic", "com.example.push.push-type.liveactivity")
+        .containsEntry("apns-push-type", "liveactivity")
+        .containsEntry("apns-priority", "10")
+        .containsEntry(
+            "apns-expiration", Long.toString(clock.instant().plusSeconds(30).getEpochSecond()));
+    var aps = push.body().path("aps");
+    assertThat(aps.path("event").asString()).isEqualTo("start");
+    assertThat(aps.path("attributes-type").asString()).isEqualTo("RideActivityAttributes");
+    assertThat(aps.path("timestamp").asLong()).isEqualTo(clock.instant().getEpochSecond());
+    assertThat(aps.at("/attributes/started").asLong())
+        .isEqualTo(clock.instant().getEpochSecond() - 978_307_200L);
+    assertThat(aps.path("content-state"))
+        .isEqualTo(
+            JSON.readTree(
+                "{\"phase\":\"asking\",\"from\":\"\",\"color\":\"8A8F98\",\"progress\":0}"));
+    assertThat(aps.at("/alert/title").asString()).isEqualTo("乗車中ですか");
+    assertThat(jdbc.queryForObject("select count(*) from push_devices", Integer.class)).isZero();
+
+    assertThat(askCard(phone)).isEqualTo(429);
+    clock.set(clock.instant().plusSeconds(300));
+    assertThat(askCard(phone)).isEqualTo(204);
+    assertThat(pushes).hasSize(2);
+  }
+
+  @Test
+  void aRideCardAppleRefusesIsReportedSoThePhoneCanAskItself() {
+    replies.put(token(20), new ArrayDeque<>(List.of("410 Unregistered")));
+    assertThat(askCard(token(20))).isEqualTo(502);
+    for (String token : List.of("", "ABCD", "../x", "0")) assertThat(askCard(token)).isEqualTo(400);
+    assertThat(pushes).hasSize(1);
   }
 
   @Test
