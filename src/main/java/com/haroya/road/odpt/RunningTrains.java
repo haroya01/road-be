@@ -37,6 +37,7 @@ class RunningTrains {
           "Yurikamome");
   private static final int BEFORE_FIRST = 300;
   private static final int AHEAD = 1200;
+  private static final int CHOICES = 5400;
   private static final Duration LIFETIME = Duration.ofMinutes(5);
 
   record Source(String credit, @Nullable Instant fetchedAt) {}
@@ -49,6 +50,15 @@ class RunningTrains {
       Instant asOf,
       Instant validUntil,
       List<Train> trains) {}
+
+  record Choice(
+      String line,
+      LocalDate serviceDay,
+      boolean estimated,
+      @Nullable Source source,
+      Instant asOf,
+      Instant validUntil,
+      List<Boardings.Boarding> trains) {}
 
   record Section(String line, @Nullable String trainType, List<TrainLinks.Leg> legs) {}
 
@@ -98,8 +108,7 @@ class RunningTrains {
     var day = ServiceDay.at(now);
     var table = table(line, day, now);
     var trains = near(table.trains(), day.second(now));
-    var validUntil = now.plus(LIFETIME);
-    if (operator.challenge() && now.isBefore(end)) validUntil = FeedTime.earlier(end, validUntil);
+    var validUntil = validUntil(operator, now);
     return new Running(
         line,
         day.date(),
@@ -108,6 +117,28 @@ class RunningTrains {
         now.truncatedTo(ChronoUnit.SECONDS),
         validUntil.truncatedTo(ChronoUnit.SECONDS),
         trains);
+  }
+
+  Choice boarding(String line, String from, String to) {
+    var operator = operator(line);
+    Instant now = clock.instant();
+    var day = ServiceDay.at(now);
+    var table = table(line, day, now);
+    int second = day.second(now);
+    return new Choice(
+        line,
+        day.date(),
+        true,
+        table.source(),
+        now.truncatedTo(ChronoUnit.SECONDS),
+        validUntil(operator, now).truncatedTo(ChronoUnit.SECONDS),
+        new Boardings(TrainRoute.paths(line), table.trains())
+            .next(from, to, second, second + CHOICES));
+  }
+
+  private Instant validUntil(Operator operator, Instant now) {
+    var until = now.plus(LIFETIME);
+    return operator.challenge() && now.isBefore(end) ? FeedTime.earlier(end, until) : until;
   }
 
   Course course(String line, long id) {
