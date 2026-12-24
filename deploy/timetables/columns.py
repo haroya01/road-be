@@ -1,6 +1,7 @@
 import csv
 import io
 import re
+import unicodedata
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import boards
@@ -9,12 +10,18 @@ from convert import plain
 from runs import Call, Run
 
 SHEET = re.compile(r"\((平日|土曜|休日)\s+\S+方面\)")
-WEEKS = {"平日": "1,1,1,1,1,0,0", "土曜": "0,0,0,0,0,1,0", "休日": "0,0,0,0,0,0,1", "土休": "0,0,0,0,0,1,1"}
-PLANS = ({"平日", "土曜", "休日"}, {"平日", "土休"})
+WEEKS = {"平日": "1,1,1,1,1,0,0", "土曜": "0,0,0,0,0,1,0", "休日": "0,0,0,0,0,0,1", "土休": "0,0,0,0,0,1,1",
+         "毎日": "1,1,1,1,1,1,1", "平土": "1,1,1,1,1,1,0"}
+PLANS = ({"平日", "土曜", "休日"}, {"平日", "土休"}, {"毎日", "平日", "土休"}, {"毎日", "平日", "平土"})
 HEADS = ("始発", "行先", "乗り入れ")
 FIRST = 2
 MORNING = 4 * 3600
 DAY = 24 * 3600
+LINKED = ("#property", "列車番号", "行き先", "種別", "備考", "列車種別", "始発~行先")
+# Trains run on no fixed days are left out, and so are through trains the other railway's sheet gives in full.
+NOTES = ((r"|福井駅経由|区間急行\(.*\)|(快速)?電", "毎日"), (r"運転日注意|相直電", None),
+         (r"(福井駅経由、)?土休日及び12/29~1/3運休(\(.*\))?|平日は.*|電\(土・日・祝・振休・年末年始 運休\)", "平日"),
+         (r"土休日及び12/29~1/3は.*", "土休"), (r"(快速)?電\(日・祝・振休・年末年始 運休\)", "平土"))
 
 
 def clock(value):
@@ -37,7 +44,7 @@ def blocks(rows):
 
 def calls(stops, column):
     out, last, late = [], None, 0
-    for written, _, *cells in stops:
+    for written, kind, *cells in stops:
         name = plain(written)
         value = cells[column - FIRST]
         if value is None or value == "":
@@ -52,9 +59,10 @@ def calls(stops, column):
             raise ValueError(f"time goes back at {name}")
         last = time
         if out and out[-1].station == name:
-            out[-1] = out[-1]._replace(depart=time)
+            out[-1] = out[-1]._replace(depart=time, board=True)
         else:
-            out.append(Call(name, time, time))
+            # An arrival alone says nothing of when the train leaves.
+            out.append(Call(name, time, time, board=kind != "着"))
     return out
 
 
@@ -121,6 +129,64 @@ def rowed(path, number, service, beyond):
         yield Run(f"{service}-{number}-{column}", service, head, line)
 
 
+def cell_text(value):
+    if isinstance(value, float):
+        return "%d:%02d" % divmod(round(value * 1440), 60) if value < 2 else f"{value:g}"
+    return unicodedata.normalize("NFKC", value or "").strip()
+
+
+def usual_days(note):
+    for form, service in NOTES:
+        if re.fullmatch(form, note):
+            return service
+    raise ValueError(f"note {note}")
+
+
+# LinkData tables: named columns, one train to a row, the days it runs in words. "fixes" mend single cells while they
+# still read as they did, "running" overrules the days of a train.
+def linked(path, number, file, beyond):
+    sheet, = workbook.read(path.read_bytes()).values()
+    rows = [[cell_text(cell) for cell in row] for row in sheet]
+    top = next((i for i, row in enumerate(rows) if row[0] == LINKED[0]), None)
+    if top is None or LINKED[1] not in rows[top]:
+        raise ValueError(f"table {number} heads")
+    names, running, met = rows[top], file.get("running", {}), set()
+    for place, cells in enumerate(rows[top + 1:], 1):
+        if cells[0].startswith("#") or not any(cells):
+            continue
+        row = dict(zip(names, cells))
+        train = row["列車番号"]
+        for fixed, name, old, new in file.get("fixes", ()):
+            if (fixed, old) == (train, row.get(name)):
+                row[name] = new
+        ends = row.get("始発~行先") or "~" + row["行き先"]
+        note = row["備考"] if "備考" in row else row["列車種別"]
+        key = next((key for key in (f"{train} {ends.split('~')[1]}", train) if key in running), None)
+        met.add(key)
+        service = running[key] if key else usual_days(note)
+        if service is None:
+            continue
+        stops = [(*name.partition("_")[::2], None if row[name] in ("→", "←止") else part_of_day(row[name]))
+                 for name in names if name not in LINKED]
+        line = calls([(name, kind, None, time) for name, kind, time in stops if name not in beyond], FIRST + 1)
+        if len(line) < 2 and any(time is not None for name, _, time in stops if name in beyond):
+            continue
+        origin, head = (re.sub(r"^駅経由|\(.*$", "", end) for end in ends.split("~"))
+        if len(line) < 2 or any(end not in beyond and plain(end) not in call.station and call.station not in plain(end)
+                                for call, end in ((line[0], origin), (line[-1], head))):
+            raise ValueError(f"table {number} train {train} {ends}")
+        # The table and its headings shorten different names.
+        if head not in beyond:
+            head = max([head] + [name for name, _, _ in stops if plain(name) == line[-1].station], key=len)
+        yield Run(f"{service}-{number}-{place}", service, head, line)
+        part = re.search(r"運休\(.+-(.+)間\)$", note)
+        if part and not key:
+            start = [call.station for call in line].index(plain(part[1]))
+            yield Run(f"土休-{number}-{place}", "土休", head, line[start:])
+    if running.keys() - met:
+        raise ValueError(f"table {number} without {sorted(running.keys() - met)}")
+
+
 def part_of_day(text):
     if not text:
         return None
@@ -137,6 +203,9 @@ def pack(paths, config, target):
     elif config.get("form") == "rows":
         for number, (file, path) in enumerate(zip(config["files"], paths), 1):
             trains += rowed(path, number, file["service"], config.get("beyond", ()))
+    elif config.get("form") == "linkdata":
+        for number, (file, path) in enumerate(zip(config["files"], paths), 1):
+            trains += linked(path, number, file, config.get("beyond", ()))
     else:
         for number, (file, path) in enumerate(zip(config["files"], paths), 1):
             trains += listed(path, number, file["service"]) if "service" in file else runs(workbook.read(path.read_bytes()))
@@ -154,8 +223,9 @@ def pack(paths, config, target):
         "routes": [("route_id", "route_short_name", "route_long_name"), ("1", "", "")],
         "trips": [("route_id", "service_id", "trip_id", "trip_headsign"),
                   *(("1", run.service, run.id, run.head) for run in trains)],
-        "stop_times": [("trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence", "stop_headsign"),
-                       *((run.id, clock(call.arrive), clock(call.depart), call.station, number, call.head)
+        "stop_times": [("trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence", "stop_headsign", "pickup_type"),
+                       *((run.id, clock(call.arrive), clock(call.depart), call.station, number, call.head,
+                          "" if call.board else "1")
                          for run in trains for number, call in enumerate(run.calls, 1))],
     }
     with ZipFile(target, "w", ZIP_DEFLATED) as archive:
