@@ -387,7 +387,7 @@ class PeopleTest extends AdminWebTest {
     } finally {
       objects.delete("recordings/" + report);
       objects.delete("recordings/" + field);
-      jdbc.update("delete from handled_recordings");
+      jdbc.update("delete from handled_recordings where name in (?,?)", report, field);
       jdbc.update("delete from admin_audit where reason='RECORDING'");
     }
   }
