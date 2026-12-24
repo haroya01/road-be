@@ -374,6 +374,22 @@ class NoticeTest extends AdminWebTest {
   }
 
   @Test
+  void theCardForTheWalkToAStationDoesNotAskAboutARide() {
+    var order = Map.of("token", token(21), "sandbox", true, "kind", "station");
+    assertThat(call(HttpMethod.POST, "/api/rides/question", null, order)).isEqualTo(204);
+    var aps = pushes.getFirst().body().path("aps");
+    assertThat(aps.at("/alert/title").asString()).isEqualTo("近くの駅");
+    assertThat(aps.path("content-state"))
+        .isEqualTo(
+            JSON.readTree(
+                "{\"phase\":\"asking\",\"from\":\"\",\"color\":\"8A8F98\",\"progress\":0,"
+                    + "\"setout\":{\"station\":\"\",\"minutes\":0,\"trains\":[]}}"));
+    assertThat(askCard(token(21))).isEqualTo(429);
+    var unknown = Map.of("token", token(22), "sandbox", true, "kind", "weather");
+    assertThat(call(HttpMethod.POST, "/api/rides/question", null, unknown)).isEqualTo(400);
+  }
+
+  @Test
   void aRideCardAppleRefusesIsReportedSoThePhoneCanAskItself() {
     replies.put(token(20), new ArrayDeque<>(List.of("410 Unregistered")));
     assertThat(askCard(token(20))).isEqualTo(502);
