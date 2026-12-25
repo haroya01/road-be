@@ -1,6 +1,7 @@
 package com.haroya.road.odpt;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.haroya.road.odpt.StationData.Departure;
 import com.haroya.road.odpt.StationData.Destination;
@@ -164,6 +165,35 @@ class ReachApiTest {
     clock.set(NOON.plusSeconds(60));
     var again = contracts.capture("odpt-reach-again", () -> get(between(BORDER, BORDER))).value();
     assertThat(again.getBody().path("stations")).isEqualTo(body.path("stations"));
+  }
+
+  @Test
+  void theFirstQuestionOfADayFindsTheTimetablesRead(
+      @Autowired QueryContracts contracts, @Autowired ReachWarmup warmup) throws Exception {
+    load("Odakyu", "Tama", TAMA, STOPS);
+    var newDay = Instant.parse("2026-12-23T18:00:00Z");
+    for (var now : List.of(NOON, newDay)) {
+      clock.set(now);
+      warmup.load();
+      var body =
+          contracts
+              .capture("odpt-reach-again", () -> get(between(BORDER, BORDER) + "&time=43200"))
+              .value()
+              .getBody();
+      assertThat(body.path("stations").size()).isEqualTo(STOPS.size());
+    }
+  }
+
+  @Test
+  void aBrokenTimetableIsReadAgainOnTheNextTurn(@Autowired ReachWarmup warmup) throws IOException {
+    load("Odakyu", "Tama", TAMA, STOPS);
+    clock.set(NOON);
+    publish("broken1", "unknown");
+    assertThatThrownBy(warmup::load).isInstanceOf(IllegalArgumentException.class);
+    publish("broken1", "source\t시각표\thttps://example.invalid/by\thttps://example.invalid/page");
+    warmup.load();
+    assertThat(get(between(BORDER, BORDER)).getBody().path("stations").size())
+        .isEqualTo(STOPS.size());
   }
 
   @Test
