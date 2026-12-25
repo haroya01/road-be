@@ -11,23 +11,31 @@ class ObservedCleanup {
   private final SigningKeys keys;
   private final HandledRecordings handled;
   private final PublishedTimes published;
+  private final RiderDelays delays;
 
   ObservedCleanup(
       Folds folds,
       Tickets tickets,
       SigningKeys keys,
       HandledRecordings handled,
-      PublishedTimes published) {
+      PublishedTimes published,
+      RiderDelays delays) {
     this.folds = folds;
     this.tickets = tickets;
     this.keys = keys;
     this.handled = handled;
     this.published = published;
+    this.delays = delays;
   }
 
   @Scheduled(fixedDelay = 12, timeUnit = TimeUnit.HOURS)
   void prepare() {
     keys.prepare(tickets.today());
+  }
+
+  @Scheduled(fixedDelay = 5, timeUnit = TimeUnit.MINUTES)
+  void forgetDelays() {
+    delays.forget();
   }
 
   @Scheduled(initialDelay = 1, fixedDelay = 12, timeUnit = TimeUnit.HOURS)

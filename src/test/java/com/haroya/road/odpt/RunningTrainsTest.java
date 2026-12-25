@@ -42,6 +42,7 @@ class RunningTrainsTest {
   @Autowired TestClock clock;
   @Autowired JdbcTemplate jdbc;
   @Autowired FeedPasses passes;
+  @Autowired RunningTrains trains;
   @LocalServerPort int port;
 
   @AfterEach
@@ -247,6 +248,27 @@ class RunningTrainsTest {
     assertThat(get("nowhere/running/" + id).getStatusCode().value()).isEqualTo(404);
     clock.set(Instant.parse("2026-12-22T04:00:00Z"));
     assertThat(get(TAMA + "/running/" + id).getStatusCode().value()).isEqualTo(404);
+  }
+
+  @Test
+  void aTrainIsStillGivenWholeForHalfAnHourAfterItShouldHaveArrived() throws IOException {
+    load(List.of(700), List.of());
+    clock.set(Instant.parse("2026-12-22T02:49:00Z"));
+    var train = get(TAMA + "/runs").getBody().path("trains").path(0);
+    long id = train.path("id").asLong();
+    assertThat(minutes(train, "depart")).startsWith(700, 702).hasSize(7);
+    assertThat(trains.find(TAMA, id).orElseThrow().parts().getFirst().legs()).hasSize(7);
+    assertThat(trains.find(TAMA, id).orElseThrow().until()).isEqualTo(FeedPolicy.STATION_END);
+    clock.set(Instant.parse("2026-12-22T03:23:00Z"));
+    assertThat(running().path("trains").size()).isZero();
+    assertThat(get(TAMA + "/runs").getBody().path("trains").size()).isEqualTo(2);
+    assertThat(trains.find(TAMA, id)).isPresent();
+    assertThat(trains.find("nowhere", id)).isEmpty();
+    assertThat(trains.find(TAMA, 1)).isEmpty();
+    clock.set(Instant.parse("2026-12-22T03:24:00Z"));
+    assertThat(trains.find(TAMA, id)).isEmpty();
+    assertThat(get(TAMA + "/runs", null).getStatusCode().value()).isEqualTo(401);
+    assertThat(get("nowhere/runs").getStatusCode().value()).isEqualTo(404);
   }
 
   @Test

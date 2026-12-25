@@ -70,6 +70,11 @@ class Tickets {
     if (granted > PER_DAY) throw ApiException.tooMany("observed_limit");
   }
 
+  @Transactional
+  void spendOnce(String ticket) {
+    spend(ticket);
+  }
+
   void spend(String ticket) {
     var parts = ticket == null ? new String[0] : ticket.split("\\.", -1);
     if (parts.length != 3) throw refused();
