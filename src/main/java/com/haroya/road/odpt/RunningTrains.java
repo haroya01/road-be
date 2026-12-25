@@ -4,6 +4,7 @@ import com.haroya.road.common.ApiException;
 import com.haroya.road.odpt.StationData.Timetable;
 import com.haroya.road.odpt.TrainLinks.Call;
 import com.haroya.road.odpt.TrainLinks.Train;
+import com.haroya.road.odpt.api.TrainRuns;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.time.Clock;
@@ -16,14 +17,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
-class RunningTrains {
+class RunningTrains implements TrainRuns {
   private static final Set<String> OPERATORS =
       Set.of(
           "Odakyu",
@@ -38,6 +41,7 @@ class RunningTrains {
   private static final int BEFORE_FIRST = 300;
   private static final int AHEAD = 1200;
   private static final int CHOICES = 5400;
+  private static final int LATEST = 1800;
   private static final Duration LIFETIME = Duration.ofMinutes(5);
 
   record Source(String credit, @Nullable Instant fetchedAt) {}
@@ -103,11 +107,19 @@ class RunningTrains {
   }
 
   Running running(String line) {
+    return running(line, RunningTrains::near);
+  }
+
+  Running runs(String line) {
+    return running(line, RunningTrains::late);
+  }
+
+  private Running running(String line, BiFunction<List<Train>, Integer, List<Train>> chosen) {
     var operator = operator(line);
     Instant now = clock.instant();
     var day = ServiceDay.at(now);
     var table = table(line, day, now);
-    var trains = near(table.trains(), day.second(now));
+    var trains = chosen.apply(table.trains(), day.second(now));
     var validUntil = validUntil(operator, now);
     return new Running(
         line,
@@ -151,17 +163,7 @@ class RunningTrains {
             .filter(t -> t.id() == id && !near(List.of(t), day.second(now)).isEmpty())
             .findFirst()
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found"));
-    var parts =
-        ThroughTrain.parts(
-            new ThroughTrain.Part(line, train),
-            station ->
-                TrainRoute.lines(station).stream()
-                    .filter(lines::contains)
-                    .flatMap(
-                        other ->
-                            table(other, day, now).trains().stream()
-                                .map(t -> new ThroughTrain.Part(other, t)))
-                    .toList());
+    var parts = parts(line, train, day, now);
     return new Course(
         id,
         day.date(),
@@ -171,6 +173,53 @@ class RunningTrains {
         parts.stream()
             .map(p -> new Section(p.line(), p.train().trainType(), p.train().legs()))
             .toList());
+  }
+
+  @Override
+  public Optional<Run> find(String line, long id) {
+    if (!lines.contains(line)) return Optional.empty();
+    Instant now = clock.instant();
+    var day = ServiceDay.at(now);
+    return late(table(line, day, now).trains(), day.second(now)).stream()
+        .filter(train -> train.id() == id)
+        .findFirst()
+        .flatMap(train -> run(parts(line, train, day, now), day, now));
+  }
+
+  private Optional<Run> run(List<ThroughTrain.Part> found, ServiceDay day, Instant now) {
+    var parts = new ArrayList<Part>();
+    var until = Instant.MAX;
+    for (var part : found) {
+      var source = table(part.line(), day, now).source();
+      if (source == null) return Optional.empty();
+      if (operator(part.line()).challenge()) until = end;
+      var train = part.train();
+      parts.add(
+          new Part(
+              part.line(),
+              train.id(),
+              train.trainType(),
+              train.destination(),
+              source.credit(),
+              source.fetchedAt(),
+              train.legs().stream()
+                  .map(l -> new Leg(l.from(), l.to(), l.depart(), l.arrive(), l.leave()))
+                  .toList()));
+    }
+    return Optional.of(new Run(List.copyOf(parts), until));
+  }
+
+  private List<ThroughTrain.Part> parts(String line, Train train, ServiceDay day, Instant now) {
+    return ThroughTrain.parts(
+        new ThroughTrain.Part(line, train),
+        station ->
+            TrainRoute.lines(station).stream()
+                .filter(lines::contains)
+                .flatMap(
+                    other ->
+                        table(other, day, now).trains().stream()
+                            .map(t -> new ThroughTrain.Part(other, t)))
+                .toList());
   }
 
   private Operator operator(String line) {
@@ -247,6 +296,13 @@ class RunningTrains {
               origins.contains(i)));
     }
     return calls;
+  }
+
+  private static List<Train> late(List<Train> trains, int second) {
+    return trains.stream()
+        .filter(train -> train.legs().getFirst().depart() <= second + BEFORE_FIRST)
+        .filter(train -> train.legs().getLast().leave() > second - LATEST)
+        .toList();
   }
 
   private static List<Train> near(List<Train> trains, int second) {

@@ -1,6 +1,7 @@
 package com.haroya.road.riders;
 
 import com.haroya.road.common.ApiException;
+import com.haroya.road.odpt.api.TrainRuns;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -27,24 +28,24 @@ class RiderDelays {
   static final int LATE = 3;
   static final int LONGEST = 30;
   static final int HELD = 50;
-  private final ConcurrentHashMap<Way, Deque<Reading>> ways = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<Long, Told> trains = new ConcurrentHashMap<>();
   private final Tickets tickets;
-  private final Lines lines;
+  private final TrainRuns runs;
   private final Clock clock;
 
-  RiderDelays(Tickets tickets, Lines lines, Clock clock) {
+  RiderDelays(Tickets tickets, TrainRuns runs, Clock clock) {
     this.tickets = tickets;
-    this.lines = lines;
+    this.runs = runs;
     this.clock = clock;
   }
 
-  private record Way(String line, String toward) {}
-
   private record Reading(Instant at, int minutes) {}
 
-  record DelayRequest(String line, String toward, Integer minutes) {}
+  private record Told(TrainRuns.Run run, Deque<Reading> readings) {}
 
-  record Delay(String line, String toward, int minutes) {}
+  record DelayRequest(String line, Long train, Integer minutes) {}
+
+  record Delay(int minutes, List<TrainRuns.Part> parts) {}
 
   record Delays(List<Delay> delays) {}
 
@@ -54,42 +55,45 @@ class RiderDelays {
       @RequestHeader(name = ObservedController.TICKET, required = false) String ticket,
       @RequestBody DelayRequest request) {
     if (request.line == null
-        || request.toward == null
-        || !lines.serves(request.line, request.toward)
+        || request.train == null
         || request.minutes == null
         || (request.minutes != 0 && (request.minutes < LATE || request.minutes > LONGEST)))
       throw ApiException.badRequest("observed_piece");
+    var run =
+        runs.find(request.line, request.train)
+            .orElseThrow(() -> ApiException.badRequest("observed_piece"));
     tickets.spendOnce(ticket);
     var reading = new Reading(clock.instant(), request.minutes);
-    ways.compute(
-        new Way(request.line, request.toward),
-        (way, held) -> {
-          var readings = held == null ? new ArrayDeque<Reading>() : held;
+    trains.compute(
+        run.parts().getFirst().train(),
+        (train, held) -> {
+          var readings = held == null ? new ArrayDeque<Reading>() : held.readings;
           readings.addLast(reading);
           if (readings.size() > HELD) readings.removeFirst();
-          return readings;
+          return new Told(run, readings);
         });
   }
 
   @GetMapping("/api/lines/rider-delays")
   ResponseEntity<Delays> shown() {
-    var oldest = clock.instant().minus(KEPT);
+    var now = clock.instant();
     var delays =
-        List.copyOf(ways.keySet()).stream()
-            .map(way -> shown(way, oldest))
+        List.copyOf(trains.keySet()).stream()
+            .map(train -> shown(train, now))
             .filter(Objects::nonNull)
-            .sorted(Comparator.comparing(Delay::line).thenComparing(Delay::toward))
+            .sorted(Comparator.comparingLong(delay -> delay.parts.getFirst().train()))
             .toList();
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Delays(delays));
   }
 
-  private Delay shown(Way way, Instant oldest) {
-    var told = new Delay[1];
-    ways.computeIfPresent(
-        way,
-        (key, readings) -> {
-          readings.removeIf(reading -> !reading.at.isAfter(oldest));
-          if (readings.isEmpty()) return null;
+  private Delay shown(Long train, Instant now) {
+    var shown = new Delay[1];
+    trains.computeIfPresent(
+        train,
+        (key, told) -> {
+          var readings = told.readings;
+          readings.removeIf(reading -> !reading.at.isAfter(now.minus(KEPT)));
+          if (readings.isEmpty() || !told.run.until().isAfter(now)) return null;
           var since = readings.getLast().at.minus(LATEST);
           var minutes =
               readings.stream()
@@ -98,18 +102,14 @@ class RiderDelays {
                   .sorted()
                   .toArray();
           int middle = minutes[(minutes.length - 1) / 2];
-          if (middle >= LATE) told[0] = new Delay(key.line, key.toward, middle);
-          return readings;
+          if (middle >= LATE) shown[0] = new Delay(middle, told.run.parts());
+          return told;
         });
-    return told[0];
+    return shown[0];
   }
 
   void forget() {
-    var oldest = clock.instant().minus(KEPT);
-    List.copyOf(ways.keySet()).forEach(way -> shown(way, oldest));
-  }
-
-  void clear() {
-    ways.clear();
+    var now = clock.instant();
+    List.copyOf(trains.keySet()).forEach(train -> shown(train, now));
   }
 }

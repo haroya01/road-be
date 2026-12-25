@@ -39,6 +39,11 @@ class LineController {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(trains.running(id));
   }
 
+  @GetMapping("/{id}/runs")
+  ResponseEntity<RunningTrains.Running> runs(@PathVariable String id) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(trains.runs(id));
+  }
+
   @GetMapping("/{id}/boarding")
   ResponseEntity<RunningTrains.Choice> boarding(
       @PathVariable String id, @RequestParam String from, @RequestParam String to) {
