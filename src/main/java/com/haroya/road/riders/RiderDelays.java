@@ -20,8 +20,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-// Readings stay in memory only. How many there are and when they came could name a rider, so
-// neither is told.
 @RestController
 class RiderDelays {
   static final Duration KEPT = Duration.ofMinutes(15);
@@ -59,7 +57,7 @@ class RiderDelays {
         || request.toward == null
         || !lines.serves(request.line, request.toward)
         || request.minutes == null
-        || request.minutes != 0 && (request.minutes < LATE || request.minutes > LONGEST))
+        || (request.minutes != 0 && (request.minutes < LATE || request.minutes > LONGEST)))
       throw ApiException.badRequest("observed_piece");
     tickets.spendOnce(ticket);
     var reading = new Reading(clock.instant(), request.minutes);
