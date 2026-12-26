@@ -297,6 +297,20 @@ class CardListTest {
   }
 
   @Test
+  void popularKeepsUnlikedCardsAndCountsOnlyMatchingLikes() {
+    long liked = card(writer);
+    long empty = card(writer);
+    like(writer, liked);
+    for (User viewer : new User[] {reader, null}) {
+      var stories = page(get(viewer, POPULAR), liked, empty);
+      assertThat(stories.at("/items/0/likeCount").asLong()).isOne();
+      assertThat(stories.at("/items/1/likeCount").asLong()).isZero();
+      assertThat(stories.at("/items/0/likedByMe").booleanValue()).isFalse();
+      assertThat(stories.at("/items/1/likedByMe").booleanValue()).isFalse();
+    }
+  }
+
+  @Test
   void popularSeeksFromReturnedCountEvenWhenTheBoundaryLosesItsLike() throws Exception {
     long tail = card(writer);
     long boundary = card(writer);

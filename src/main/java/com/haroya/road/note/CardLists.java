@@ -36,8 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
 class CardLists {
   private static final int SIZE = 12;
   private static final ZoneId TOKYO = ZoneId.of("Asia/Tokyo");
-  private static final String ROW =
-      "select c.id,c.author,c.kind,c.setLabel,c.message,c.showPhotos,c.backPhotoCount,c.publishAt from Card c";
+  private static final String FIELDS =
+      "c.id,c.author,c.kind,c.setLabel,c.message,c.showPhotos,c.backPhotoCount,c.publishAt";
   private static final String STATION = "c.kind='station' and c.stationId=:station";
   private static final String TODAY = "c.publishAt>=:start";
   private final EntityManager em;
@@ -80,6 +80,12 @@ class CardLists {
       boolean likedByMe) {}
 
   private record Likes(long id, long count, long mine) {}
+
+  private record Ranked(Row card, long count, long mine) {
+    Item item(Author writer) {
+      return card.item(writer, new Likes(card.id(), count, mine));
+    }
+  }
 
   private record Row(
       long id,
@@ -132,19 +138,21 @@ class CardLists {
 
   Page station(Viewer viewer, String station, CardCursor cursor) {
     var filter = filter(viewer);
+    var rows = newest(filter, STATION, cursor).setParameter("station", station).getResultList();
     long total =
-        visible(filter, "select count(c.id) from Card c", STATION, Long.class)
-            .setParameter("station", station)
-            .getSingleResult();
-    var query = newest(filter, STATION, cursor).setParameter("station", station);
-    return page(viewer, query, null, total, Sort.NEW);
+        cursor == null && rows.size() <= SIZE
+            ? rows.size()
+            : visible(filter, "select count(c.id) from Card c", STATION, Long.class)
+                .setParameter("station", station)
+                .getSingleResult();
+    return newestPage(viewer, rows, null, total);
   }
 
   Page person(Viewer viewer, String mark, CardCursor cursor) {
     var author = devices.visibleProfile(mark, viewer).orElseThrow(CardError.NOT_FOUND::exception);
     var query =
         newest(filter(viewer), "c.author=:author", cursor).setParameter("author", author.id());
-    return page(viewer, query, author, null, Sort.NEW);
+    return newestPage(viewer, query.getResultList(), author, null);
   }
 
   record Shared(
@@ -239,8 +247,9 @@ class CardLists {
     var boundary = popular == null ? newest : popular.card();
     if (boundary != null && boundary.publishAt().isBefore(start))
       return new Page(List.of(), null, null);
-    var query = sort == Sort.POPULAR ? popular(filter, popular) : newest(filter, TODAY, newest);
-    return page(viewer, query.setParameter("start", start), null, null, sort);
+    if (sort == Sort.POPULAR) return popular(viewer, filter, start, popular);
+    var rows = newest(filter, TODAY, newest).setParameter("start", start).getResultList();
+    return newestPage(viewer, rows, null, null);
   }
 
   private Filter filter(Viewer viewer) {
@@ -268,13 +277,18 @@ class CardLists {
     String seek =
         cursor == null ? "" : " and (c.publishAt<:time or (c.publishAt=:time and c.id<:id))";
     var query =
-        visible(filter, ROW, scope + seek + " order by c.publishAt desc,c.id desc", Row.class);
+        visible(
+                filter,
+                "select " + FIELDS + " from Card c",
+                scope + seek + " order by c.publishAt desc,c.id desc",
+                Row.class)
+            .setMaxResults(SIZE + 1);
     if (cursor != null)
       query.setParameter("time", cursor.publishAt()).setParameter("id", cursor.id());
     return query;
   }
 
-  private TypedQuery<Row> popular(Filter filter, PopularCursor cursor) {
+  private Page popular(Viewer viewer, Filter filter, LocalDateTime start, PopularCursor cursor) {
     String seek =
         cursor == null
             ? " group by c.id"
@@ -284,33 +298,46 @@ class CardLists {
         """;
     var query =
         visible(
-            filter,
-            ROW + " left join CardLike l on l.cardId=c.id",
-            TODAY + seek + " order by count(l.cardId) desc,c.id desc",
-            Row.class);
+                filter,
+                """
+            select new com.haroya.road.note.CardLists$Row(%s),
+              count(l.cardId),sum(case when l.deviceId=:viewer then 1 else 0 end)
+            from Card c left join CardLike l on l.cardId=c.id
+            """
+                    .formatted(FIELDS),
+                TODAY + seek + " order by count(l.cardId) desc,c.id desc",
+                Ranked.class)
+            .setParameter("viewer", viewer.id())
+            .setParameter("start", start)
+            .setMaxResults(SIZE + 1);
     if (cursor != null)
       query.setParameter("id", cursor.card().id()).setParameter("likes", cursor.likes());
-    return query;
+    var rows = query.getResultList();
+    if (rows.isEmpty()) return new Page(List.of(), null, null);
+    var page = rows.subList(0, Math.min(SIZE, rows.size()));
+    var authors = authors(page.stream().map(r -> r.card().author()).toList());
+    var items = page.stream().map(r -> r.item(authors.get(r.card().author()))).toList();
+    var last = page.getLast();
+    String next =
+        rows.size() > SIZE ? new PopularCursor(last.count(), last.card().cursor()).encode() : null;
+    return new Page(items, next, null);
   }
 
-  private Page page(Viewer viewer, TypedQuery<Row> query, Author person, Long total, Sort sort) {
-    var rows = query.setMaxResults(SIZE + 1).getResultList();
+  private Map<UUID, Author> authors(List<UUID> ids) {
+    return devices.findAll(ids).stream().collect(toMap(Author::id, a -> a));
+  }
+
+  private Page newestPage(Viewer viewer, List<Row> rows, Author person, Long total) {
     if (rows.isEmpty()) return new Page(List.of(), null, total);
     var page = rows.subList(0, Math.min(SIZE, rows.size()));
     var authors =
         person == null
-            ? devices.findAll(page.stream().map(Row::author).toList()).stream()
-                .collect(toMap(Author::id, a -> a))
+            ? authors(page.stream().map(Row::author).toList())
             : Map.of(person.id(), person);
     var likes = likes(viewer.id(), page.stream().map(Row::id).toList());
     var items =
         page.stream().map(row -> row.item(authors.get(row.author()), likes.get(row.id()))).toList();
-    if (rows.size() <= SIZE) return new Page(items, null, total);
-    var last = page.getLast().cursor();
-    String next =
-        sort == Sort.POPULAR
-            ? new PopularCursor(items.getLast().likeCount(), last).encode()
-            : last.encode();
+    String next = rows.size() > SIZE ? page.getLast().cursor().encode() : null;
     return new Page(items, next, total);
   }
 
