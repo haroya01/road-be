@@ -2,10 +2,10 @@ package com.haroya.road.odpt;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
@@ -25,22 +25,29 @@ class ReachService {
       Map<String, ReachScan.Place> stations,
       Map<String, ReachScan.Track> tracks) {}
 
-  private record Question(
-      ReachTimetables.Key timetables, String origin, String home, int dwell, int access) {}
+  private record Question(String origin, String home, int dwell, int access) {}
 
-  private record Start(ReachTimetables.Key timetables, String origin) {}
+  private static final class Results {
+    final ReachTimetables.Key key;
+    final ReachCache<Question, Kept> answers = new ReachCache<>(KEPT);
+    final ReachCache<String, ReachScan.Usual> usual = new ReachCache<>(KEPT);
+
+    Results(ReachTimetables.Key key) {
+      this.key = key;
+    }
+  }
 
   private record Kept(int time, ReachScan.Result result) {
     boolean holds(int at) {
-      return at >= time && at < result.next();
+      return !result.stations().isEmpty() && at >= time && at < result.next();
     }
   }
 
   private final ReachTimetables timetables;
   private final Clock clock;
   private final CallBudget budget;
-  private final Map<Question, Kept> kept = new LinkedHashMap<>(16, 0.75f, true);
-  private final Map<Start, ReachScan.Usual> usual = new LinkedHashMap<>(16, 0.75f, true);
+  private final Semaphore scans = new Semaphore(2, true);
+  private @Nullable Results results;
 
   ReachService(ReachTimetables timetables, Clock clock) {
     this.timetables = timetables;
@@ -54,8 +61,13 @@ class ReachService {
     int at = time == null ? day.second(now) : time;
     var current = timetables.at(day);
     var network = current.network();
+    var cache = results(current.key());
+    var question = new Question(origin, home, dwell, access);
     var result =
-        result(new Question(current.key(), origin, home, dwell, access), network.graph(), at);
+        cache
+            .answers
+            .get(question, kept -> kept.holds(at), () -> scan(cache, question, network.graph(), at))
+            .result();
     return new Answer(
         day.date(),
         at,
@@ -67,31 +79,23 @@ class ReachService {
         result.tracks());
   }
 
-  private synchronized ReachScan.Result result(Question question, ReachGraph graph, int time) {
-    kept.keySet().removeIf(other -> !other.timetables().equals(question.timetables()));
-    var old = kept.get(question);
-    if (old != null && old.holds(time)) return old.result();
-    if (graph.stationIndex.containsKey(question.origin())) budget.take();
-    var result =
-        ReachScan.of(
-            graph,
-            question.origin(),
-            question.home(),
-            time,
-            question.dwell(),
-            question.access(),
-            usual(question, graph));
-    if (result.stations().isEmpty()) return result;
-    kept.put(question, new Kept(time, result));
-    if (kept.size() > KEPT) kept.remove(kept.keySet().iterator().next());
-    return result;
+  private synchronized Results results(ReachTimetables.Key key) {
+    if (results == null || !results.key.equals(key)) results = new Results(key);
+    return results;
   }
 
-  private ReachScan.@Nullable Usual usual(Question question, ReachGraph graph) {
-    usual.keySet().removeIf(other -> !other.timetables().equals(question.timetables()));
-    var start = new Start(question.timetables(), question.origin());
-    var found = usual.computeIfAbsent(start, key -> ReachScan.usual(graph, key.origin()));
-    if (usual.size() > KEPT) usual.remove(usual.keySet().iterator().next());
-    return found;
+  private Kept scan(Results cache, Question question, ReachGraph graph, int time) {
+    scans.acquireUninterruptibly();
+    try {
+      var origin = question.origin();
+      if (graph.stationIndex.containsKey(origin)) budget.take();
+      var usual = cache.usual.get(origin, value -> true, () -> ReachScan.usual(graph, origin));
+      return new Kept(
+          time,
+          ReachScan.of(
+              graph, origin, question.home(), time, question.dwell(), question.access(), usual));
+    } finally {
+      scans.release();
+    }
   }
 }
