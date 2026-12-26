@@ -38,6 +38,11 @@ class CardLists {
   private static final ZoneId TOKYO = ZoneId.of("Asia/Tokyo");
   private static final String FIELDS =
       "c.id,c.author,c.kind,c.setLabel,c.message,c.showPhotos,c.backPhotoCount,c.publishAt";
+  private static final String VISIBLE =
+      """
+       where c.publishAt<=:now and c.moderationHidden=false
+       and c.author not in :blocked and c.id not in :reported and
+      """;
   private static final String STATION = "c.kind='station' and c.stationId=:station";
   private static final String TODAY = "c.publishAt>=:start";
   private final EntityManager em;
@@ -81,9 +86,9 @@ class CardLists {
 
   private record Likes(long id, long count, long mine) {}
 
-  private record Ranked(Row card, long count, long mine) {
+  private record Ranked(Row card, long count, boolean liked) {
     Item item(Author writer) {
-      return card.item(writer, new Likes(card.id(), count, mine));
+      return card.item(writer, count, liked);
     }
   }
 
@@ -97,6 +102,10 @@ class CardLists {
       int backPhotoCount,
       LocalDateTime publishAt) {
     Item item(Author writer, Likes likes) {
+      return item(writer, likes == null ? 0 : likes.count(), likes != null && likes.mine() > 0);
+    }
+
+    Item item(Author writer, long count, boolean liked) {
       String path = "/api/cards/" + id;
       return new Item(
           id,
@@ -109,8 +118,8 @@ class CardLists {
           IntStream.range(0, showPhotos ? backPhotoCount : 0)
               .mapToObj(i -> path + "/back/" + i)
               .toList(),
-          likes == null ? 0 : likes.count(),
-          likes != null && likes.mine() > 0);
+          count,
+          liked);
     }
 
     CardCursor cursor() {
@@ -142,7 +151,7 @@ class CardLists {
     long total =
         cursor == null && rows.size() <= SIZE
             ? rows.size()
-            : visible(filter, "select count(c.id) from Card c", STATION, Long.class)
+            : visible(filter, "select count(c.id) from Card c" + VISIBLE + STATION, Long.class)
                 .setParameter("station", station)
                 .getSingleResult();
     return newestPage(viewer, rows, null, total);
@@ -259,15 +268,8 @@ class CardLists {
         reports.reportedBy(viewer, Kind.CARD).stream().map(Long::valueOf).toList());
   }
 
-  private <T> TypedQuery<T> visible(Filter filter, String select, String scope, Class<T> type) {
-    return em.createQuery(
-            select
-                + """
-         where c.publishAt<=:now and c.moderationHidden=false
-         and c.author not in :blocked and c.id not in :reported and
-        """
-                + scope,
-            type)
+  private <T> TypedQuery<T> visible(Filter filter, String hql, Class<T> type) {
+    return em.createQuery(hql, type)
         .setParameter("now", LocalDateTime.ofInstant(filter.now(), ZoneOffset.UTC))
         .setParameter("blocked", filter.excludedAuthors())
         .setParameter("reported", filter.reported());
@@ -279,8 +281,13 @@ class CardLists {
     var query =
         visible(
                 filter,
-                "select " + FIELDS + " from Card c",
-                scope + seek + " order by c.publishAt desc,c.id desc",
+                "select "
+                    + FIELDS
+                    + " from Card c"
+                    + VISIBLE
+                    + scope
+                    + seek
+                    + " order by c.publishAt desc,c.id desc",
                 Row.class)
             .setMaxResults(SIZE + 1);
     if (cursor != null)
@@ -296,20 +303,25 @@ class CardLists {
          and c.id<>:id group by c.id
          having count(l.cardId)<:likes or (count(l.cardId)=:likes and c.id<:id)
         """;
+    String hql =
+        """
+        select new com.haroya.road.note.CardLists$Row(%s), p.likes, mine.cardId is not null
+        from (
+          select c.id as id, count(l.cardId) as likes
+          from Card c left join CardLike l on l.cardId=c.id
+          %s
+          order by count(l.cardId) desc, c.id desc limit :size
+        ) p
+        join Card c on c.id=p.id
+        left join CardLike mine on mine.cardId=p.id and mine.deviceId=:viewer
+        order by p.likes desc, p.id desc
+        """
+            .formatted(FIELDS, VISIBLE + TODAY + seek);
     var query =
-        visible(
-                filter,
-                """
-            select new com.haroya.road.note.CardLists$Row(%s),
-              count(l.cardId),sum(case when l.deviceId=:viewer then 1 else 0 end)
-            from Card c left join CardLike l on l.cardId=c.id
-            """
-                    .formatted(FIELDS),
-                TODAY + seek + " order by count(l.cardId) desc,c.id desc",
-                Ranked.class)
+        visible(filter, hql, Ranked.class)
             .setParameter("viewer", viewer.id())
             .setParameter("start", start)
-            .setMaxResults(SIZE + 1);
+            .setParameter("size", SIZE + 1);
     if (cursor != null)
       query.setParameter("id", cursor.card().id()).setParameter("likes", cursor.likes());
     var rows = query.getResultList();
