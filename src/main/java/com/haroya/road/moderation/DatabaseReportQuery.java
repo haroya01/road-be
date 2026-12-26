@@ -25,6 +25,12 @@ class DatabaseReportQuery implements ReportQuery {
   }
 
   @Override
+  public boolean reported(Viewer viewer, Kind kind, String target) {
+    return !viewer.isAnonymous()
+        && reports.existsByReporterAndKindAndTarget(viewer.id(), Report.kindName(kind), target);
+  }
+
+  @Override
   public long count(Kind kind, String target) {
     return reports.countByKindAndTarget(Report.kindName(kind), target);
   }

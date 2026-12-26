@@ -15,9 +15,15 @@ class HiddenAuthors {
     this.suspensions = suspensions;
   }
 
+  boolean hides(UUID viewer, UUID author) {
+    return !author.equals(viewer) && suspensions.contains(author);
+  }
+
   Set<UUID> from(Viewer viewer) {
-    var hidden = new HashSet<>(suspensions.all());
-    if (!viewer.isAnonymous()) hidden.remove(viewer.id());
+    var suspended = suspensions.all();
+    if (viewer.isAnonymous() || !suspended.contains(viewer.id())) return suspended;
+    var hidden = new HashSet<>(suspended);
+    hidden.remove(viewer.id());
     return hidden;
   }
 }
