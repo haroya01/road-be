@@ -23,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -54,10 +55,25 @@ class S3CardImageStore implements CardImageStore, PhotoIndex {
   }
 
   @Override
-  public void put(long cardId, String role, int position, byte[] jpeg) {
+  @Transactional(propagation = Propagation.NEVER)
+  public Uploaded put(long cardId, String role, int position, byte[] jpeg) {
     String key = newKey(cardId, role, position);
     objects.put(key, jpeg);
-    em.persist(new StoredImage(cardId, role, position, key));
+    return new Uploaded(cardId, role, position, key);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void attach(List<Uploaded> photos) {
+    for (var photo : photos) {
+      em.persist(new StoredImage(photo.card(), photo.role(), photo.position(), photo.key()));
+    }
+    em.flush();
+  }
+
+  @Override
+  public void discard(Uploaded photo) {
+    objects.delete(photo.key());
   }
 
   private String newKey(long cardId, String role, int position) {

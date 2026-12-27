@@ -15,5 +15,11 @@ interface CardImageStore {
 
   Optional<byte[]> forReview(long cardId, int position);
 
-  void put(long cardId, String role, int position, byte[] jpeg);
+  record Uploaded(long card, String role, int position, String key) {}
+
+  Uploaded put(long cardId, String role, int position, byte[] jpeg);
+
+  void attach(List<Uploaded> photos);
+
+  void discard(Uploaded photo);
 }

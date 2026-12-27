@@ -234,8 +234,13 @@ class BlockTest {
     tx.executeWithoutResult(
         status -> {
           assertThat(list.hiddenBy(reverse)).isEmpty();
+          assertThat(list.hides(viewer, other.id())).isTrue();
+          assertThat(list.hides(reverse, me.id())).isFalse();
+          assertThat(list.hides(viewer, me.id())).isFalse();
+          assertThat(list.hides(Viewer.anonymous(), other.id())).isFalse();
           blocks.unblock(me.id(), other.id());
           assertThat(list.hiddenBy(viewer)).containsExactly(third.id());
+          assertThat(list.hides(viewer, other.id())).isFalse();
           status.setRollbackOnly();
         });
     assertThat(created()).hasSize(1);

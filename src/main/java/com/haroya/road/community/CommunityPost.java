@@ -81,16 +81,21 @@ class CommunityPost {
     }
   }
 
+  boolean acceptsAgreements() {
+    return "service".equals(kind);
+  }
+
+  boolean acceptsReplies() {
+    return parentId == null && "murmur".equals(kind);
+  }
+
   void requireService(Instant now) {
     requireVisible(now);
-    if (!"service".equals(kind)) throw CommunityError.FORBIDDEN.exception();
+    if (!acceptsAgreements()) throw CommunityError.FORBIDDEN.exception();
   }
 
   void requireThread(CommunityDraft draft) {
-    if (parentId != null
-        || !"murmur".equals(kind)
-        || !kind.equals(draft.kind())
-        || !lineId.equals(draft.line())) {
+    if (!acceptsReplies() || !kind.equals(draft.kind()) || !lineId.equals(draft.line())) {
       throw CommunityError.THREAD.exception();
     }
   }

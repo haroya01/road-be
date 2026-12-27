@@ -6,9 +6,12 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.IMAGE_JPEG;
 
@@ -46,6 +49,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -68,8 +72,10 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -136,6 +142,13 @@ class CardScheduleTest {
   @ParameterizedTest
   @ValueSource(ints = {0, 1, 12})
   void storesOrderedImagesAndUtcReceipt(int count) throws Exception {
+    doAnswer(
+            call -> {
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+              return call.callRealMethod();
+            })
+        .when(store)
+        .put(anyLong(), any(), anyInt(), any());
     meta.put("message", "  駅  ");
     if (count > 0) meta.put("showPhotos", true).put("backPhotoCount", count);
     var receipt =
@@ -184,6 +197,7 @@ class CardScheduleTest {
     published(post(token, count), receipt);
     assertThat(cards()).isOne();
     assertThat(images(receipt.get("id").asLong())).isEqualTo(2 + count);
+    verify(store, times(2 + count)).put(anyLong(), any(), anyInt(), any());
   }
 
   @Test
@@ -328,7 +342,18 @@ class CardScheduleTest {
   @Test
   void concurrentRetransmissionCommitsOnlyOneCard() throws Exception {
     meta.put("showPhotos", true).put("backPhotoCount", 1);
+    var staged = ConcurrentHashMap.<Long>newKeySet();
     var start = new CyclicBarrier(2);
+    var bothUploaded = new CyclicBarrier(2);
+    doAnswer(
+            call -> {
+              var result = call.callRealMethod();
+              staged.add(call.getArgument(0, Long.class));
+              bothUploaded.await(10, TimeUnit.SECONDS);
+              return result;
+            })
+        .when(store)
+        .put(anyLong(), eq("back"), eq(0), any());
     Callable<JsonNode> upload =
         () -> {
           start.await(10, TimeUnit.SECONDS);
@@ -340,7 +365,12 @@ class CardScheduleTest {
       var receipt = first.get(20, TimeUnit.SECONDS);
       assertThat(second.get(20, TimeUnit.SECONDS)).isEqualTo(receipt);
       assertThat(cards()).isOne();
-      assertThat(images(receipt.get("id").asLong())).isEqualTo(3);
+      long id = receipt.get("id").asLong();
+      assertThat(images(id)).isEqualTo(3);
+      assertThat(staged).hasSize(2).contains(id);
+      assertThat(s3.keys("cards/" + id + "/")).hasSize(3);
+      staged.remove(id);
+      assertThat(s3.keys("cards/" + staged.iterator().next() + "/")).isEmpty();
     }
   }
 
@@ -384,12 +414,12 @@ class CardScheduleTest {
   }
 
   @Test
-  void backFailureRollsBackFlushedFrontThumbnailAndSchedule() throws Exception {
+  void backFailureDiscardsEarlierUploadsWithoutInsertingACard() throws Exception {
     var failedId = new AtomicLong();
     meta.put("showPhotos", true).put("backPhotoCount", 1);
     doAnswer(
             call -> {
-              em.flush();
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
               failedId.set(call.getArgument(0, Long.class));
               throw new IllegalStateException("back storage failed");
             })
@@ -406,10 +436,54 @@ class CardScheduleTest {
     assertThat(failedId.get()).isPositive();
     assertThat(cards()).isZero();
     assertThat(images(failedId.get())).isZero();
-    assertThat(s3.keys("cards/" + failedId.get() + "/")).hasSize(2);
+    assertThat(s3.keys("cards/" + failedId.get() + "/")).isEmpty();
     assertThat(store.presign(failedId.get(), "front", 0)).isEmpty();
     var receipt = created(post(token, 1));
     assertThat(images(receipt.get("id").asLong())).isEqualTo(3);
+  }
+
+  @Test
+  void failedAttachmentRollsBackBothTablesAndDiscardsTheFiles() throws Exception {
+    var failedId = new AtomicLong();
+    doAnswer(
+            call -> {
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+              call.callRealMethod();
+              List<CardImageStore.Uploaded> pictures = call.getArgument(0);
+              failedId.set(pictures.getFirst().card());
+              throw new IllegalStateException("attachment failed");
+            })
+        .when(AopTestUtils.<CardImageStore>getUltimateTargetObject(store))
+        .attach(any());
+    assertThat(post(token, 0).getStatusCode().value()).isEqualTo(500);
+    assertThat(failedId.get()).isPositive();
+    assertThat(cards()).isZero();
+    assertThat(images(failedId.get())).isZero();
+    assertThat(s3.keys("cards/" + failedId.get() + "/")).isEmpty();
+  }
+
+  @Test
+  void accountRemovedDuringUploadCannotPublish() throws Exception {
+    var owner = DeviceFixture.issue(jdbc, "departing");
+    var mark = owner.path("mark").asString();
+    var staged = new AtomicLong();
+    try {
+      doAnswer(
+              call -> {
+                var result = call.callRealMethod();
+                staged.set(call.getArgument(0, Long.class));
+                jdbc.update("delete from devices where mark=?", mark);
+                return result;
+              })
+          .when(store)
+          .put(anyLong(), eq("thumb"), eq(0), any());
+      rejected(post(owner.path("token").asString(), 0), 401);
+      assertThat(staged.get()).isPositive();
+      assertThat(images(staged.get())).isZero();
+      assertThat(s3.keys("cards/" + staged.get() + "/")).isEmpty();
+    } finally {
+      jdbc.update("delete from devices where mark=?", mark);
+    }
   }
 
   @Test
@@ -490,6 +564,15 @@ class CardScheduleTest {
 
   @Test
   void sharedCardsPageWithoutGapsOrRepeats() throws Exception {
+    register();
+    jdbc.update(
+        """
+        insert into cards(author,request_hash,fingerprint,kind,set_label,show_photos,back_photo_count,publish_at)
+        with recursive ids(n) as (select 1 union all select n+1 from ids where n<512)
+        select uuid_to_bin(?),random_bytes(32),random_bytes(32),'story','旅',false,0,
+               timestampadd(minute,n,'2026-01-01') from ids
+        """,
+        authors.getLast());
     var ids = new HashSet<Long>();
     for (int i = 0; i < 13; i++) {
       meta.put("requestId", UUID.randomUUID().toString());
@@ -497,16 +580,27 @@ class CardScheduleTest {
     }
     var first = shared(token, null).getBody();
     assertThat(first.path("items").size()).isEqualTo(12);
-    var second =
-        contracts
-            .capture("note-shared-next", () -> shared(token, first.path("nextCursor").asString()))
-            .value()
-            .getBody();
+    var next = first.path("nextCursor").asString();
+    var captured = contracts.capture("note-shared-next", () -> shared(token, next));
+    var second = captured.value().getBody();
     assertThat(second.path("nextCursor").isNull()).isTrue();
     var seen = new ArrayList<Long>();
     for (var page : List.of(first, second))
       page.path("items").forEach(item -> seen.add(item.path("id").asLong()));
     assertThat(seen).hasSize(13).containsExactlyInAnyOrderElementsOf(ids);
+
+    var cursor = CardCursor.decode(next);
+    var author = jdbc.queryForObject("select uuid_to_bin(?)", byte[].class, authors.getFirst());
+    var plan =
+        jdbc.queryForMap(
+            "EXPLAIN " + captured.queries().get(1).sql(),
+            author,
+            cursor.publishAt(),
+            cursor.publishAt(),
+            cursor.id(),
+            13);
+    assertThat(plan).containsEntry("key", "cards_author_publication");
+    assertThat(String.valueOf(plan.get("Extra"))).doesNotContain("filesort");
   }
 
   private ResponseEntity<JsonNode> shared(String bearer, String cursor) {

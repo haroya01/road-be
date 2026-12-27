@@ -51,7 +51,7 @@ class CardReactions {
 
   void setLiked(CurrentDevice device, long id, boolean liked) {
     var viewer = lockVisible(device, id, CardError.INVALID);
-    if (reports.reportedBy(viewer, Kind.CARD).contains(Long.toString(id)))
+    if (reports.reported(viewer, Kind.CARD, Long.toString(id)))
       throw CardError.NOT_FOUND.exception();
     if (liked) {
       if (em.find(CardLike.class, new CardLike.Pair(id, device.id())) == null)
@@ -77,7 +77,7 @@ class CardReactions {
     var author = cards.lockPublishedAuthor(id, now).orElseThrow(CardError.NOT_FOUND::exception);
     if (author.equals(device.id())) throw self.exception();
     var viewer = new Viewer(device.id(), device.mark());
-    if (blocks.hiddenBy(viewer).contains(author)) throw CardError.NOT_FOUND.exception();
+    if (blocks.hides(viewer, author)) throw CardError.NOT_FOUND.exception();
     return viewer;
   }
 }

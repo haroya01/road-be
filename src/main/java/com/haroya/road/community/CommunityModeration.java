@@ -3,7 +3,6 @@ package com.haroya.road.community;
 import com.haroya.road.community.api.PostErasure;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceLifecycle;
-import com.haroya.road.device.api.Viewer;
 import com.haroya.road.moderation.api.ReportIntake;
 import java.time.Clock;
 import java.util.Set;
@@ -65,8 +64,8 @@ class CommunityModeration {
     parent.ifPresent(root -> root.requireVisible(clock.instant()));
     var author = post.author();
     if (author.equals(device.id())) throw CommunityError.REPORT_TARGET.exception();
-    if (hidden.from(new Viewer(device.id(), device.mark())).contains(author)
-        || anonymousBlocks.exists(device.id(), author)) throw CommunityError.NOT_FOUND.exception();
+    if (hidden.hides(device.id(), author) || anonymousBlocks.exists(device.id(), author))
+      throw CommunityError.NOT_FOUND.exception();
     if (reports.accept(device.id(), ReportIntake.Kind.COMMUNITY, Long.toString(id), reason, null))
       post.hide();
   }
