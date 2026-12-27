@@ -564,6 +564,15 @@ class CardScheduleTest {
 
   @Test
   void sharedCardsPageWithoutGapsOrRepeats() throws Exception {
+    register();
+    jdbc.update(
+        """
+        insert into cards(author,request_hash,fingerprint,kind,set_label,show_photos,back_photo_count,publish_at)
+        with recursive ids(n) as (select 1 union all select n+1 from ids where n<512)
+        select uuid_to_bin(?),random_bytes(32),random_bytes(32),'story','旅',false,0,
+               timestampadd(minute,n,'2026-01-01') from ids
+        """,
+        authors.getLast());
     var ids = new HashSet<Long>();
     for (int i = 0; i < 13; i++) {
       meta.put("requestId", UUID.randomUUID().toString());
@@ -571,16 +580,27 @@ class CardScheduleTest {
     }
     var first = shared(token, null).getBody();
     assertThat(first.path("items").size()).isEqualTo(12);
-    var second =
-        contracts
-            .capture("note-shared-next", () -> shared(token, first.path("nextCursor").asString()))
-            .value()
-            .getBody();
+    var next = first.path("nextCursor").asString();
+    var captured = contracts.capture("note-shared-next", () -> shared(token, next));
+    var second = captured.value().getBody();
     assertThat(second.path("nextCursor").isNull()).isTrue();
     var seen = new ArrayList<Long>();
     for (var page : List.of(first, second))
       page.path("items").forEach(item -> seen.add(item.path("id").asLong()));
     assertThat(seen).hasSize(13).containsExactlyInAnyOrderElementsOf(ids);
+
+    var cursor = CardCursor.decode(next);
+    var author = jdbc.queryForObject("select uuid_to_bin(?)", byte[].class, authors.getFirst());
+    var plan =
+        jdbc.queryForMap(
+            "EXPLAIN " + captured.queries().get(1).sql(),
+            author,
+            cursor.publishAt(),
+            cursor.publishAt(),
+            cursor.id(),
+            13);
+    assertThat(plan).containsEntry("key", "cards_author_publication");
+    assertThat(String.valueOf(plan.get("Extra"))).doesNotContain("filesort");
   }
 
   private ResponseEntity<JsonNode> shared(String bearer, String cursor) {

@@ -7,6 +7,7 @@ import com.haroya.road.moderation.api.ReportIntake.Kind;
 import com.haroya.road.moderation.api.ReportQuery;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,11 +45,17 @@ class CommunityFeed {
     var rows = query.posts(visibility, parent, filter, SIZE + 1);
     var posts = rows.subList(0, Math.min(rows.size(), SIZE));
     Long next = rows.size() > SIZE ? posts.getLast().id() : null;
-    var ids = posts.stream().map(CommunityPost::id).toList();
-    boolean aggregate = parent == null && !ids.isEmpty();
+    var services = new ArrayList<Long>();
+    var threads = new ArrayList<Long>();
+    if (parent == null) {
+      for (var post : posts) {
+        if (post.acceptsAgreements()) services.add(post.id());
+        if (post.acceptsReplies()) threads.add(post.id());
+      }
+    }
     Map<Long, CommunityQuery.Agreements> agreements =
-        aggregate ? query.agreements(viewer.id(), ids) : Map.of();
-    Map<Long, Long> replies = aggregate ? query.replyCounts(visibility, ids) : Map.of();
+        services.isEmpty() ? Map.of() : query.agreements(viewer.id(), services);
+    Map<Long, Long> replies = threads.isEmpty() ? Map.of() : query.replyCounts(visibility, threads);
     var items =
         posts.stream()
             .map(

@@ -142,6 +142,10 @@ class ContentReportTest {
           assertThat(reports.reportedBy(me, COMMUNITY)).containsExactly("42");
           assertThat(reports.reportedBy(other, COMMUNITY)).containsExactlyInAnyOrder("42", "43");
           assertThat(reports.reportedBy(other, NOTE)).isEmpty();
+          assertThat(reports.reported(me, COMMUNITY, "42")).isTrue();
+          assertThat(reports.reported(me, COMMUNITY, "43")).isFalse();
+          assertThat(reports.reported(other, NOTE, "42")).isFalse();
+          assertThat(reports.reported(Viewer.anonymous(), COMMUNITY, "42")).isFalse();
           assertThat(reports.count(COMMUNITY, "42")).isEqualTo(2);
           assertThat(reports.count(COMMUNITY, "43")).isOne();
           assertThat(reports.count(NOTE, "42")).isOne();
