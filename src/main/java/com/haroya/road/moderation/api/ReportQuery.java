@@ -7,5 +7,7 @@ import java.util.Set;
 public interface ReportQuery {
   Set<String> reportedBy(Viewer viewer, Kind kind);
 
+  boolean reported(Viewer viewer, Kind kind, String target);
+
   long count(Kind kind, String target);
 }

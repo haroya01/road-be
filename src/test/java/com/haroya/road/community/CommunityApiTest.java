@@ -934,8 +934,14 @@ class CommunityApiTest {
     assertThat(page(reader, "?kind=murmur").path("official").size()).isZero();
     assertThat(page(reader, "?before=" + root).path("official").size()).isZero();
     assertThat(page(reader, "?lines=abcdef").path("items").size()).isZero();
-    var guest = page(null, "?kind=service");
+    var guest =
+        contracts
+            .capture("community-feed-service", () -> get(null, "?kind=service"))
+            .value()
+            .getBody();
     assertThat(guest.path("items").size()).isOne();
+    assertThat(guest.at("/items/0/agreements").asInt()).isEqualTo(2);
+    assertThat(guest.at("/items/0/replies").asInt()).isZero();
     assertThat(guest.at("/items/0/agreed").asBoolean()).isFalse();
     assertThat(guest.path("official").size()).isEqualTo(3);
     rejected(get(reader, "/" + reply + "/replies"), 404, "not_found");

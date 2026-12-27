@@ -136,7 +136,7 @@ class ProfileApiTest {
         """
             .formatted(author.mark()));
     assertPerson(person("private-anonymous", null), false, "null");
-    assertPerson(person("private", author.bearer()), true, "null");
+    assertPerson(person("self-private", author.bearer()), true, "null");
   }
 
   private void assertPublic() throws Exception {
@@ -148,7 +148,7 @@ class ProfileApiTest {
         """
             .formatted(author.mark(), NOW));
     assertPerson(person("anonymous", null), false, RECORD);
-    assertPerson(person("known", author.bearer()), true, RECORD);
+    assertPerson(person("self-known", author.bearer()), true, RECORD);
   }
 
   @Test
@@ -221,7 +221,7 @@ class ProfileApiTest {
     setHidden(true);
     assertResponse(person("missing", visitor.bearer()), 404, "{\"error\":\"not_found\"}");
     assertResponse(person("hidden-anonymous", null), 404, "{\"error\":\"not_found\"}");
-    assertPerson(person("known", author.bearer()), true, RECORD);
+    assertPerson(person("self-known", author.bearer()), true, RECORD);
     setHidden(false);
     assertPerson(person("known", visitor.bearer()), false, RECORD);
   }
@@ -262,7 +262,7 @@ class ProfileApiTest {
     for (int i = 0; i < 10000; i++) stations.add("s%06d".formatted(i));
     upload(Map.of("ridden", hops, "visited", stations));
     assertThat(me("public").getBody().get("recordUpdatedAt").asString()).isEqualTo(NOW.toString());
-    var record = person("known", author.bearer()).getBody().get("record");
+    var record = person("self-known", author.bearer()).getBody().get("record");
     assertThat(record.get("ridden")).isEqualTo(json.valueToTree(hops));
     assertThat(record.get("visited")).isEqualTo(json.valueToTree(stations));
   }
