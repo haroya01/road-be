@@ -228,7 +228,8 @@ class CardReactionTest {
 
   @Test
   void simultaneousThirdAndFourthReportStopPhotoAccessAndKeepTheReceipt() throws Exception {
-    transaction.executeWithoutResult(s -> images.put(id, "front", 0, new byte[] {1, 2, 3}));
+    var front = images.put(id, "front", 0, new byte[] {1, 2, 3});
+    transaction.executeWithoutResult(s -> images.attach(List.of(front)));
     ok(report(register(), "spam"));
     ok(report(register(), "spam"));
     var receipt = mine();
