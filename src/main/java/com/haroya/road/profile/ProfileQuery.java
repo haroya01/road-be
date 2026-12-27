@@ -74,7 +74,7 @@ class ProfileQuery {
     var author =
         devices
             .visibleProfile(mark, viewer)
-            .filter(candidate -> !blocks.hiddenBy(viewer).contains(candidate.id()))
+            .filter(candidate -> !blocks.hides(viewer, candidate.id()))
             .orElseThrow(ProfileError.NOT_FOUND::exception);
     var id = author.id();
     boolean mine = id.equals(viewer.id());

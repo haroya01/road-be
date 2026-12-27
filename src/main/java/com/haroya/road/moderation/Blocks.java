@@ -71,6 +71,14 @@ class Blocks implements BlockList {
 
   @Override
   @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
+  public boolean hides(Viewer viewer, UUID author) {
+    if (author.equals(viewer.id())) return false;
+    return suspensions.contains(author)
+        || (!viewer.isAnonymous() && blocks.exists(viewer.id(), author));
+  }
+
+  @Override
+  @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
   public boolean blockedBetween(UUID first, UUID second) {
     return blocks.existsEitherWay(first, second);
   }
