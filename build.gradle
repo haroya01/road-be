@@ -21,7 +21,7 @@ repositories {
 }
 
 dependencies {
-	implementation platform('software.amazon.awssdk:bom:2.61.4')
+	implementation platform('software.amazon.awssdk:bom:2.61.7')
 	implementation('software.amazon.awssdk:s3') {
 		exclude group: 'software.amazon.awssdk', module: 'apache5-client'
 		exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
