@@ -17,6 +17,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
@@ -27,6 +29,87 @@ class AdminSecurityTest {
   private final AdminSecurity security =
       new AdminSecurity(mock(AdminAuthentication.class), sessions, HOST, clock, audit);
   private final Filter gate = security.adminChain().getFilters().getFirst();
+
+  @ParameterizedTest
+  @CsvSource({
+    "false, GET,  /admin/login,                false, 200",
+    "true,  GET,  /enroll,                     false, 200",
+    "true,  GET,  /admin/login,                false, 404",
+    "false, GET,  /enroll,                     false, 404",
+    "false, GET,  /admin/assets/cards.js,      false, 200",
+    "true,  GET,  /enroll/auth.css,            false, 200",
+    "false, GET,  /admin/assets/cards.js,      true,  404",
+    "false, POST, /admin/login,                false, 404",
+    "false, HEAD, /admin/cases,                false, 404",
+    "false, GET,  /admin/cases/:id/author,     true,  403",
+    "false, GET,  /admin/cases/:id/photo,      false, 404",
+    "false, POST, /admin/cases/:id/photo,      false, 403",
+    "false, GET,  /admin/cases/no-id,          false, 404",
+    "false, GET,  /admin/notices,              true,  403",
+    "false, POST, /admin/notices,              true,  404",
+    "true,  POST, /admin/notices,              false, 404",
+    "false, GET,  /admin/stats,                true,  403",
+    "false, POST, /admin/timetables/:id/open,  false, 403",
+    "false, POST, /admin/people/:id/suspend,   false, 403",
+    "false, GET,  /admin/recordings/line-1,    true,  403",
+    "false, GET,  /admin/cards,                true,  403",
+    "false, POST, /admin/cards/bundle,         false, 403",
+    "false, POST, /admin/logout,               false, 403",
+    "true,  POST, /enroll/approve,             false, 403",
+    "false, POST, /enroll/approve,             false, 404",
+    "true,  POST, /enroll/register/options,    false, 403",
+    "true,  POST, /admin/auth/options,         false, 404",
+    "false, POST, /admin/reauth/verify,        false, 403"
+  })
+  void routesWithoutASession(
+      boolean internal, String method, String path, boolean query, int status) throws Exception {
+    var request =
+        new MockHttpServletRequest(
+            method, path.replace(":id", "12345678-abcd-1234-abcd-123456789abc"));
+    request.setServerName(HOST);
+    if (query) request.setQueryString("page=2");
+    var response = new MockHttpServletResponse();
+    var next = mock(FilterChain.class);
+    var filter = internal ? security.internalChain().getFilters().getFirst() : gate;
+
+    filter.doFilter(request, response, next);
+
+    assertThat(response.getStatus()).isEqualTo(status);
+    assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(response.getContentAsByteArray()).isEmpty();
+    if (status == 200) verify(next).doFilter(request, response);
+    else verifyNoInteractions(next);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "/admin/cards/bundle, application/zip, SESSION",
+    "/admin/cards/bundle, application/x-www-form-urlencoded, INPUT",
+    "/admin/cards, application/x-www-form-urlencoded, SESSION",
+    "/admin/cards, application/json, INPUT",
+    "/admin/auth/options, application/json, SESSION",
+    "/admin/logout, application/x-www-form-urlencoded, SESSION",
+    "/enroll/approve, application/x-www-form-urlencoded, SESSION",
+    "/enroll/register/options, application/json, SESSION"
+  })
+  void postBodyIsCheckedBeforeSessionLookup(String path, String type, String reason)
+      throws Exception {
+    boolean internal = path.startsWith("/enroll/");
+    var request = new MockHttpServletRequest("POST", path);
+    request.setServerName(HOST);
+    request.addHeader("Origin", internal ? INTERNAL : PUBLIC);
+    request.setContentType(type);
+    request.setContent(new byte[0]);
+    var response = new MockHttpServletResponse();
+    var next = mock(FilterChain.class);
+    var filter = internal ? security.internalChain().getFilters().getFirst() : gate;
+
+    filter.doFilter(request, response, next);
+
+    assertThat(response.getStatus()).isEqualTo(403);
+    verify(audit).persist(path, "REJECT", reason, "ATTEMPT", "DENIED");
+    verifyNoInteractions(next);
+  }
 
   private MockHttpServletRequest loginAttempt() {
     var request = new MockHttpServletRequest("POST", "/admin/auth/verify");

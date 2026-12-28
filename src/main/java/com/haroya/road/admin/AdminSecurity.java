@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.time.Clock;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
@@ -25,28 +24,6 @@ import org.springframework.security.web.csrf.*;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnBooleanProperty("road.admin.enabled")
 class AdminSecurity {
-  private static final String NUMBER =
-      "/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-  private static final String CASE_PATH = "/admin/cases" + NUMBER;
-  private static final String NOTICE_PATH = "/admin/notices" + NUMBER;
-  private static final String PERSON_PATH = "/admin/people" + NUMBER;
-  private static final String TIMETABLE_PATH = "/admin/timetables" + NUMBER;
-  private static final String BUNDLE = "/admin/cards/bundle";
-  private static final int MAX_BUNDLE = 20 * 1024 * 1024;
-  private static final Set<String> PUBLIC =
-      Set.of(
-          "/admin/auth/options",
-          "/admin/auth/verify",
-          "/admin/logout",
-          "/admin/reauth/options",
-          "/admin/reauth/verify");
-  private static final Set<String> INTERNAL =
-      Set.of(
-          "/enroll/approve",
-          "/enroll/register/options",
-          "/enroll/register/verify",
-          "/enroll/confirm/options",
-          "/enroll/confirm/verify");
   private final AdminAuthentication auth;
   private final AdminSessions sessions;
   private final String host;
@@ -103,64 +80,25 @@ class AdminSecurity {
         "Content-Security-Policy",
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'");
     String path = request.getRequestURI();
-    boolean get = request.getMethod().equals("GET");
-    boolean page = get && path.equals(internal ? "/enroll" : "/admin/login");
-    boolean asset =
-        get
-            && (internal
-                    ? Set.of("/enroll/passkey.js", "/enroll/auth.css")
-                    : Set.of(
-                        "/admin/assets/passkey.js",
-                        "/admin/assets/cards.js",
-                        "/admin/assets/auth.css"))
-                .contains(path);
-    boolean view =
-        !internal
-            && get
-            && (path.equals("/admin/cases")
-                || path.matches(CASE_PATH)
-                || path.matches(CASE_PATH + "/author")
-                || path.equals("/admin/notices")
-                || path.matches(NOTICE_PATH)
-                || path.equals("/admin/stats")
-                || path.equals("/admin/timetables")
-                || path.equals("/admin/recordings")
-                || path.matches("/admin/recordings/[a-z0-9.-]{1,80}")
-                || path.equals("/admin/cards")
-                || path.matches("/admin/cards/[A-Za-z0-9-]{1,32}/[0-9a-f]{64}")
-                || path.equals("/admin/people")
-                || path.matches(PERSON_PATH));
-    boolean submit =
-        !internal
-            && request.getMethod().equals("POST")
-            && (path.matches(CASE_PATH + "/(decision|photo)")
-                || path.equals("/admin/notices")
-                || path.matches(NOTICE_PATH + "/(test|send)")
-                || path.matches(TIMETABLE_PATH + "/open")
-                || path.matches("/admin/timetables/(close|edit)")
-                || path.equals("/admin/recordings/handle")
-                || path.equals("/admin/cards")
-                || path.equals(BUNDLE)
-                || path.matches(PERSON_PATH + "/(suspend|lift|survey)"));
-    boolean post =
-        submit
-            || (request.getMethod().equals("POST")
-                && (internal ? INTERNAL : PUBLIC).contains(path));
+    var route = AdminRoute.match(request.getMethod(), path, internal);
+    boolean page = route == AdminRoute.PAGE;
+    boolean view = route == AdminRoute.VIEW;
+    boolean post = route.post();
     if (request.getDispatcherType() != DispatcherType.REQUEST
         || !host.equalsIgnoreCase(request.getServerName())
         || request.getHeader("Forwarded") != null
         || request.getHeader("X-Forwarded-Host") != null
         || request.getHeader("X-Forwarded-Port") != null
         || (!view && request.getQueryString() != null)
-        || !(page || asset || post || view)) {
+        || route == AdminRoute.UNKNOWN) {
       response.setStatus(404);
       return;
     }
-    if (asset) {
+    if (route == AdminRoute.ASSET) {
       chain.doFilter(request, response);
       return;
     }
-    if (!view && !submit && !sessions.allow(path, request.getRemoteAddr())) {
+    if (!view && !route.submission() && !sessions.allow(path, request.getRemoteAddr())) {
       limited(request, response);
       return;
     }
@@ -168,13 +106,8 @@ class AdminSecurity {
         && (!Collections.list(request.getHeaders("Origin"))
                 .equals(List.of("https://" + host + (internal ? ":8443" : "")))
             || request.getContentLengthLong() < 0
-            || request.getContentLengthLong() > (path.equals(BUNDLE) ? MAX_BUNDLE : 65536)
-            || !(path.equals(BUNDLE)
-                    ? "application/zip"
-                    : (submit || path.equals("/enroll/approve") || path.equals("/admin/logout"))
-                        ? "application/x-www-form-urlencoded"
-                        : "application/json")
-                .equals(request.getContentType()))) {
+            || request.getContentLengthLong() > route.maxLength()
+            || !route.accepts(request.getContentType()))) {
       deny(request, response, "INPUT");
       return;
     }
