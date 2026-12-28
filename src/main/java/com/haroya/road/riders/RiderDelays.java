@@ -52,7 +52,7 @@ class RiderDelays {
   @PostMapping("/api/observed/delays")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void tell(
-      @RequestHeader(name = ObservedController.TICKET, required = false) String ticket,
+      @RequestHeader(name = RideInput.TICKET, required = false) String ticket,
       @RequestBody DelayRequest request) {
     if (request.line == null
         || request.train == null
