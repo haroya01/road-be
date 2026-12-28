@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.haroya.road.common.ApiException;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -205,7 +204,7 @@ record TrainBoard(
         TrainRoute.resolve(
             op, links, railway, row.path("odpt:fromStation").asString(""), end.asString(""));
     if (route.failure() != null) return route.failure();
-    var date = stamp.atZone(ZoneId.of("Asia/Tokyo")).minusHours(3).toLocalDate();
+    var date = ServiceDay.dateAt(stamp);
     var reportedDelay = row.path("odpt:delay");
     int seconds =
         reportedDelay.isIntegralNumber() && reportedDelay.canConvertToInt()
