@@ -33,7 +33,11 @@ class FeedStore {
     this.mapper = mapper;
   }
 
-  record Saved<T>(T value, Instant freshUntil, Instant discardAt) {}
+  record Saved<T>(T value, Instant freshUntil, Instant discardAt) {
+    static <T> Saved<T> weekly(T value, Instant now) {
+      return new Saved<>(value, now.plus(Duration.ofDays(7)), now.plus(Duration.ofDays(90)));
+    }
+  }
 
   @Transactional(readOnly = true)
   <T> Saved<T> read(StoredFeed.Key key, TypeReference<T> type) {

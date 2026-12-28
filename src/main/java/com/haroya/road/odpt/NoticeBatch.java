@@ -32,7 +32,7 @@ record NoticeBatch(List<Notice> items, int unmapped, int invalidDates) {
             FeedTime.earlier(provider, FeedTime.earlier(now.plusSeconds(600), accessEnd));
         Instant date = FeedTime.reportedAt(row, now);
         if (!now.isBefore(expires)) continue;
-        Instant origin = OdptRelay.instant(row, "odpt:timeOfOrigin");
+        Instant origin = FeedTime.instant(row, "odpt:timeOfOrigin");
         for (String line : company ? Collections.<String>singletonList(null) : routes) {
           items.add(
               new Notice(
