@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 @Controller
 @ConditionalOnBooleanProperty("road.admin.enabled")
 @RequestMapping("/admin/notices")
-class NoticeController {
+class NoticeController implements AdminPage {
   private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("uuuu.MM.dd HH:mm");
   private final Notices notices;
   private final AdminNotices service;
@@ -82,7 +82,7 @@ class NoticeController {
       @RequestParam String body,
       @RequestParam String link,
       HttpServletRequest request) {
-    CaseController.checkFields(request, Set.of("_csrf", "title", "body", "link"));
+    AdminForm.checkFields(request, Set.of("_csrf", "title", "body", "link"));
     return see(service.create(session, title, body, link));
   }
 
@@ -99,7 +99,7 @@ class NoticeController {
       @RequestParam String nickname,
       HttpServletRequest request,
       Model model) {
-    CaseController.checkFields(request, Set.of("_csrf", "nickname"));
+    AdminForm.checkFields(request, Set.of("_csrf", "nickname"));
     model.addAttribute("tested", service.test(session, id, nickname));
     model.addAttribute("nickname", nickname);
     return detail(id, model);
@@ -113,7 +113,7 @@ class NoticeController {
       @RequestParam String reason,
       @RequestParam long version,
       HttpServletRequest request) {
-    CaseController.checkFields(request, Set.of("_csrf", "action", "reason", "version"));
+    AdminForm.checkFields(request, Set.of("_csrf", "action", "reason", "version"));
     if (!"SEND".equals(action) || !"NOTICE".equals(reason) || version != 0)
       throw new IllegalArgumentException();
     service.send(session, id);
@@ -131,14 +131,6 @@ class NoticeController {
   })
   ResponseEntity<Void> invalid() {
     return ResponseEntity.badRequest().build();
-  }
-
-  @ExceptionHandler({
-    org.springframework.dao.DataAccessException.class,
-    org.springframework.transaction.TransactionException.class
-  })
-  ResponseEntity<Void> unavailable() {
-    return ResponseEntity.internalServerError().build();
   }
 
   @ExceptionHandler(AdminCases.Missing.class)

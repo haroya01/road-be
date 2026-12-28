@@ -19,7 +19,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 @Controller("adminTimetableController")
 @ConditionalOnBooleanProperty("road.admin.enabled")
-class TimetableController {
+class TimetableController implements AdminPage {
   private static final int DAY_STARTS = 3, DAY = 24 * 60;
   private final AdminTimetables timetables;
 
@@ -37,7 +37,7 @@ class TimetableController {
       @RequestParam String reason,
       @RequestParam long version,
       HttpServletRequest request) {
-    CaseController.checkFields(
+    AdminForm.checkFields(
         request, Set.of("_csrf", "version", "action", "reason", "line", "station"));
     if (!action.equals("OPEN") || !reason.equals("TIMETABLE") || version != 0)
       throw new IllegalArgumentException();
@@ -51,7 +51,7 @@ class TimetableController {
       @RequestParam String line,
       @RequestParam String station,
       HttpServletRequest request) {
-    CaseController.checkFields(request, Set.of("_csrf", "line", "station"));
+    AdminForm.checkFields(request, Set.of("_csrf", "line", "station"));
     timetables.close(session, line);
     return see(line, station);
   }
@@ -68,7 +68,7 @@ class TimetableController {
       @RequestParam String action,
       @RequestParam(required = false) LocalTime time,
       HttpServletRequest request) {
-    CaseController.checkFields(
+    AdminForm.checkFields(
         request,
         Set.of("_csrf", "line", "station", "toward", "day", "minute", "grade", "action", "time"));
     timetables.edit(
@@ -98,14 +98,6 @@ class TimetableController {
   })
   ResponseEntity<Void> invalid() {
     return ResponseEntity.badRequest().build();
-  }
-
-  @ExceptionHandler({
-    org.springframework.dao.DataAccessException.class,
-    org.springframework.transaction.TransactionException.class
-  })
-  ResponseEntity<Void> unavailable() {
-    return ResponseEntity.internalServerError().build();
   }
 
   @ExceptionHandler(AdminCases.Missing.class)
