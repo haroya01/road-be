@@ -1,5 +1,6 @@
 package com.haroya.road.community;
 
+import com.haroya.road.common.DuplicateKey;
 import com.haroya.road.community.AgreementRepository.Tally;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.DeviceLifecycle;
@@ -9,7 +10,6 @@ import com.haroya.road.moderation.api.ReportQuery;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -61,13 +61,8 @@ class Community {
     try {
       return posts.saveAndFlush(post).published(parent);
     } catch (DataIntegrityViolationException e) {
-      if (e.getCause() instanceof ConstraintViolationException violation
-          && violation.getErrorCode() == 1062
-          && "community_posts.community_posts_device_number"
-              .equals(violation.getConstraintName())) {
-        throw CommunityError.COOLDOWN.exception();
-      }
-      throw e;
+      DuplicateKey.requireMatch(e, "community_posts.community_posts_device_number");
+      throw CommunityError.COOLDOWN.exception();
     }
   }
 

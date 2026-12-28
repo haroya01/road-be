@@ -1,5 +1,6 @@
 package com.haroya.road.sighting;
 
+import com.haroya.road.common.DuplicateKey;
 import com.haroya.road.config.UploadLimit;
 import com.haroya.road.device.api.CurrentDevice;
 import jakarta.servlet.http.HttpServletResponse;
@@ -11,7 +12,6 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.CacheControl;
@@ -98,12 +98,10 @@ class SightingController {
       try {
         return sightings.insert(submission, photo);
       } catch (DataIntegrityViolationException e) {
-        if (!(e.getCause() instanceof ConstraintViolationException violation)
-            || violation.getErrorCode() != 1062) throw e;
-        String key = violation.getConstraintName();
-        if ("sightings.sightings_device_type".equals(key))
+        if (DuplicateKey.matches(e, "sightings.sightings_device_type"))
           throw SightingError.DUPLICATE.exception();
-        if (attempt != 0 || !"sightings.sightings_daily_number".equals(key)) throw e;
+        if (attempt != 0) throw e;
+        DuplicateKey.requireMatch(e, "sightings.sightings_daily_number");
       }
     }
   }
