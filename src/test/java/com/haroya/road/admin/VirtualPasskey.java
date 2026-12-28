@@ -76,7 +76,7 @@ final class VirtualPasskey {
     if (create) {
       handle = options.at("/user/id").asString();
       var point = ((ECPublicKey) pair.getPublic()).getW();
-      var cbor = new ObjectConverter().getCborConverter();
+      var cbor = new ObjectConverter().getCborMapper();
       var key =
           cbor.writeValueAsBytes(
               Map.of(

@@ -102,7 +102,8 @@ class AdminAuthenticationServiceTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"id", "type", "attestedId", "crossOrigin", "topOrigin"})
+  @ValueSource(
+      strings = {"id", "type", "attestedId", "attestationObject", "crossOrigin", "topOrigin"})
   void registrationRejectsInconsistentCredentialAndFramedClientData(String field) throws Exception {
     var session = begin("INITIAL");
     var challenge = auth.options(session, REGISTER, null);
@@ -112,6 +113,8 @@ class AdminAuthenticationServiceTest {
       case "type" -> input.put("type", "unknown");
       case "id" -> input.put("id", other);
       case "attestedId" -> input.put("id", other).put("rawId", other);
+      case "attestationObject" ->
+          ((ObjectNode) input.get("response")).put(field, encode(new byte[] {(byte) 0xa1}));
       case "crossOrigin", "topOrigin" -> {
         var response = (ObjectNode) input.get("response");
         var client =
