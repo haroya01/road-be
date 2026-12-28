@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -196,7 +197,27 @@ class RequestCompletionTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"challenge_limit", "station", "stations", "since", "category"})
+  @CsvSource({"time,400", "dwell,400", "access,400", "card_limit,429", "card_not_sent,502"})
+  void reachAndRideQuestionErrorsKeepTheirExistingLogGroup(String code, int status)
+      throws Exception {
+    filter.doFilter(
+        request, new MockHttpServletResponse(), (r, s) -> RequestLog.error(request, code));
+    var event = filter.complete(request, status, 0, 1, false);
+    assertThat(event.error()).isEqualTo("other");
+    assertThat(event.level()).isEqualTo(status >= 500 ? "ERROR" : "INFO");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "challenge_limit",
+        "station",
+        "stations",
+        "since",
+        "category",
+        "push_token",
+        "push_limit"
+      })
   void keepsOnlyExactErrorCodes(String registered) throws Exception {
     for (var code : List.of(registered, registered + " private-note")) {
       var req = new MockHttpServletRequest("GET", "/private-note");
