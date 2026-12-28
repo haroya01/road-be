@@ -20,7 +20,7 @@ class ObservedSpent {
       @JdbcTypeCode(SqlTypes.CHAR) @Column(length = 6) String keyId,
       @JdbcTypeCode(SqlTypes.BINARY) @Column(length = 32) byte[] messageHash) {}
 
-  @EmbeddedId private Key id;
+  @EmbeddedId private ObservedSpent.Key id;
 }
 
 @Entity
@@ -69,12 +69,12 @@ class ObservedTime {
       @Column(length = 32) String grade,
       @Column(length = 7) String basis) {}
 
-  @EmbeddedId private Key id;
+  @EmbeddedId private ObservedTime.Key id;
 
   @Column(nullable = false)
   private int seen;
 
-  Key id() {
+  ObservedTime.Key id() {
     return id;
   }
 }
@@ -93,7 +93,7 @@ class ObservedMinute {
       @Column(length = 32) String grade,
       @Column(length = 7) String basis) {}
 
-  @EmbeddedId private Key id;
+  @EmbeddedId private ObservedMinute.Key id;
 
   @Column(nullable = false)
   private int days;
@@ -113,7 +113,7 @@ class ObservedTally {
       @Column(length = 8) String band,
       int amount) {}
 
-  @EmbeddedId private Key id;
+  @EmbeddedId private ObservedTally.Key id;
 
   @Column(nullable = false)
   private int seen;
@@ -135,7 +135,7 @@ class ObservedRun {
       @Column(length = 7) String basis,
       int seconds) {}
 
-  @EmbeddedId private Key id;
+  @EmbeddedId private ObservedRun.Key id;
 
   @Column(nullable = false)
   private int seen;

@@ -169,7 +169,7 @@ final class ReachTrains {
               || taken.contains(start)
               || !section.operator().equals(start.operator())
               || !sameEnd(section, start)
-              || !(sameNumber(section, start) || gap == 1 && same.test(section, start))) continue;
+              || !(sameNumber(section, start) || (gap == 1 && same.test(section, start)))) continue;
           int arrive = start.start().depart() - DWELL;
           bridges.put(section, new Leg(end.to(), to, depart, arrive, arrive, end.trainType()));
           joined.put(section, start);
