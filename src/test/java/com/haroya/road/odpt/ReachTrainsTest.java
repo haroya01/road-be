@@ -59,6 +59,15 @@ class ReachTrainsTest {
   }
 
   @Test
+  void equalSectionsStillConnectIndividually() {
+    var trains = new ReachTrains();
+    trains.add("Odakyu", ODAWARA, List.of(up(600, "end", null), up(600, "end", null)));
+    trains.add(
+        "Odakyu", TAMA, List.of(down(603, "end", null, false), down(603, "end", null, false)));
+    assertThat(trains.into(new ReachGraph.Builder())).isEqualTo(2);
+  }
+
+  @Test
   void aTrainGoesOnWhenTheNextOneHasTheSameDestinationSoonAfter() {
     assertThat(joined("Odakyu", up(600, "end", null), down(603, "end", null, false))).isOne();
     assertThat(joined("Odakyu", up(600, "end", null), down(603, "else", null, false))).isZero();

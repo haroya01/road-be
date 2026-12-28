@@ -1,6 +1,5 @@
 package com.haroya.road.odpt;
 
-import com.haroya.road.odpt.DelayStep.Key;
 import com.haroya.road.odpt.TrainBoard.Train;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,10 +20,10 @@ final class DelaySteps {
 
   private final Map<Run, Seen> seen = new HashMap<>();
 
-  Map<Key, Integer> update(List<Train> trains, Instant now) {
+  Map<DelayStep.Key, Integer> update(List<Train> trains, Instant now) {
     seen.values().removeIf(last -> last.at().plus(GAP).isBefore(now));
     var mixed = mixed(trains);
-    var steps = new HashMap<Key, Integer>();
+    var steps = new HashMap<DelayStep.Key, Integer>();
     var local = now.atZone(TOKYO);
     for (var train : trains) {
       if (train.number().isBlank()
@@ -39,7 +38,7 @@ final class DelaySteps {
       boolean moved = last != null && !last.station().equals(train.from());
       if (moved && last.before() != null)
         steps.merge(
-            new Key(
+            new DelayStep.Key(
                 local.toLocalDate(),
                 (byte) local.getHour(),
                 train.railway(),

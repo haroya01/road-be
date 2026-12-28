@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
@@ -107,7 +108,7 @@ class OpenTimetableController {
   }
 
   private List<Way> ways(List<Time> times) {
-    var sides = new LinkedHashMap<Side, TreeMap<Integer, List<Departure>>>();
+    var sides = new LinkedHashMap<Side, SortedMap<Integer, List<Departure>>>();
     for (var time : times)
       sides
           .computeIfAbsent(time.side, k -> new TreeMap<>())
@@ -116,7 +117,7 @@ class OpenTimetableController {
     return sides.entrySet().stream().map(e -> way(e.getKey(), e.getValue())).toList();
   }
 
-  private Way way(Side side, TreeMap<Integer, List<Departure>> hours) {
+  private Way way(Side side, SortedMap<Integer, List<Departure>> hours) {
     return new Way(
         lines.station(side.station),
         lines.station(side.toward),
