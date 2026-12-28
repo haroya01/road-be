@@ -60,17 +60,6 @@ record FlagHandout(Map<String, Station> stations, LongFunction<RandomGenerator> 
 
   record Pick(long flagId, Slot slot, long expiresDay) {}
 
-  record Result(Validation validation, List<Pick> picks) {}
-
-  Result choose(
-      Instant now, Recipient recipient, List<Alight> history, List<Candidate> candidates) {
-    if (history.size() > MAX_HISTORY) return new Result(Validation.TOO_MANY, List.of());
-    var valid = accepted(now, history);
-    return new Result(
-        Validation.VALID,
-        valid.isEmpty() ? List.of() : pick(dayOf(now), recipient, valid, candidates, Map.of()));
-  }
-
   static long dayOf(Instant now) {
     return now.atZone(TOKYO).toLocalDate().toEpochDay();
   }
