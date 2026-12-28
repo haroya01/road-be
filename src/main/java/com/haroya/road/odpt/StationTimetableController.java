@@ -61,10 +61,11 @@ class StationTimetableController {
         now.isBefore(end)
             && service.date().atStartOfDay(ServiceDay.TOKYO).toInstant().isBefore(end);
     var boards = new ArrayList<Board>();
+    var calendar = new StationCalendar(service, id);
     var rows =
         em.createQuery(
                 """
-                select d.payload, r.timetablesFetchedAt from StationData d
+                select d.payload, r.timetablesFetchedAt, d.operatorId, d.serviceDay from StationData d
                 join StationRun r on d.operatorId=r.operatorId
                 where d.stationId=:id and d.serviceDay in (:day,:separate)
                 and (r.challenge=false or :active=true) order by d.operatorId, d.code
@@ -72,12 +73,12 @@ class StationTimetableController {
                 Object[].class)
             .setParameter("id", id)
             .setParameter("day", service.calendar())
-            .setParameter("separate", service.separate())
+            .setParameter("separate", calendar.separate())
             .setParameter("active", active)
             .getResultList();
     for (var row : rows) {
       var table = mapper.readValue((String) row[0], Timetable.class);
-      if (line.equals(table.line()))
+      if (line.equals(table.line()) && calendar.accepts((String) row[2], line, (String) row[3]))
         boards.add(
             new Board(
                 table.operator(),
@@ -86,8 +87,9 @@ class StationTimetableController {
                 table.direction(),
                 table.departures()));
     }
+    var shown = calendar.summary();
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(new Day(service.date(), service.calendar(), service.unverified(), line, boards));
+        .body(new Day(shown.date(), shown.calendar(), shown.unverified(), line, boards));
   }
 }

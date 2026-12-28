@@ -61,8 +61,14 @@ class StationTimetableTest {
   }
 
   private ResponseEntity<JsonNode> get(String path, String pass) {
+    return get("s004387", path, pass);
+  }
+
+  private ResponseEntity<JsonNode> get(String station, String path, String pass) {
     var request =
-        RestClient.create("http://localhost:" + port).get().uri("/api/stations/s004387/" + path);
+        RestClient.create("http://localhost:" + port)
+            .get()
+            .uri("/api/stations/" + station + "/" + path);
     if (pass != null) request.header(FeedGate.PASS, pass);
     return request.exchange(
         (sent, response) ->
@@ -73,6 +79,41 @@ class StationTimetableTest {
 
   private ResponseEntity<JsonNode> day(String query) {
     return get("timetable/" + LINE + query, passes.issue().pass());
+  }
+
+  @Test
+  void odoriChangesAtThreeAndThePreviousServiceDayStillUsesWeekdays() {
+    jdbc.update(
+        "insert into odpt_station_imports(operator_id,challenge,timetables,timetables_fetched_at) values('SapporoMunicipal',false,2,'2026-12-28 08:19:29')");
+    try {
+      var board =
+          """
+          {"operator":"SapporoMunicipal","line":"14e57b4c05","railway":"SapporoMunicipal.Namboku",
+           "direction":"SapporoMunicipal.N16","source":{"credit":"札幌市交通局","terms":"test"},
+           "departures":[{"time":"%s","dayOffset":0,"destinations":[]}]}
+          """;
+      String insert =
+          "insert into odpt_station_info(code,operator_id,station_id,service_day,revision,payload) values(?,'SapporoMunicipal','s000233',?,'test',?)";
+      jdbc.update(insert, "N07.N16.Weekday", "Weekday", board.formatted("06:50"));
+      jdbc.update(insert, "N07.N16.SaturdayHoliday", "SaturdayHoliday", board.formatted("06:51"));
+      time.set(Instant.parse("2026-12-28T17:59:59Z"));
+      var before = get("s000233", "info", null).getBody();
+      assertThat(before.path("serviceDate").asString()).isEqualTo("2026-12-28");
+      assertThat(before.at("/timetables/0/first/time").asString()).isEqualTo("06:50");
+      var preview =
+          get("s000233", "timetable/14e57b4c05?date=2026-12-29", passes.issue().pass()).getBody();
+      assertThat(preview.path("timetables").size()).isOne();
+      assertThat(preview.at("/timetables/0/departures/0/time").asString()).isEqualTo("06:51");
+      time.set(Instant.parse("2026-12-28T18:00:00Z"));
+      var after = get("s000233", "info", null).getBody();
+      assertThat(after.path("calendar").asString()).isEqualTo("SaturdayHoliday");
+      assertThat(after.path("timetables").size()).isOne();
+      assertThat(after.at("/timetables/0/first/time").asString()).isEqualTo("06:51");
+      assertThat(day("").getBody().path("calendar").asString()).isEqualTo("Weekday");
+    } finally {
+      jdbc.update("delete from odpt_station_info where operator_id='SapporoMunicipal'");
+      jdbc.update("delete from odpt_station_imports where operator_id='SapporoMunicipal'");
+    }
   }
 
   @Test
