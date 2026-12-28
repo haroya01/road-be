@@ -75,17 +75,20 @@ class StationInfoController {
     var local = now.atZone(ServiceDay.TOKYO);
     var service = ServiceDay.at(now);
     int minute = service.minute(now);
+    var calendar = new StationCalendar(service, id);
     var passengers = new ArrayList<Passenger>();
     var boards = new ArrayList<Board>();
     var exits = new ArrayList<Exit>();
     var rows =
         em.createQuery(
-                "select d, r from StationData d join StationRun r on d.operatorId=r.operatorId where d.stationId=:id and d.serviceDay in ('Survey','Exits',:day,:separate) and (r.challenge=false or :active=true) order by d.operatorId, d.code",
+                "select d, r from StationData d join StationRun r on d.operatorId=r.operatorId"
+                    + " where d.stationId=:id and d.serviceDay in ('Survey','Exits',:day,:separate)"
+                    + " and (r.challenge=false or :active=true) order by d.operatorId, d.code",
                 Object[].class)
             .setParameter("active", now.isBefore(end))
             .setParameter("id", id)
             .setParameter("day", service.calendar())
-            .setParameter("separate", service.separate())
+            .setParameter("separate", calendar.separate())
             .getResultList();
     for (var pair : rows) {
       var row = (StationData) pair[0];
@@ -110,6 +113,7 @@ class StationInfoController {
         }
         default -> {
           var t = mapper.readValue(row.payload, Timetable.class);
+          if (!calendar.accepts(row.operatorId, t.line(), row.serviceDay)) continue;
           var trains = t.departures();
           boards.add(
               new Board(
@@ -124,6 +128,7 @@ class StationInfoController {
         }
       }
     }
+    var shown = calendar.summary();
     Instant validUntil = now.truncatedTo(ChronoUnit.MINUTES).plusSeconds(60);
     if (now.isBefore(end)) validUntil = FeedTime.earlier(end, validUntil);
     if (now.isBefore(end) && !clock.instant().isBefore(end))
@@ -133,9 +138,9 @@ class StationInfoController {
         .body(
             new Info(
                 service.date(),
-                service.calendar(),
+                shown.calendar(),
                 true,
-                service.unverified(),
+                shown.unverified(),
                 validUntil,
                 passengers,
                 boards,
