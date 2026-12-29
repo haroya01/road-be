@@ -47,7 +47,11 @@ record ServiceDay(LocalDate date, String calendar, String separate, boolean unve
           "2027-11-23");
 
   static ServiceDay at(Instant now) {
-    return on(now.atZone(TOKYO).minusHours(3).toLocalDate());
+    return on(dateAt(now));
+  }
+
+  static LocalDate dateAt(Instant time) {
+    return time.atZone(TOKYO).minusHours(3).toLocalDate();
   }
 
   static ServiceDay on(LocalDate date) {
