@@ -92,7 +92,7 @@ final class Passkeys {
     check(credential);
     var object =
         CONVERTER
-            .getCborConverter()
+            .getCborMapper()
             .readValue(
                 credential.getResponse().getAttestationObject().getBytes(),
                 AttestationObject.class);
