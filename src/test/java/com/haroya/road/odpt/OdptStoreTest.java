@@ -398,6 +398,22 @@ class OdptStoreTest {
   }
 
   @Test
+  void emptyFareExpiresAfterOneDayEvenAfterRestart() throws IOException {
+    server.body = "[]";
+    assertThat(fare().items()).isEmpty();
+
+    server.body = FARE;
+    relay = restart("Toei");
+    time.set(NOW.plus(Duration.ofDays(1)).minusMillis(1));
+    assertThat(fare().items()).isEmpty();
+    assertThat(server.count("RailwayFare")).isOne();
+
+    time.set(NOW.plus(Duration.ofDays(1)));
+    assertThat(fare().items()).hasSize(1);
+    assertThat(server.count("RailwayFare")).isEqualTo(2);
+  }
+
+  @Test
   void staleFareKeepsSourceTimeAndStopsAtNinetyDaysEvenDuringPause(
       @Autowired QueryContracts contracts) throws Exception {
     var first = fare();

@@ -5,16 +5,13 @@ import static com.haroya.road.odpt.OdptError.UNAVAILABLE;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.haroya.road.common.ApiException;
+import com.haroya.road.odpt.FareLookup.Trip;
 import com.haroya.road.odpt.FeedStore.Saved;
 import com.haroya.road.odpt.OdptTokens.Feed;
 import com.haroya.road.odpt.Operator.FeedType;
 import java.io.IOException;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.format.DateTimeParseException;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -39,11 +36,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.TransactionException;
 import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.JsonNode;
 
 final class OdptRelay {
-  static final int FARES_PER_MINUTE = 30;
-  private static final int FARES_PER_DAY = 3000;
   private final FeedPolicy policy;
   private final Clock clock;
   private final OdptClient client;
@@ -52,7 +46,7 @@ final class OdptRelay {
   private final List<Operator> operators;
   private final StationIndex stations;
   private final Map<Operator, LineDelays> delays = new ConcurrentHashMap<>();
-  private final CallBudget fareBudget;
+  private final FareLookup fareLookup;
   private final FeedCache<Feed, StationIndex.Links> links;
   private final FeedCache<Feed, List<Notice>> notices;
   private final FeedCache<Feed, TrainBoard.Batch> trains;
@@ -68,7 +62,7 @@ final class OdptRelay {
       throws IOException {
     this.policy = policy;
     this.clock = clock;
-    fareBudget = new CallBudget(clock, FARES_PER_MINUTE, FARES_PER_DAY);
+    fareLookup = new FareLookup(clock, client, policy);
     this.client = client;
     this.store = store;
     this.tokens = tokens;
@@ -137,8 +131,6 @@ final class OdptRelay {
       @JsonProperty("dc:date") Instant date,
       List<T> items,
       @JsonInclude(JsonInclude.Include.NON_NULL) Instant nextUpdateAt) {}
-
-  private record Trip(Feed feed, String from, String to) {}
 
   TrainBoard trains() {
     var batches = fetch(FeedType.TRAINS, op -> true, this::trains);
@@ -326,54 +318,15 @@ final class OdptRelay {
   }
 
   private List<Fare> fare(Trip trip) {
-    String pair = trip.from() + ":" + trip.to();
     return fares.get(
         trip,
         () ->
             stored(
-                trip.feed(), FeedType.FARES, pair, new TypeReference<>() {}, () -> loadFare(trip)));
-  }
-
-  private Saved<List<Fare>> loadFare(Trip trip) {
-    var index = links(trip.feed());
-    var result = trip.feed().request(FeedType.FARES, () -> findFare(trip, index));
-    Instant now = clock.instant();
-    if (!result.isEmpty()) return lasting(result, now, 7);
-    Instant until = now.plus(Duration.ofDays(1));
-    return new Saved<>(result, until, until);
-  }
-
-  private List<Fare> findFare(Trip trip, StationIndex.Links index) {
-    var op = trip.feed().operator();
-    var origins = index.codes(trip.from());
-    var destinations = index.codes(trip.to());
-    if (origins.isEmpty() || destinations.isEmpty()) return List.of();
-    fareBudget.take();
-    var combined =
-        policy.once()
-            ? client.fares(trip.feed(), String.join(",", origins), String.join(",", destinations))
-            : null;
-    for (String from : origins) {
-      for (String to : destinations) {
-        var rows = combined != null ? combined : client.fares(trip.feed(), from, to);
-        for (var row : rows) {
-          if (!from.equals(row.path("odpt:fromStation").asString(""))
-              || !to.equals(row.path("odpt:toStation").asString(""))) continue;
-          int ic = row.path("odpt:icCardFare").asInt(-1);
-          int ticket = row.path("odpt:ticketFare").asInt(-1);
-          if (ic > 0 && ticket >= 0)
-            return List.of(
-                new Fare(
-                    op.id(),
-                    op.owner(),
-                    ic,
-                    ticket,
-                    instant(row, "dc:date"),
-                    clock.instant().truncatedTo(ChronoUnit.SECONDS)));
-        }
-      }
-    }
-    return List.of();
+                trip.feed(),
+                FeedType.FARES,
+                trip.pair(),
+                new TypeReference<>() {},
+                () -> fareLookup.load(trip, links(trip.feed()))));
   }
 
   private StationIndex.Links links(Feed feed) {
@@ -386,11 +339,7 @@ final class OdptRelay {
     var result =
         feed.request(
             FeedType.RAILWAYS, () -> stations.link(feed.operator(), client.rows(feed, "Railway")));
-    return lasting(result, clock.instant(), 7);
-  }
-
-  private static <T> Saved<T> lasting(T value, Instant now, int days) {
-    return new Saved<>(value, now.plus(Duration.ofDays(days)), now.plus(Duration.ofDays(90)));
+    return Saved.weekly(result, clock.instant());
   }
 
   private <T> FeedCache.Entry<T> stored(
@@ -499,16 +448,5 @@ final class OdptRelay {
         latest,
         items,
         nextUpdateAt);
-  }
-
-  static Instant instant(JsonNode row, String name) {
-    String value = row.path(name).asString("");
-    if (value.isBlank()) return null;
-    try {
-      return OffsetDateTime.parse(value.replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2"))
-          .toInstant();
-    } catch (DateTimeParseException e) {
-      throw UNAVAILABLE.exception();
-    }
   }
 }
