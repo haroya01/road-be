@@ -41,7 +41,6 @@ dependencies {
 
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
 	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
-	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 	testImplementation 'org.testcontainers:testcontainers-mysql'
 	testImplementation 'io.github.haroya01:query-audit-spring-boot-starter:0.7.2'
 	testImplementation 'io.github.haroya01:query-audit-mysql:0.7.2'
