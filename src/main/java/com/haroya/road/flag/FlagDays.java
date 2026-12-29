@@ -1,5 +1,6 @@
 package com.haroya.road.flag;
 
+import com.haroya.road.common.DuplicateKey;
 import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.device.api.Viewer;
 import com.haroya.road.flag.FlagHandout.Slot;
@@ -9,7 +10,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -51,9 +51,7 @@ class FlagDays {
     try {
       transaction.executeWithoutResult(status -> distributeAndOpen(viewer, now, valid));
     } catch (DataIntegrityViolationException e) {
-      if (!(e.getCause() instanceof ConstraintViolationException violation)
-          || violation.getErrorCode() != 1062
-          || !"flag_days.PRIMARY".equals(violation.getConstraintName())) throw e;
+      DuplicateKey.requireMatch(e, "flag_days.PRIMARY");
       transaction.executeWithoutResult(status -> distributeAndOpen(viewer, now, valid));
     }
   }
