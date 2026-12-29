@@ -17,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 class CollectedTimetables implements Timetables {
-  private static final List<String> DAYS = List.of("weekday", "saturday", "holiday");
   private static final int FIX_MINUTES = 10;
   private final EntityManager em;
   private final Folds folds;
@@ -152,7 +151,7 @@ class CollectedTimetables implements Timetables {
   public List<Direction> directions(String line, String station) {
     var order =
         Comparator.comparing(Side::toward)
-            .thenComparing((Side side) -> DAYS.indexOf(side.dayKind()));
+            .thenComparingInt(side -> RideInput.dayOrder(side.dayKind()));
     var tables = folds.tables(line, station, order);
     var surveyed = new TreeMap<Side, List<Surveyed>>(order);
     var edits = opened.edits(line, station);
