@@ -358,6 +358,22 @@ class SurveyApiTest {
   }
 
   @Test
+  void acceptsTwoHundredStopsAndRejectsOneMore() {
+    surveyors.appoint(device);
+    var ride = ride();
+    var stops = ride.putArray("stops");
+    for (int i = 0; i < 200; i++)
+      stops.addObject().put("station", i % 2 == 0 ? FROM : TO).put("stopped", true);
+    var id = UUID.randomUUID();
+    assertThat(put(id, ride)).isEqualTo(204);
+
+    stops.addObject().put("station", FROM).put("stopped", true);
+    var response = call(HttpMethod.PUT, "/api/me/surveys/" + id, ride);
+    assertThat(response.getStatusCode().value()).isEqualTo(400);
+    assertThat(response.getBody().path("error").asString()).isEqualTo("survey");
+  }
+
+  @Test
   void rejectsRidesThatCannotHaveHappened() {
     surveyors.appoint(device);
     var wrong =
