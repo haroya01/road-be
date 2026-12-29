@@ -34,7 +34,29 @@ final class LineDelays {
       Integer maxSeconds,
       String status,
       String trend,
-      String reason) {}
+      String reason) {
+    private static Estimate unknown(
+        Route route, Instant at, Instant until, int trainCount, int delayCount, String reason) {
+      return new Estimate(
+          route.line(),
+          route.railway(),
+          route.direction(),
+          true,
+          at,
+          until,
+          trainCount,
+          delayCount,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "unknown",
+          "unknown",
+          reason);
+    }
+  }
 
   private static final Set<String> DIRECTIONS =
       Set.of(
@@ -161,6 +183,33 @@ final class LineDelays {
     return sorted[(sorted.length * percent - 1) / 100];
   }
 
+  private record Distribution(
+      double medianSeconds,
+      int q25Seconds,
+      int q75Seconds,
+      int p90Seconds,
+      double delayedRatio,
+      int maxSeconds) {
+    static Distribution of(Map<String, Integer> values) {
+      int[] sorted = values.values().stream().mapToInt(Integer::intValue).sorted().toArray();
+      double delayedRatio =
+          Arrays.stream(sorted).filter(d -> d >= 180).count() / (double) sorted.length;
+      return new Distribution(
+          median(sorted),
+          percentile(sorted, 25),
+          percentile(sorted, 75),
+          percentile(sorted, 90),
+          delayedRatio,
+          sorted[sorted.length - 1]);
+    }
+
+    String candidateStatus() {
+      if (medianSeconds >= 180 && delayedRatio >= 0.5) return "delayed";
+      if (p90Seconds >= 180 || q75Seconds - q25Seconds >= 180) return "variable";
+      return "normal";
+    }
+  }
+
   private record Frame(Instant at, Map<String, Integer> values, boolean majority) {}
 
   private static final class Window {
@@ -200,59 +249,25 @@ final class LineDelays {
       var failure = reason(route, rows, valid, incomplete);
       if (failure != null) {
         reset();
-        return new Estimate(
-            route.line(),
-            route.railway(),
-            route.direction(),
-            true,
-            at,
-            until,
-            rows.size(),
-            valid.size(),
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            "unknown",
-            "unknown",
-            failure);
+        return Estimate.unknown(route, at, until, rows.size(), valid.size(), failure);
       }
-      var values = new HashMap<String, Integer>();
-      int fresh = 0;
-      for (var row : valid) {
-        values.put(row.number(), row.delaySeconds());
-        var prior = previous.get(row.number());
-        if (prior == null || row.positionAt().isAfter(prior)) {
-          previous.put(row.number(), row.positionAt());
-          fresh++;
-        }
-      }
-      previous.keySet().retainAll(values.keySet());
-      boolean majority = fresh * 2 > valid.size();
-      int[] sorted = values.values().stream().mapToInt(Integer::intValue).sorted().toArray();
-      double m = median(sorted);
-      int q25 = percentile(sorted, 25), q75 = percentile(sorted, 75), p90 = percentile(sorted, 90);
-      double ratio = Arrays.stream(sorted).filter(d -> d >= 180).count() / (double) sorted.length;
-      String next =
-          m >= 180 && ratio >= 0.5
-              ? "delayed"
-              : p90 >= 180 || q75 - q25 >= 180 ? "variable" : "normal";
+      var frame = observe(at, valid);
+      var distribution = Distribution.of(frame.values());
+      String candidateStatus = distribution.candidateStatus();
       while (!frames.isEmpty() && frames.getFirst().at().isBefore(at.minusSeconds(240)))
         frames.removeFirst();
-      frames.addLast(new Frame(at, values, majority));
+      frames.addLast(frame);
       String status = "unknown";
       String confirmed = "unknown";
-      if (majority) {
-        if (next.equals(candidate)) status = next;
-        candidate = next;
+      if (frame.majority()) {
+        if (candidateStatus.equals(candidate)) status = candidateStatus;
+        candidate = candidateStatus;
         countedAt = at;
-        String change = change(at, values);
+        String change = change(at, frame.values());
         if (change.equals(trend)) confirmed = change;
         trend = change;
       } else if (latest != null && at.isBefore(latest.validUntil())) {
-        if (next.equals(latest.status())) status = next;
+        if (candidateStatus.equals(latest.status())) status = candidateStatus;
         confirmed = latest.trend();
       }
       return new Estimate(
@@ -264,15 +279,30 @@ final class LineDelays {
           until,
           rows.size(),
           valid.size(),
-          m,
-          q25,
-          q75,
-          p90,
-          ratio,
-          sorted[sorted.length - 1],
+          distribution.medianSeconds(),
+          distribution.q25Seconds(),
+          distribution.q75Seconds(),
+          distribution.p90Seconds(),
+          distribution.delayedRatio(),
+          distribution.maxSeconds(),
           status,
           confirmed,
           null);
+    }
+
+    private Frame observe(Instant at, List<Train> valid) {
+      var values = new HashMap<String, Integer>();
+      int fresh = 0;
+      for (var row : valid) {
+        values.put(row.number(), row.delaySeconds());
+        var prior = previous.get(row.number());
+        if (prior == null || row.positionAt().isAfter(prior)) {
+          previous.put(row.number(), row.positionAt());
+          fresh++;
+        }
+      }
+      previous.keySet().retainAll(values.keySet());
+      return new Frame(at, values, fresh * 2 > valid.size());
     }
 
     private void reset() {

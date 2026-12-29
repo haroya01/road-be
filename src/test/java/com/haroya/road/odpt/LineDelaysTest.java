@@ -102,6 +102,17 @@ class LineDelaysTest {
     assertThat(sample(6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 86400).status()).isEqualTo("normal");
   }
 
+  @ParameterizedTest
+  @CsvSource({"179,179,normal", "179,180,variable", "179,181,delayed", "180,180,delayed"})
+  void theMedianAndDelayedRatioMustBothReachTheThreshold(int low, int high, String status) {
+    var first = sample(0, low, low, low, high, high, high);
+    assertThat(first.status()).isEqualTo("unknown");
+    var confirmed = sample(1, low, low, low, high, high, high);
+    assertThat(confirmed.status()).isEqualTo(status);
+    assertThat(confirmed.maxSeconds()).isEqualTo(high);
+    assertThat(confirmed.medianSeconds()).isEqualTo((low + high) / 2d);
+  }
+
   @Test
   void rejectsDuplicatesAndSingleLocation() {
     var rows = trains(START, INNER, 0, 0, 0, 0, 0);
