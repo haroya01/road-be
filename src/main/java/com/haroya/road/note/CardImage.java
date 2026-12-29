@@ -1,15 +1,11 @@
 package com.haroya.road.note;
 
-import java.awt.RenderingHints;
+import com.haroya.road.common.Jpeg;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
-import javax.imageio.ImageWriteParam;
 import javax.imageio.stream.MemoryCacheImageInputStream;
-import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 final class CardImage {
   static final int MAX_BYTES = 1_500_000;
@@ -33,7 +29,7 @@ final class CardImage {
       int width = reader.getWidth(0);
       int height = reader.getHeight(0);
       if ((long) width * height > MAX_PIXELS) throw new IllegalArgumentException("too many pixels");
-      return new CardImage(render(reader.read(0), width, height));
+      return new CardImage(Jpeg.render(reader.read(0), width, height));
     } catch (IOException e) {
       throw new IllegalArgumentException("invalid JPEG");
     } finally {
@@ -50,47 +46,14 @@ final class CardImage {
     int height = pixels.getHeight();
     double scale = Math.min(1.0, (double) THUMB_EDGE / Math.max(width, height));
     return encode(
-        render(
+        Jpeg.render(
             pixels,
             Math.max(1, (int) Math.round(width * scale)),
             Math.max(1, (int) Math.round(height * scale))));
   }
 
-  private static BufferedImage render(BufferedImage source, int width, int height) {
-    var target = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-    var graphics = target.createGraphics();
-    try {
-      graphics.setRenderingHint(
-          RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-      graphics.drawImage(source, 0, 0, width, height, null);
-    } finally {
-      graphics.dispose();
-    }
-    return target;
-  }
-
   private static byte[] encode(BufferedImage image) {
-    for (float quality : new float[] {0.85f, 0.60f, 0.35f, 0.20f}) {
-      byte[] bytes = encode(image, quality);
-      if (bytes.length <= MAX_BYTES) return bytes;
-    }
-    throw new IllegalArgumentException("encoded JPEG too large");
-  }
-
-  private static byte[] encode(BufferedImage image, float quality) {
-    var writer = ImageIO.getImageWritersByFormatName("JPEG").next();
-    var bytes = new ByteArrayOutputStream();
-    try (var output = new MemoryCacheImageOutputStream(bytes)) {
-      writer.setOutput(output);
-      var params = writer.getDefaultWriteParam();
-      params.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-      params.setCompressionQuality(quality);
-      writer.write(null, new IIOImage(image, null, null), params);
-    } catch (IOException e) {
-      throw new IllegalStateException("cannot encode JPEG", e);
-    } finally {
-      writer.dispose();
-    }
-    return bytes.toByteArray();
+    return Jpeg.encode(image, MAX_BYTES)
+        .orElseThrow(() -> new IllegalArgumentException("encoded JPEG too large"));
   }
 }
