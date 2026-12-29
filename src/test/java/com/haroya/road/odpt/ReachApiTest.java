@@ -197,6 +197,28 @@ class ReachApiTest {
   }
 
   @Test
+  void theTurnReadsOffTheSchedulerAndABrokenOneLeavesTheNextFree(
+      @Autowired QueryContracts contracts, @Autowired ReachWarmup warmup) throws Exception {
+    load("Odakyu", "Tama", TAMA, STOPS);
+    clock.set(NOON);
+    publish("broken1", "unknown");
+    var broken = warmup.start();
+    assertThat(broken).isNotNull();
+    broken.join();
+    publish("broken1", "source\t시각표\thttps://example.invalid/by\thttps://example.invalid/page");
+    var turn = warmup.start();
+    assertThat(turn).isNotNull();
+    turn.join();
+    var body =
+        contracts
+            .capture("odpt-reach-again", () -> get(between(BORDER, BORDER) + "&time=43200"))
+            .value()
+            .getBody();
+    assertThat(body.path("stations").size()).isEqualTo(STOPS.size());
+    warmup.run();
+  }
+
+  @Test
   void oneNetworkWithTheOpenTimetables() throws IOException {
     load("Odakyu", "Tama", TAMA, STOPS);
     publish(
