@@ -71,7 +71,7 @@ final class ReachGraph {
     long[] order = new long[count];
     for (int i = 0; i < count; i++)
       order[i] =
-          ((long) from.depart[i] << TRAIN_BITS + INDEX_BITS)
+          ((long) from.depart[i] << (TRAIN_BITS + INDEX_BITS))
               | ((long) from.train[i] << INDEX_BITS)
               | i;
     Arrays.sort(order);

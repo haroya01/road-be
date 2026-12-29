@@ -44,7 +44,7 @@ class DelayWatch {
     var local = now.atZone(DelaySteps.TOKYO);
     int hour = local.getHour();
     return local.toLocalDate().isBefore(until)
-        && (hour >= 7 && hour < 10 || hour >= 17 && hour < 23);
+        && ((hour >= 7 && hour < 10) || (hour >= 17 && hour < 23));
   }
 
   @Scheduled(initialDelay = 60, fixedDelay = 60, timeUnit = TimeUnit.SECONDS)
