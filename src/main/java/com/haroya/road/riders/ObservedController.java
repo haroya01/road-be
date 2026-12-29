@@ -1,8 +1,8 @@
 package com.haroya.road.riders;
 
-import com.haroya.road.common.ApiException;
+import static com.haroya.road.riders.RideInput.OBSERVED;
+
 import com.haroya.road.find.api.AppProof;
-import com.haroya.road.riders.Pieces.Grade;
 import com.haroya.road.riders.Pieces.Run;
 import com.haroya.road.riders.Pieces.Time;
 import com.haroya.road.riders.Pieces.Took;
@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,8 +32,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class ObservedController {
-  static final String TICKET = "X-Observed-Ticket";
-  private static final Set<String> KINDS = Set.of("weekday", "saturday", "holiday");
   private static final DateTimeFormatter MINUTE =
       DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mmXXX");
   private static final int ENOUGH_RUNS = 10;
@@ -168,12 +165,12 @@ class ObservedController {
   @PostMapping("/api/observed/times")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void time(
-      @RequestHeader(name = TICKET, required = false) String ticket,
+      @RequestHeader(name = RideInput.TICKET, required = false) String ticket,
       @RequestBody TimeRequest request) {
     if (request.line == null
         || request.station == null
         || request.toward == null
-        || !lines.joins(request.line, request.station, request.toward)) throw bad();
+        || !lines.joins(request.line, request.station, request.toward)) throw OBSERVED.bad();
     var left = departed(request.departed);
     int minute = left.getHour() * 60 + left.getMinute();
     LocalDate day = left.toLocalDate();
@@ -187,16 +184,16 @@ class ObservedController {
             request.line,
             request.station,
             request.toward,
-            kind(request.day),
+            OBSERVED.dayKind(request.day),
             day,
             minute,
-            grade(request.grade, request.gradeBasis)));
+            OBSERVED.grade(request.grade, request.gradeBasis)));
   }
 
   @PostMapping("/api/observed/runs")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void run(
-      @RequestHeader(name = TICKET, required = false) String ticket,
+      @RequestHeader(name = RideInput.TICKET, required = false) String ticket,
       @RequestBody RunRequest request) {
     if (request.line == null
         || request.from == null
@@ -209,7 +206,7 @@ class ObservedController {
         || request.fromStop == null
         || request.toStop == null
         || request.band == null
-        || !RideBand.known(request.band)) throw bad();
+        || !RideBand.known(request.band)) throw OBSERVED.bad();
     pieces.add(
         ticket,
         new Run(
@@ -218,15 +215,15 @@ class ObservedController {
             request.to,
             request.fromStop,
             request.toStop,
-            kind(request.day),
+            OBSERVED.dayKind(request.day),
             request.band,
             request.seconds,
-            grade(request.grade, request.gradeBasis)));
+            OBSERVED.grade(request.grade, request.gradeBasis)));
   }
 
   @GetMapping("/api/observed/timetables")
   ResponseEntity<Timetable> timetable(@RequestParam String line, @RequestParam String station) {
-    if (!lines.serves(line, station)) throw bad();
+    if (!lines.serves(line, station)) throw OBSERVED.bad();
     var order = Comparator.comparing(Folds.Side::toward).thenComparing(Folds.Side::dayKind);
     var directions =
         folds.tables(line, station, order).entrySet().stream()
@@ -285,37 +282,17 @@ class ObservedController {
       var now = clock.instant();
       if (!at.getOffset().equals(ZoneOffset.ofHours(9))
           || at.toInstant().isAfter(now.plus(1, ChronoUnit.MINUTES))
-          || at.toInstant().isBefore(now.minus(ACCEPTED_DAYS, ChronoUnit.DAYS))) throw bad();
+          || at.toInstant().isBefore(now.minus(ACCEPTED_DAYS, ChronoUnit.DAYS)))
+        throw OBSERVED.bad();
       return at.toLocalDateTime();
     } catch (DateTimeParseException e) {
-      throw bad();
+      throw OBSERVED.bad();
     }
-  }
-
-  static String kind(String day) {
-    if (day == null || !KINDS.contains(day)) throw bad();
-    return day;
-  }
-
-  static Grade grade(String name, String basis) {
-    if (name == null && basis == null) return new Grade("", "");
-    if (name == null
-        || basis == null
-        || !(basis.equals("rider") || basis.equals("pattern"))
-        || name.isEmpty()
-        || !name.equals(name.strip())
-        || name.codePointCount(0, name.length()) > 32
-        || name.codePoints().anyMatch(Character::isISOControl)) throw bad();
-    return new Grade(name, basis);
   }
 
   private static <T> ResponseEntity<T> shared(T body) {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.maxAge(Duration.ofMinutes(10)).cachePublic())
         .body(body);
-  }
-
-  private static ApiException bad() {
-    return ApiException.badRequest("observed_piece");
   }
 }

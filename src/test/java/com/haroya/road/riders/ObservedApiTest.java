@@ -3,6 +3,7 @@ package com.haroya.road.riders;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.haroya.road.riders.api.Timetables;
 import com.haroya.road.riders.fixture.BlindTickets;
 import com.haroya.road.support.IntegrationTest;
 import com.haroya.road.support.QueryContracts;
@@ -95,7 +96,7 @@ class ObservedApiTest {
 
   private ResponseEntity<JsonNode> send(String path, String ticket, Map<String, Object> body) {
     var request = client.post().uri("/api/observed/" + path);
-    if (ticket != null) request.header(ObservedController.TICKET, ticket);
+    if (ticket != null) request.header("X-Observed-Ticket", ticket);
     return request.body(body).retrieve().toEntity(JsonNode.class);
   }
 
@@ -390,20 +391,20 @@ class ObservedApiTest {
   }
 
   @Test
-  void timetableAppearsAfterTenDaysAndSaysWhatIsStillMissing() throws Exception {
+  void timetableAppearsAfterTenDaysAndSaysWhatIsStillMissing(@Autowired Timetables timetables)
+      throws Exception {
     for (int day = 1; day <= 12; day++)
       for (int minute = 600; minute < 720; minute += 12)
-        if (day <= 9 || minute < 1000)
-          jdbc.update(
-              "insert into observed_times values(?,?,?,?,?,?,?,?,1)",
-              LINE,
-              FROM,
-              day <= 12 ? "weekday" : "holiday",
-              TO,
-              LocalDate.of(2026, 12, day),
-              minute + day % 2,
-              "急行",
-              "pattern");
+        jdbc.update(
+            "insert into observed_times values(?,?,?,?,?,?,?,?,1)",
+            LINE,
+            FROM,
+            "weekday",
+            TO,
+            LocalDate.of(2026, 12, day),
+            minute + day % 2,
+            "急行",
+            "pattern");
     jdbc.update(
         "insert into observed_times values(?,?,'holiday',?,'2026-12-13',600,'','',1)",
         LINE,
@@ -426,6 +427,9 @@ class ObservedApiTest {
     assertThat(response.getHeaders().getCacheControl()).isEqualTo("max-age=600, public");
     var body = response.getBody();
     assertThat(body.get("neededDays").asInt()).isEqualTo(10);
+    assertThat(timetables.directions(LINE, FROM))
+        .extracting(Timetables.Direction::day)
+        .containsExactly("weekday", "holiday");
     assertThat(body.at("/directions/0/day").asString()).isEqualTo("holiday");
     assertThat(body.at("/directions/0/table/bands/0/state").asString()).isEqualTo("collecting");
     assertThat(body.at("/directions/1/table/days").asInt()).isEqualTo(12);
@@ -658,15 +662,9 @@ class ObservedApiTest {
       seen.add(new DatedMerge.Sighting(first + s.day(), s.minute(), "", false));
     jdbc.batchUpdate(
         "insert into observed_times values(?,?,'weekday',?,?,?,'','',1)",
-        seen,
-        500,
-        (row, s) -> {
-          row.setString(1, LINE);
-          row.setString(2, FROM);
-          row.setString(3, TO);
-          row.setObject(4, LocalDate.ofEpochDay(s.day()));
-          row.setInt(5, s.minute());
-        });
+        seen.stream()
+            .map(s -> new Object[] {LINE, FROM, TO, LocalDate.ofEpochDay(s.day()), s.minute()})
+            .toList());
     cleanup.run();
     var before = DatedMerge.table(seen);
     var after =

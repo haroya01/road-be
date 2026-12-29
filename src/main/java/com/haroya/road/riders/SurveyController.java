@@ -1,8 +1,9 @@
 package com.haroya.road.riders;
 
+import static com.haroya.road.riders.RideInput.SURVEY;
+
 import com.haroya.road.common.ApiException;
 import com.haroya.road.device.api.CurrentDevice;
-import com.haroya.road.riders.Pieces.Grade;
 import com.haroya.road.riders.Surveys.Ride;
 import com.haroya.road.riders.Surveys.Stop;
 import java.time.Clock;
@@ -59,7 +60,7 @@ class SurveyController {
     if (request.line == null
         || request.stops == null
         || request.stops.size() < 2
-        || request.stops.size() > 200) throw bad();
+        || request.stops.size() > 200) throw SURVEY.bad();
     var stops = new ArrayList<Stop>();
     int last = SurveyTable.START;
     for (var stop : request.stops) {
@@ -68,22 +69,16 @@ class SurveyController {
           || !lines.serves(request.line, stop.station)
           || (!stops.isEmpty() && stops.getLast().station().equals(stop.station))
           || (Boolean.FALSE.equals(stop.stopped)
-              && (stop.arrived != null || stop.departed != null))) throw bad();
+              && (stop.arrived != null || stop.departed != null))) throw SURVEY.bad();
       for (var minute : new Integer[] {stop.arrived, stop.departed}) {
         if (minute == null) continue;
-        if (minute < last || minute >= SurveyTable.END) throw bad();
+        if (minute < last || minute >= SurveyTable.END) throw SURVEY.bad();
         last = minute;
       }
       stops.add(new Stop(stop.station, stop.arrived, stop.departed, stop.stopped));
     }
-    Grade grade;
-    String day;
-    try {
-      grade = ObservedController.grade(request.grade, request.gradeBasis);
-      day = request.day == null ? null : ObservedController.kind(request.day);
-    } catch (ApiException e) {
-      throw bad();
-    }
+    var grade = SURVEY.grade(request.grade, request.gradeBasis);
+    String day = request.day == null ? null : SURVEY.dayKind(request.day);
     return new Ride(
         request.line, date(request.date), day, grade.name(), grade.basis(), List.copyOf(stops));
   }
@@ -92,15 +87,11 @@ class SurveyController {
     try {
       var date = LocalDate.parse(value == null ? "" : value);
       var today = LocalDate.ofInstant(clock.instant(), TOKYO);
-      if (date.isAfter(today) || date.isBefore(today.minusDays(400))) throw bad();
+      if (date.isAfter(today) || date.isBefore(today.minusDays(400))) throw SURVEY.bad();
       return date;
     } catch (DateTimeParseException e) {
-      throw bad();
+      throw SURVEY.bad();
     }
-  }
-
-  private static ApiException bad() {
-    return ApiException.badRequest("survey");
   }
 
   private static ApiException refused() {

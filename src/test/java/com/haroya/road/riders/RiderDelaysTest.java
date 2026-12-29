@@ -181,7 +181,7 @@ class RiderDelaysTest {
         client
             .post()
             .uri("/api/observed/delays")
-            .header(ObservedController.TICKET, ticket())
+            .header("X-Observed-Ticket", ticket())
             .body(Map.of("line", LINE, "train", 1, "minutes", 4))
             .retrieve()
             .toEntity(JsonNode.class);
