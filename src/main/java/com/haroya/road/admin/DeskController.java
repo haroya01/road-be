@@ -19,16 +19,14 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 @Controller
 @ConditionalOnBooleanProperty("road.admin.enabled")
-class DeskController {
+class DeskController implements AdminPage {
   private static final ZoneId TOKYO = ZoneId.of("Asia/Tokyo");
   private static final DateTimeFormatter TIME =
       DateTimeFormatter.ofPattern("M.d HH:mm").withZone(TOKYO);
@@ -223,13 +221,5 @@ class DeskController {
     if (stop != null)
       model.addAttribute("directions", timetables.directions(chosen.id(), stop.id()));
     return "admin/timetables";
-  }
-
-  @ExceptionHandler({
-    org.springframework.dao.DataAccessException.class,
-    org.springframework.transaction.TransactionException.class
-  })
-  ResponseEntity<Void> unavailable() {
-    return ResponseEntity.internalServerError().build();
   }
 }

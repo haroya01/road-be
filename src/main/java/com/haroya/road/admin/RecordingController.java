@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 @Controller("adminRecordingController")
 @ConditionalOnBooleanProperty("road.admin.enabled")
-class RecordingController {
+class RecordingController implements AdminPage {
   private static final DateTimeFormatter FILE =
       DateTimeFormatter.ofPattern("uuuuMMdd-HHmm").withZone(ZoneId.of("Asia/Tokyo"));
   private final Recordings recordings;
@@ -100,13 +100,5 @@ class RecordingController {
     if (response.isCommitted()) throw error;
     response.resetBuffer();
     response.setStatus(503);
-  }
-
-  @ExceptionHandler({
-    org.springframework.dao.DataAccessException.class,
-    org.springframework.transaction.TransactionException.class
-  })
-  ResponseEntity<Void> unavailable() {
-    return ResponseEntity.internalServerError().build();
   }
 }

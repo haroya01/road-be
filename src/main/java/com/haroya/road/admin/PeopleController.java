@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 
 @Controller
 @ConditionalOnBooleanProperty("road.admin.enabled")
-class PeopleController {
+class PeopleController implements AdminPage {
   private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("uuuu.MM.dd HH:mm");
   private static final Map<Reason, String> REASONS =
       Map.of(
@@ -80,7 +80,7 @@ class PeopleController {
       @RequestParam String action,
       @RequestParam Reason reason,
       HttpServletRequest request) {
-    CaseController.checkFields(request, Set.of("_csrf", "version", "action", "reason"));
+    AdminForm.checkFields(request, Set.of("_csrf", "version", "action", "reason"));
     if (!action.equals("SUSPEND")) throw new IllegalArgumentException();
     people.change(session, id, true, reason.name());
     return see(id);
@@ -93,7 +93,7 @@ class PeopleController {
       @RequestParam String action,
       @RequestParam String reason,
       HttpServletRequest request) {
-    CaseController.checkFields(request, Set.of("_csrf", "version", "action", "reason"));
+    AdminForm.checkFields(request, Set.of("_csrf", "version", "action", "reason"));
     if (!action.equals("LIFT") || !reason.equals("REVIEWED")) throw new IllegalArgumentException();
     people.change(session, id, false, reason);
     return see(id);
@@ -106,7 +106,7 @@ class PeopleController {
       @RequestParam String action,
       @RequestParam String reason,
       HttpServletRequest request) {
-    CaseController.checkFields(request, Set.of("_csrf", "version", "action", "reason"));
+    AdminForm.checkFields(request, Set.of("_csrf", "version", "action", "reason"));
     if (!Set.of("APPOINT", "DISMISS").contains(action) || !reason.equals("SURVEY"))
       throw new IllegalArgumentException();
     people.survey(session, id, action.equals("APPOINT"));
@@ -124,14 +124,6 @@ class PeopleController {
   })
   ResponseEntity<Void> invalid() {
     return ResponseEntity.badRequest().build();
-  }
-
-  @ExceptionHandler({
-    org.springframework.dao.DataAccessException.class,
-    org.springframework.transaction.TransactionException.class
-  })
-  ResponseEntity<Void> unavailable() {
-    return ResponseEntity.internalServerError().build();
   }
 
   @ExceptionHandler(AdminCases.Missing.class)
