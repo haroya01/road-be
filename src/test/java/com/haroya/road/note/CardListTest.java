@@ -400,6 +400,41 @@ class CardListTest {
   }
 
   @Test
+  void ownerAndPublicPagesKeepTheirBoundariesWhenTheLastItemIsDeleted() {
+    long oldest = card(writer);
+    var ids = new ArrayList<Long>();
+    for (int i = 0; i < 12; i++) ids.addFirst(card(writer));
+    String shared = "/cards/mine/shared";
+    var owner = page(get(writer, shared), ids.toArray(Long[]::new));
+    var station = page(get(reader, STATION), ids.toArray(Long[]::new));
+    var cursor = owner.path("nextCursor").asString();
+    assertThat(cursor).isNotBlank().isEqualTo(station.path("nextCursor").asString());
+
+    jdbc.update("delete from cards where id=?", ids.getLast());
+    var tail = page(get(writer, shared + "?cursor=" + cursor), oldest);
+    assertThat(tail.path("nextCursor").isNull()).isTrue();
+    var visible = page(get(reader, STATION + "?cursor=" + cursor), oldest);
+    assertThat(visible.path("total").asInt()).isEqualTo(12);
+    assertThat(visible.path("nextCursor").isNull()).isTrue();
+  }
+
+  @Test
+  void scheduledAndHiddenCardsRemainOwnerOnly() {
+    long published = card(writer);
+    like(reader, published);
+    long hidden = card(writer);
+    jdbc.update("update cards set moderation_hidden=true where id=?", hidden);
+    long scheduled = card(writer, "station", "s000001", NOW.plusSeconds(1));
+    var owner = page(get(writer, "/cards/mine/shared"), scheduled, hidden, published);
+    assertThat(owner.at("/items/0/status").asString()).isEqualTo("scheduled");
+    assertThat(owner.at("/items/1/hidden").asBoolean()).isTrue();
+    assertThat(owner.at("/items/2/likeCount").asLong()).isOne();
+    assertThat(page(get(reader, STATION), published).path("total").asInt()).isOne();
+    page(get(reader, writer.cards()), published);
+    page(get(reader, "/cards/mine/shared"));
+  }
+
+  @Test
   void hiddenProfileMasksAuthorNameAndIsUnavailableToOthers(@Autowired ProfileReview profiles) {
     long id = card(writer);
     transactions.executeWithoutResult(s -> profiles.setHidden(writer.mark(), true));
