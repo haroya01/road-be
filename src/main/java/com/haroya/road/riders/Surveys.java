@@ -154,7 +154,7 @@ class SurveyRide {
       @JdbcTypeCode(SqlTypes.BINARY) @Column(length = 16) UUID device,
       @JdbcTypeCode(SqlTypes.BINARY) @Column(length = 16) UUID ride) {}
 
-  @EmbeddedId private Key id;
+  @EmbeddedId private SurveyRide.Key id;
 
   @Column(nullable = false, length = 32)
   private String line;
@@ -173,7 +173,7 @@ class SurveyRide {
 
   protected SurveyRide() {}
 
-  SurveyRide(Key id, Surveys.Ride ride) {
+  SurveyRide(SurveyRide.Key id, Surveys.Ride ride) {
     this.id = id;
     line = ride.line();
     serviceDay = ride.day();
@@ -192,7 +192,7 @@ class SurveyStop {
       @JdbcTypeCode(SqlTypes.BINARY) @Column(length = 16) UUID ride,
       @JdbcTypeCode(SqlTypes.SMALLINT) int position) {}
 
-  @EmbeddedId private Key id;
+  @EmbeddedId private SurveyStop.Key id;
 
   @Column(nullable = false, length = 16)
   private String station;
@@ -210,7 +210,7 @@ class SurveyStop {
 
   protected SurveyStop() {}
 
-  SurveyStop(Key id, Surveys.Stop stop, @Nullable String toward) {
+  SurveyStop(SurveyStop.Key id, Surveys.Stop stop, @Nullable String toward) {
     this.id = id;
     this.toward = toward;
     station = stop.station();

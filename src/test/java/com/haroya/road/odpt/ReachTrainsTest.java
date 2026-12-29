@@ -77,13 +77,21 @@ class ReachTrainsTest {
 
   @Test
   void aTrainListedOnTheNextLineBeforeTheBorderIsCarriedToIt() {
-    assertThat(cutShort(610, "end", "1", "1")).isOne();
-    assertThat(cutShort(610, "else", "1", "1")).isZero();
-    assertThat(cutShort(690, "end", "1", "1")).isZero();
-    assertThat(cutShort(610, "end", "1", "2")).isZero();
+    assertThat(cutShort(2, 610, "end", "1", "1")).isOne();
+    assertThat(cutShort(2, 610, "else", "1", "1")).isZero();
+    assertThat(cutShort(2, 690, "end", "1", "1")).isZero();
+    assertThat(cutShort(2, 610, "end", "1", "2")).isZero();
   }
 
-  private static int cutShort(int depart, String end, String number, String next) {
+  @Test
+  void aMissingNumberCanOnlyBridgeOneStopToTheSameDestination() {
+    assertThat(cutShort(1, 605, "end", null, null)).isOne();
+    assertThat(cutShort(2, 605, "end", null, null)).isZero();
+    assertThat(cutShort(1, 605, "else", null, null)).isZero();
+    assertThat(cutShort(1, 605, "end", "1", "2")).isZero();
+  }
+
+  private static int cutShort(int gap, int depart, String end, String number, String next) {
     int at = MAIN.indexOf(BORDER);
     var destination = new Destination("odpt.Station:Test.end", "end");
     var first = new Call(600, null, destination, number, false);
@@ -93,7 +101,8 @@ class ReachTrainsTest {
             1,
             null,
             "end",
-            List.of(new Leg(MAIN.get(at - 3), MAIN.get(at - 2), 36_000, 36_090, 36_120, null)),
+            List.of(
+                new Leg(MAIN.get(at - gap - 1), MAIN.get(at - gap), 36_000, 36_090, 36_120, null)),
             first,
             last);
     var trains = new ReachTrains();

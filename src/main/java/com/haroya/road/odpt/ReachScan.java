@@ -295,7 +295,7 @@ final class ReachScan {
       if (!graph.exit(leg) || start < 0) continue;
       int station = station(path.b());
       last[station] = Math.max(last[station], start);
-      hours[station] |= 1 << start / 3600;
+      hours[station] |= 1 << (start / 3600);
       if (following == null) continue;
       for (int node : near(path.b())) {
         int next = graph.nextBoarding(node, graph.arrive[leg] + graph.walk(path.b(), node));
