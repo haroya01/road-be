@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
 import java.util.TreeMap;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -137,7 +138,7 @@ class Folds {
   }
 
   @Transactional(readOnly = true)
-  TreeMap<Side, Merge.Table> tables(String line, String station, Comparator<Side> order) {
+  SortedMap<Side, Merge.Table> tables(String line, String station, Comparator<Side> order) {
     var tables = new TreeMap<Side, Merge.Table>(order);
     tables(" and x.id.station = :station", Map.of("line", line, "station", station))
         .forEach((stop, table) -> tables.put(stop.side, table));

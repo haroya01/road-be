@@ -35,8 +35,9 @@ final class ReachTrains {
 
   private final List<Section> sections = new ArrayList<>();
   private final Set<String> flagged = new HashSet<>();
-  private final Map<Section, Leg> bridges = new IdentityHashMap<>();
-  private final Map<List<String>, Map<String, Integer>> places = new IdentityHashMap<>();
+  private final IdentityHashMap<Section, Leg> bridges = new IdentityHashMap<>();
+  private final IdentityHashMap<List<String>, Map<String, Integer>> places =
+      new IdentityHashMap<>();
 
   void add(String operator, String line, List<Train> trains) {
     for (var train : trains) {
@@ -110,7 +111,7 @@ final class ReachTrains {
     return line + "|" + (a.compareTo(b) < 0 ? a + "|" + b : b + "|" + a);
   }
 
-  private Map<Section, Section> through() {
+  private IdentityHashMap<Section, Section> through() {
     var starts = new HashMap<String, List<Section>>();
     for (var section : sections)
       if (!section.train().first().origin())
@@ -150,7 +151,7 @@ final class ReachTrains {
       Section section,
       Map<String, List<Section>> starts,
       BiPredicate<Section, Section> same,
-      Map<Section, Section> joined,
+      IdentityHashMap<Section, Section> joined,
       Set<Section> taken) {
     var end = section.end();
     int depart = section.train().last().minute() * 60;
