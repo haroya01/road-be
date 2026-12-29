@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.*;
 @Controller
 @ConditionalOnBooleanProperty("road.admin.enabled")
 @RequestMapping("/admin/cases")
-class CaseController {
+class CaseController implements AdminPage {
   private final AppleStatus apple;
   private final OdptStatus odpt;
   private final CaseQuery cases;
@@ -191,7 +191,7 @@ class CaseController {
       @RequestParam Decision action,
       @RequestParam AdminCases.Reason reason,
       HttpServletRequest request) {
-    checkFields(request, Set.of("_csrf", "operation", "version", "action", "reason"));
+    AdminForm.checkFields(request, Set.of("_csrf", "operation", "version", "action", "reason"));
     service.decide(session, number, new AdminCases.Command(operation, version, action, reason));
     return ResponseEntity.status(303).header("Location", "/admin/cases/" + number).build();
   }
@@ -204,7 +204,7 @@ class CaseController {
       @RequestParam(defaultValue = "0") int position,
       @RequestParam long version,
       HttpServletRequest request) {
-    checkFields(request, Set.of("_csrf", "caseNumber", "version", "position"));
+    AdminForm.checkFields(request, Set.of("_csrf", "caseNumber", "version", "position"));
     if (!caseNumber.equals(number)) throw new AdminCases.Missing();
     if (!photos.tryAcquire()) return ResponseEntity.status(429).build();
     try {
@@ -216,16 +216,6 @@ class CaseController {
     }
   }
 
-  static void checkFields(HttpServletRequest request, Set<String> fields) {
-    request
-        .getParameterMap()
-        .forEach(
-            (name, values) -> {
-              if (!fields.contains(name) || values.length != 1)
-                throw new IllegalArgumentException();
-            });
-  }
-
   @ExceptionHandler({
     IllegalArgumentException.class,
     DateTimeException.class,
@@ -234,14 +224,6 @@ class CaseController {
   })
   ResponseEntity<Void> invalid() {
     return ResponseEntity.badRequest().build();
-  }
-
-  @ExceptionHandler({
-    org.springframework.dao.DataAccessException.class,
-    org.springframework.transaction.TransactionException.class
-  })
-  ResponseEntity<Void> unavailable() {
-    return ResponseEntity.internalServerError().build();
   }
 
   @ExceptionHandler(AdminCases.Missing.class)
