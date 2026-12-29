@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -87,6 +88,18 @@ class OdptRelayTest {
     server.close();
     jdbc.update(
         "delete from odpt_feeds where operator_id in ('Toei','Keio','Tobu','JR-East','TokyoMetro','YokohamaMunicipal','Keikyu','Seibu')");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"02:59:59+0900, 2026-12-21", "03:00:00+09:00, 2026-12-22"})
+  void trainsAndTimetablesChangeDayAtThreeInTokyo(String reported, String day) {
+    var at = NOW.plusSeconds(1);
+    time.set(at);
+    server.body = TRAIN.replace("02:59:59+0900", reported);
+
+    var train = relay.trains().items().getFirst();
+    assertThat(train.serviceDay()).isEqualTo(day);
+    assertThat(ServiceDay.at(train.positionAt()).date()).hasToString(day);
   }
 
   @Test
