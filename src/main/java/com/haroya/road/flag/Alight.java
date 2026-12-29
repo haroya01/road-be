@@ -11,7 +11,6 @@ record Alight(String station, String line, String ride, long time, boolean verif
   enum Validation {
     VALID,
     MISSING,
-    TOO_MANY,
     UNVERIFIED,
     UNKNOWN_STATION,
     WRONG_LINE,
