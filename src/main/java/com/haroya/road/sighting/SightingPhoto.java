@@ -1,14 +1,10 @@
 package com.haroya.road.sighting;
 
-import java.awt.RenderingHints;
+import com.haroya.road.common.Jpeg;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
-import javax.imageio.ImageWriteParam;
 import javax.imageio.stream.MemoryCacheImageInputStream;
-import javax.imageio.stream.MemoryCacheImageOutputStream;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -23,13 +19,13 @@ final class SightingPhoto {
   private SightingPhoto(BufferedImage pixels) {
     int width = pixels.getWidth();
     int height = pixels.getHeight();
-    jpeg = encode(render(pixels, width, height));
+    jpeg = encode(Jpeg.render(pixels, width, height));
     double scale = (double) THUMB_EDGE / Math.max(width, height);
     thumbnail =
         scale >= 1
             ? jpeg
             : encode(
-                render(
+                Jpeg.render(
                     pixels,
                     Math.max(1, (int) Math.round(width * scale)),
                     Math.max(1, (int) Math.round(height * scale))));
@@ -55,41 +51,8 @@ final class SightingPhoto {
     }
   }
 
-  private static BufferedImage render(BufferedImage source, int width, int height) {
-    var target = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-    var graphics = target.createGraphics();
-    try {
-      graphics.setRenderingHint(
-          RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-      graphics.drawImage(source, 0, 0, width, height, null);
-    } finally {
-      graphics.dispose();
-    }
-    return target;
-  }
-
   private static byte[] encode(BufferedImage image) {
-    for (float quality : new float[] {0.85f, 0.60f, 0.35f, 0.20f}) {
-      byte[] bytes = encode(image, quality);
-      if (bytes.length <= MAX_BYTES) return bytes;
-    }
-    throw new MaxUploadSizeExceededException(MAX_BYTES);
-  }
-
-  private static byte[] encode(BufferedImage image, float quality) {
-    var writer = ImageIO.getImageWritersByFormatName("JPEG").next();
-    var bytes = new ByteArrayOutputStream();
-    try (var output = new MemoryCacheImageOutputStream(bytes)) {
-      writer.setOutput(output);
-      var params = writer.getDefaultWriteParam();
-      params.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-      params.setCompressionQuality(quality);
-      writer.write(null, new IIOImage(image, null, null), params);
-    } catch (IOException e) {
-      throw new IllegalStateException("cannot encode JPEG", e);
-    } finally {
-      writer.dispose();
-    }
-    return bytes.toByteArray();
+    return Jpeg.encode(image, MAX_BYTES)
+        .orElseThrow(() -> new MaxUploadSizeExceededException(MAX_BYTES));
   }
 }
