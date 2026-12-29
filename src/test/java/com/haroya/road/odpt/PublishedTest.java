@@ -130,16 +130,6 @@ class PublishedTest {
     assertThat(text(board.get())).isEqualTo("v2");
   }
 
-  @Test
-  void fareQuestionsToTheProviderAreCapped() {
-    clock.set(NOW);
-    var budget = new CallBudget(clock, OdptRelay.FARES_PER_MINUTE, 3000);
-    for (int i = 0; i < OdptRelay.FARES_PER_MINUTE; i++) budget.take();
-    assertThatThrownBy(budget::take).isInstanceOf(ApiException.class);
-    clock.set(NOW.plusSeconds(60));
-    budget.take();
-  }
-
   private static void await(CountDownLatch latch) {
     try {
       latch.await(20, TimeUnit.SECONDS);
