@@ -1,5 +1,6 @@
 package com.haroya.road.note;
 
+import com.haroya.road.common.DuplicateKey;
 import com.haroya.road.device.api.DeviceLifecycle;
 import com.haroya.road.note.CardImageStore.Uploaded;
 import com.haroya.road.note.api.CardErasure;
@@ -9,7 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -89,9 +89,7 @@ class CardSchedules {
             return card.receipt(now);
           });
     } catch (DataIntegrityViolationException e) {
-      if (!(e.getCause() instanceof ConstraintViolationException violation)
-          || violation.getErrorCode() != 1062
-          || !"cards.cards_request".equals(violation.getConstraintName())) throw e;
+      DuplicateKey.requireMatch(e, "cards.cards_request");
       return replay(author, requestHash, fingerprint, now);
     } finally {
       unattached.forEach(images::discard);
