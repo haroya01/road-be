@@ -46,7 +46,7 @@ dependencies {
 	testImplementation 'io.github.haroya01:query-audit-spring-boot-starter:0.7.2'
 	testImplementation 'io.github.haroya01:query-audit-mysql:0.7.2'
 	testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
-	testImplementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
+	testImplementation 'org.bouncycastle:bcpkix-jdk18on:1.87'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
 	errorprone 'com.google.errorprone:error_prone_core:2.54.0'
