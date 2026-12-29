@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 
 @Controller("adminCardController")
 @ConditionalOnBooleanProperty("road.admin.enabled")
-class CardController {
+class CardController implements AdminPage {
   private final CardCatalog catalog;
   private final AdminCards desk;
   private final Clock clock;
@@ -72,7 +72,7 @@ class CardController {
       @RequestParam(defaultValue = "") List<String> code,
       @RequestParam String action,
       HttpServletRequest request) {
-    CaseController.checkFields(request, Set.of("_csrf", "code", "action"));
+    AdminForm.checkFields(request, Set.of("_csrf", "code", "action"));
     switch (action) {
       case "OPEN" -> desk.publish(session, code);
       case "CLOSE" -> desk.withdraw(session, code);
@@ -106,13 +106,5 @@ class CardController {
   @ExceptionHandler(ApiException.class)
   ResponseEntity<Void> storage() {
     return ResponseEntity.status(503).build();
-  }
-
-  @ExceptionHandler({
-    org.springframework.dao.DataAccessException.class,
-    org.springframework.transaction.TransactionException.class
-  })
-  ResponseEntity<Void> unavailable() {
-    return ResponseEntity.internalServerError().build();
   }
 }
