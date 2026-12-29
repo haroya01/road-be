@@ -5,6 +5,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.SortedMap;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
@@ -48,7 +50,7 @@ final class Merge {
       return tallies.getOrDefault(new Tally(OBSERVED, "", 0), 0);
     }
 
-    private TreeMap<Integer, Integer> amounts(String measure, RideBand band) {
+    private NavigableMap<Integer, Integer> amounts(String measure, RideBand band) {
       var amounts = new TreeMap<Integer, Integer>();
       tallies.forEach(
           (tally, count) -> {
@@ -184,7 +186,7 @@ final class Merge {
     return kept;
   }
 
-  private static @Nullable Double gap(TreeMap<Integer, Integer> gaps) {
+  private static @Nullable Double gap(SortedMap<Integer, Integer> gaps) {
     int total = gaps.values().stream().mapToInt(Integer::intValue).sum();
     if (total < GAPS) return null;
     int before = total / 5;
@@ -234,7 +236,7 @@ final class Merge {
     return joined == 0 || late > joined * 0.12 || close > Math.max(1, trains.size() - 1) * 0.12;
   }
 
-  private static Integer perHour(TreeMap<Integer, Integer> trains) {
+  private static Integer perHour(NavigableMap<Integer, Integer> trains) {
     var most = trains.lastEntry();
     var next = trains.lowerEntry(most.getKey());
     return most.getValue() > 1 || next == null ? most.getKey() : next.getKey();
