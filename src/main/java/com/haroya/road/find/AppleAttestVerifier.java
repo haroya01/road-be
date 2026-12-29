@@ -87,8 +87,9 @@ final class AppleAttestVerifier implements AttestationVerifier {
           new AttestedCredentialData(
               AAGUID.NULL, key.keyId, EC2COSEKey.create(publicKey, COSEAlgorithmIdentifier.ES256));
       var device = new DCAppleDeviceImpl(credential, null, counter, null);
-      var server = new DCServerProperty(appId, new DefaultChallenge(challenge));
-      var data = read(key.keyId, assertion, AttestChallenge.digest(payload));
+      byte[] signed = AttestChallenge.digest(payload);
+      var server = new DCServerProperty(appId, signed);
+      var data = read(key.keyId, assertion, signed);
       return manager
           .validate(data, new DCAssertionParameters(server, device))
           .getAuthenticatorData()

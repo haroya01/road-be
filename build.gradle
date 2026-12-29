@@ -35,7 +35,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.springframework.security:spring-security-webauthn'
-	implementation 'com.webauthn4j:webauthn4j-appattest:0.31.11.RELEASE'
+	implementation 'com.webauthn4j:webauthn4j-appattest:0.32.1.RELEASE'
 	runtimeOnly 'org.flywaydb:flyway-mysql'
 	runtimeOnly 'com.mysql:mysql-connector-j'
 
