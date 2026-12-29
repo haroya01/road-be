@@ -1,7 +1,7 @@
 package com.haroya.road.moderation;
 
+import com.haroya.road.common.DuplicateKey;
 import com.haroya.road.device.api.CurrentDevice;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -38,15 +38,8 @@ class ProfileReportController {
     try {
       reports.submit(device, mark, request.reason(), request.noteText());
     } catch (DataIntegrityViolationException e) {
-      if (!isDuplicate(e)) throw e;
+      if (!DuplicateKey.matches(e, "reports_reporter_kind_target")
+          && !DuplicateKey.matches(e, "reports.reports_reporter_kind_target")) throw e;
     }
-  }
-
-  private static boolean isDuplicate(DataIntegrityViolationException e) {
-    if (!(e.getCause() instanceof ConstraintViolationException violation)
-        || violation.getErrorCode() != 1062) return false;
-    String name = violation.getConstraintName();
-    return "reports_reporter_kind_target".equals(name)
-        || "reports.reports_reporter_kind_target".equals(name);
   }
 }

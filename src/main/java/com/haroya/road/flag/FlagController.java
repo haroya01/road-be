@@ -1,6 +1,7 @@
 package com.haroya.road.flag;
 
 import com.haroya.road.common.BannedWords;
+import com.haroya.road.common.DuplicateKey;
 import com.haroya.road.config.UploadLimit;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.Viewer;
@@ -13,7 +14,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -96,9 +96,7 @@ class FlagController {
         flags.insert(flag, jpeg);
         return flag.planted(device.nickname());
       } catch (DataIntegrityViolationException e) {
-        if (!(e.getCause() instanceof ConstraintViolationException violation)
-            || violation.getErrorCode() != 1062
-            || !"people_flags.people_flags_request".equals(violation.getConstraintName())) throw e;
+        DuplicateKey.requireMatch(e, "people_flags.people_flags_request");
         var previous = flags.existing(device.id(), flag.requestHash());
         if (!previous.matches(flag)) throw FlagError.CONFLICT.exception();
         return previous.planted(device.nickname());
