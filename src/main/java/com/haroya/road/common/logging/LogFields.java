@@ -116,7 +116,7 @@ final class LogFields {
         || !(f.get("request_id") instanceof String id)
         || !REQUEST_ID.matcher(id).matches()
         || !(f.get("method") instanceof String method)
-        || !(LogOutput.METHODS.contains(method) || method.equals("OTHER"))
+        || !(RequestValues.METHODS.contains(method) || method.equals("OTHER"))
         || !(f.get("route") instanceof String route)
         || !ROUTE.matcher(route).matches()
         || !(f.get("status") instanceof Integer status)
@@ -131,9 +131,9 @@ final class LogFields {
     if (!sql(f)) return false;
     Object code = f.get("error_code");
     if (status >= 400
-        ? !(code instanceof String text && LogOutput.CODES.contains(text))
+        ? !(code instanceof String text && RequestValues.CODES.contains(text))
         : code != null) return false;
-    boolean expected = status == 503 && LogOutput.EXPECTED_503.contains(code);
+    boolean expected = status == 503 && RequestValues.EXPECTED_503.contains(code);
     if (f.containsKey("fault")) return level.equals("ERROR") && !expected && fault(f);
     if ((status >= 500 && !expected) || f.containsKey("site") || f.containsKey("frames"))
       return false;

@@ -7,6 +7,7 @@ import ch.qos.logback.classic.spi.LoggingEvent;
 import ch.qos.logback.core.spi.FilterReply;
 import com.haroya.road.common.logging.EncodedEvent;
 import com.haroya.road.common.logging.OutputFilter;
+import com.haroya.road.common.logging.RequestValues;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -193,6 +194,16 @@ class RequestSchemaTest {
     empty.put("sql_count", 1);
     empty.put("sql_max_at", 0);
     assertThat(allowed("INFO", empty)).isFalse();
+  }
+
+  @Test
+  void allExpectedServiceFailuresCanBeRecordedAsWarnings() {
+    var f = fields();
+    f.put("status", 503);
+    for (var code : RequestValues.EXPECTED_503) {
+      f.put("error_code", code);
+      assertThat(allowed("WARN", f)).as(code).isTrue();
+    }
   }
 
   @Test

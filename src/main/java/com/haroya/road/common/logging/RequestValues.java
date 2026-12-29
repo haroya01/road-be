@@ -1,0 +1,88 @@
+package com.haroya.road.common.logging;
+
+import java.util.Set;
+
+public final class RequestValues {
+  private RequestValues() {}
+
+  public static final Set<String> METHODS =
+      Set.of("HEAD", "GET", "PUT", "POST", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT");
+  public static final Set<String> EXPECTED_503 =
+      Set.of(
+          "apple_unavailable",
+          "season_unavailable",
+          "odpt_unavailable",
+          "upload_busy",
+          "photo_storage_unavailable");
+  public static final Set<String> CODES =
+      Set.of(
+          "apple_unavailable",
+          "apple_limit",
+          "forbidden",
+          "not_found",
+          "block_target",
+          "report_target",
+          "report_reason",
+          "thread",
+          "location",
+          "body_length",
+          "cooldown",
+          "alight",
+          "text",
+          "photo",
+          "upload_busy",
+          "push_token",
+          "push_limit",
+          "suspended",
+          "photo_storage_unavailable",
+          "body_unreadable",
+          "request_id",
+          "report_note",
+          "block_page",
+          "invalid_card",
+          "odpt_unavailable",
+          "record",
+          "type_id",
+          "taken_at",
+          "already_submitted",
+          "daily_limit",
+          "challenge_limit",
+          "invalid_attestation",
+          "invalid_assertion",
+          "observed_ticket",
+          "observed_request",
+          "observed_key",
+          "observed_limit",
+          "observed_piece",
+          "feed_pass",
+          "station",
+          "stations",
+          "since",
+          "category",
+          "season_unavailable",
+          "record_private",
+          "month",
+          "month_closed",
+          "value",
+          "completed_quests",
+          "not_participating",
+          "winter_closed",
+          "winter_event",
+          "card_action",
+          "winter_count",
+          "nickname_control",
+          "nickname_length",
+          "nickname_taken",
+          "rename_cooldown",
+          "unauthorized",
+          "too_large",
+          "type_mismatch",
+          "missing_parameter",
+          "missing_part",
+          "unsupported_media_type",
+          "method_not_allowed",
+          "internal_error",
+          "other",
+          "http_4xx",
+          "http_5xx");
+}

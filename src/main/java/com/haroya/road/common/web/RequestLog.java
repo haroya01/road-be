@@ -1,6 +1,7 @@
 package com.haroya.road.common.web;
 
 import com.haroya.road.common.logging.LogOutput;
+import com.haroya.road.common.logging.RequestValues;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.util.List;
@@ -19,7 +20,7 @@ public final class RequestLog {
   private volatile RequestFault failure;
 
   RequestLog(HttpServletRequest request, LongSupplier nanos, boolean measured) {
-    method = LogOutput.METHODS.contains(request.getMethod()) ? request.getMethod() : "OTHER";
+    method = RequestValues.METHODS.contains(request.getMethod()) ? request.getMethod() : "OTHER";
     String contentType = request.getContentType();
     multipart = contentType != null && contentType.regionMatches(true, 0, "multipart/", 0, 10);
     sql = new RequestSql(nanos, measured);
@@ -34,7 +35,7 @@ public final class RequestLog {
   }
 
   private static boolean knownCode(String code) {
-    return code != null && LogOutput.CODES.contains(code);
+    return code != null && RequestValues.CODES.contains(code);
   }
 
   public static void error(HttpServletRequest request, String code) {
@@ -61,7 +62,7 @@ public final class RequestLog {
     boolean empty = method.equals("HEAD") || status == 204 || status == 304;
     String error = status < 400 ? null : code;
     if (error == null && status >= 400) error = status >= 500 ? "http_5xx" : "http_4xx";
-    boolean expected = status == 503 && LogOutput.EXPECTED_503.contains(error);
+    boolean expected = status == 503 && RequestValues.EXPECTED_503.contains(error);
     RequestFault fault = failure;
     if (status >= 500 && !expected && fault == null) fault = RequestFault.from(null);
     if (expected || (aborted && status < 500)) fault = null;
