@@ -90,8 +90,8 @@ class Community {
   private CommunityPost lockVisible(Viewer viewer, long id) {
     var author =
         posts.unblockedAuthor(id, viewer.id()).orElseThrow(CommunityError.NOT_FOUND::exception);
-    if (hidden.from(viewer).contains(author)
-        || reports.reportedBy(viewer, ReportIntake.Kind.COMMUNITY).contains(Long.toString(id))) {
+    if (hidden.hides(viewer.id(), author)
+        || reports.reported(viewer, ReportIntake.Kind.COMMUNITY, Long.toString(id))) {
       throw CommunityError.NOT_FOUND.exception();
     }
     return posts.lock(id).orElseThrow(CommunityError.NOT_FOUND::exception);

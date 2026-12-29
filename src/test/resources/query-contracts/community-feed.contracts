@@ -1,4 +1,5 @@
 @junit | community-feed-page | 6 | 0 | 0 | 0 | 6
-@junit | community-feed-full | 6 | 0 | 0 | 0 | 6
+@junit | community-feed-full | 5 | 0 | 0 | 0 | 5
+@junit | community-feed-service | 3 | 0 | 0 | 0 | 3
 @junit | community-feed-replies | 4 | 0 | 0 | 0 | 4
 @junit | community-feed-hidden | 3 | 0 | 0 | 0 | 3
