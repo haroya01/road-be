@@ -25,7 +25,8 @@ OPEN_LICENSES = {
     "https://creativecommons.org/publicdomain/zero/1.0/",
 }
 REQUIRED = {"key", "operator", "url", "credit", "title", "license", "page", "terms"}
-OPTIONAL = {"homepage", "until", "withdrawn", "files", "from", "holidays", "stated", "stations", "form", "beyond"}
+OPTIONAL = {"homepage", "until", "withdrawn", "files", "from", "holidays", "stated", "stations", "form", "beyond",
+            "permitted"}
 DOWNLOAD_LIMIT = 16 * 1024 * 1024
 DOWNLOAD_SECONDS = 25
 RETRY_SECONDS = 3
@@ -40,7 +41,16 @@ def load_feeds(path, railmap):
         url = urlsplit(feed["url"])
         if not REQUIRED <= feed.keys() <= REQUIRED | OPTIONAL or not re.fullmatch("[a-z0-9]+", feed["key"]):
             raise ValueError(f"invalid feed {feed}")
-        if feed["license"] not in OPEN_LICENSES:
+        # A publisher that states no licence may still have answered in writing: who, when and on what terms. Such a
+        # feed points at the publisher's own page where a licence would stand.
+        if "permitted" in feed:
+            granted = feed["permitted"]
+            if not isinstance(granted, dict) or granted.keys() != {"by", "on", "terms"} \
+                    or not all(isinstance(value, str) and value.strip() for value in granted.values()) \
+                    or date.fromisoformat(granted["on"]).isoformat() != granted["on"] \
+                    or feed["license"] != feed["terms"] or "stated" in feed:
+                raise ValueError(f"permitted {feed['key']}")
+        elif feed["license"] not in OPEN_LICENSES:
             raise ValueError(f"license {feed['key']}")
         # The other ODPT hosts serve data that may not be passed on.
         if url.scheme != "https" or (url.hostname.endswith("odpt.org") and url.hostname != "api-public.odpt.org"):
@@ -65,7 +75,8 @@ def load_feeds(path, railmap):
                         or not set(file.get("running", {}).values()) <= {None, *columns.WEEKS} \
                         or (link.scheme, link.hostname) != ("https", url.hostname):
                     raise ValueError(f"files {feed['key']}")
-        if feed.get("form", "boards") not in ("boards", "rows", "marks", "linkdata") or ("form" in feed and "files" not in feed) \
+        if feed.get("form", "boards") not in ("boards", "rows", "marks", "linkdata", "pages") \
+                or ("form" in feed and "files" not in feed) \
                 or (feed.get("form") in ("rows", "marks") and any("service" not in file for file in feed["files"])) \
                 or ("beyond" in feed and feed.get("form") not in ("rows", "linkdata")) \
                 or (feed.get("form") != "linkdata" and any({"fixes", "running"} & file.keys() for file in feed.get("files", ()))) \
@@ -185,7 +196,8 @@ class Builder:
         kept = sorted(self.raw.glob(f"{key}-*.zip"))
         arrived = self.work / f"{key}.zip"
         try:
-            self.confirm(config["terms"], self.work / "terms", config.get("stated", config["license"]))
+            if "permitted" not in config:
+                self.confirm(config["terms"], self.work / "terms", config.get("stated", config["license"]))
             self.collect(config, arrived)
             feed = self.accept(arrived, config, before)
         except Exception as error:

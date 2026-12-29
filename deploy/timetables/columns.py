@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import boards
+import pages
 import workbook
 from convert import plain
 from runs import Call, Run
@@ -245,6 +246,8 @@ def pack(paths, config, target):
     elif config.get("form") == "marks":
         for number, (file, path) in enumerate(zip(config["files"], paths), 1):
             trains += marked(path, number, file["service"])
+    elif config.get("form") == "pages":
+        trains += pages.runs(paths)
     elif config.get("form") == "linkdata":
         for number, (file, path) in enumerate(zip(config["files"], paths), 1):
             trains += linked(path, number, file, config.get("beyond", ()))

@@ -26,6 +26,7 @@ import boards
 import build
 import columns
 import convert
+import pages
 import workbook
 
 MAP = {
@@ -816,6 +817,85 @@ class BoardsTest(unittest.TestCase):
         self.assertEqual([long("a", "b"), long("a", "c")], [2, 2])
 
 
+def page(title, *ways):
+    def rows(times):
+        return "".join(f"<tr class=listRow1><th scope=row>{hour}時</th><td><p>{minutes}</p></td></tr>" for hour, minutes in times)
+    return ("<html><body><h1>" + title + "</h1><p>三ヶ町方面</p>" + "".join(
+        f"<h2>{towards}方面</h2>" + "".join(f"<h3>&nbsp;{day}</h3><table><tbody>{rows(times)}</tbody></table>{note}"
+                                             for day, times, note in days)
+        for towards, days in ways) + "<h2>このページについてのお問い合わせ</h2><p>交通局</p></body></html>").encode("utf-8")
+
+
+WEEKDAY, WEEKEND = "平日", "土曜日・日曜日・祝日"
+FIRST_STOP = page("本線一番町駅時刻表（A01）", ("三ヶ町", [
+    (WEEKDAY, [(6, "00 10※1&nbsp;20"), (7, ""), (0, "05")], "<p>※1 二番町行き</p>"), (WEEKEND, [(9, "00")], "")]))
+MIDDLE_STOP = page("本線二番町駅時刻表（A02）",
+                   ("三ヶ町", [(WEEKDAY, [(6, "03 23 30"), (0, "08")], ""), (WEEKEND, [(9, "03")], "")]),
+                   ("一番町", [(WEEKDAY, [(7, "04")], ""), (WEEKEND, [(9, "34")], "")]))
+LAST_STOP = page("本線三ヶ町駅時刻表（A03）", ("一番町", [(WEEKDAY, [(7, "00")], ""), (WEEKEND, [(9, "30")], "")]))
+
+
+class PagesTest(Fixture):
+    def serve_pages(self, *contents):
+        files = []
+        for number, content in enumerate(contents, 1):
+            path = self.sources[f"{number}.html"] = self.base / f"{number}.html"
+            path.write_bytes(content)
+            files.append({"title": f"{number}", "url": f"https://example.invalid/{number}.html"})
+        return files
+
+    def test_a_page_is_read_by_its_headings(self):
+        letter, number, found = pages.read(FIRST_STOP)
+        self.assertEqual((letter, number, list(found)), ("A", 1, ["三ヶ町"]))
+        board = found["三ヶ町"]
+        self.assertEqual((board.name, board.heads), ("一番町", {"※1": "二番町"}))
+        self.assertEqual(board.departures, {"平日": [(360, "無印"), (370, "※1"), (380, "無印"), (1445, "無印")], "土休": [(540, "無印")]})
+        self.assertEqual(list(pages.read(MIDDLE_STOP)[2]), ["三ヶ町", "一番町"])
+        for change, reason in [(("本線一番町駅時刻表", "一番町駅"), "title"), ((WEEKEND, "土曜日"), "A01 days 土曜日"),
+                               (("00 10※1", "00 1０分"), "row"), (("<p>※1 二番町行き</p>", ""), "marks"),
+                               (("00 10※1&nbsp;20", "10※1 00 20"), "order"), (("<h3>&nbsp;" + WEEKEND, "<h4>"), "days"),
+                               (("<h2>三ヶ町方面</h2>", ""), "without a table")]:
+            with self.subTest(change), self.assertRaisesRegex(ValueError, reason):
+                pages.read(FIRST_STOP.decode("utf-8").replace(*change).encode("utf-8"))
+
+    def test_pages_are_published_like_a_feed(self):
+        files = self.serve_pages(FIRST_STOP, MIDDLE_STOP, LAST_STOP)
+        config = {**BOOK, "url": files[0]["url"], "files": files, "form": "pages", "license": BOOK["terms"],
+                  "permitted": {"by": "市交通局", "on": "2026-12-20", "terms": "自由に利用できる。"}}
+        manifest = self.run_builder(config)
+        self.assertEqual(manifest["sources"][0]["license"], BOOK["terms"])
+        db = self.database(manifest["version"])
+        rows = [(row[0], row[2], row[3], row[4]) for row in db.execute(DEPARTURES, ("2026-12-24",))]
+        self.assertEqual(rows, [("a", 21600, "三ヶ町", "b"), ("b", 21780, "三ヶ町", "c"), ("a", 22200, "二番町", "b"),
+                                ("a", 22800, "三ヶ町", "b"), ("b", 22980, "三ヶ町", "c"), ("b", 23400, "三ヶ町", "c"),
+                                ("c", 25200, "一番町", "b"), ("b", 25440, "一番町", "a"),
+                                ("a", 86700, "三ヶ町", "b"), ("b", 86880, "三ヶ町", "c")])
+        rows = [(row[0], row[2], row[3], row[4]) for row in db.execute(DEPARTURES, ("2026-12-26",))]
+        self.assertEqual(rows, [("a", 32400, "三ヶ町", "b"), ("b", 32580, "三ヶ町", "c"),
+                                ("c", 34200, "一番町", "b"), ("b", 34440, "一番町", "a")])
+        trains = {run.id: [(call.station, call.depart) for call in run.calls]
+                  for run in pages.runs([self.sources[f"{number}.html"] for number in (3, 1, 2)])}
+        self.assertEqual(trains["A-三ヶ町-平日-1"], [("一番町", 21600), ("二番町", 21780), ("三ヶ町", 22020)])
+        self.assertEqual(trains["A-三ヶ町-平日-2"], [("一番町", 22200), ("二番町", 22380)])
+        self.assertEqual(trains["A-三ヶ町-平日-4"], [("二番町", 23400), ("三ヶ町", 23640)])
+        self.assertEqual(trains["A-一番町-平日-1"], [("三ヶ町", 25200), ("二番町", 25440), ("一番町", 25620)])
+
+    def test_pages_that_do_not_make_whole_trains_are_refused(self):
+        def runs(*contents):
+            self.serve_pages(*contents)
+            return list(pages.runs([self.sources[f"{number}.html"] for number in range(1, len(contents) + 1)]))
+        middle = MIDDLE_STOP.decode("utf-8")
+        for contents, reason in [
+                ((FIRST_STOP, middle.replace("03 23 30", "03 30").encode("utf-8"), LAST_STOP), "1 trains lost A 三ヶ町 平日"),
+                ((FIRST_STOP, MIDDLE_STOP), "line A towards"), ((FIRST_STOP, LAST_STOP), "line A pages"),
+                ((FIRST_STOP, MIDDLE_STOP, LAST_STOP, MIDDLE_STOP), "A02 twice"),
+                ((FIRST_STOP.replace("二番町行き".encode("utf-8"), "四番町行き".encode("utf-8")), MIDDLE_STOP, LAST_STOP),
+                 "line A towards 四番町"),
+                ((FIRST_STOP, middle.replace("一番町方面", "四番町方面").encode("utf-8"), LAST_STOP), "line A")]:
+            with self.subTest(reason), self.assertRaisesRegex(ValueError, reason):
+                runs(*contents)
+
+
 class ConfigurationTest(unittest.TestCase):
     railmap = json.loads((ROOT / "timetables/map.json").read_text(encoding="utf-8"))
 
@@ -824,13 +904,15 @@ class ConfigurationTest(unittest.TestCase):
         self.assertEqual(set(feeds), {"都営", "とさでん交通", "弘南鉄道", "山形鉄道", "明知鉄道", "伊勢鉄道", "熊本市", "熊本電気鉄道",
                                       "豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "万葉線", "神戸市営", "名古屋市営",
                                       "高松琴平電気鉄道", "沖縄都市モノレール", "京都市営", "仙台市地下鉄", "福井鉄道", "えちぜん鉄道",
-                                      "富山地方鉄道", "函館市"})
+                                      "富山地方鉄道", "函館市", "札幌市営"})
         # The first two ask for a link to the operator's own site.
         self.assertEqual({name for name, feed in feeds.items() if "homepage" in feed}, {"豊橋鉄道", "岡山電気軌道", "福岡市地下鉄", "神戸市営"})
         self.assertEqual([file["title"] for file in feeds["福岡市地下鉄"]["files"]], ["空港線・箱崎線時刻表全駅版", "七隈線時刻表全駅版"])
         # The weekend list of the coast line holds trains its public timetable does not.
         self.assertEqual([file["service"] for file in feeds["神戸市営"]["files"] if file["title"].startswith("海岸線")], ["平日", "平日"])
         self.assertEqual(feeds["熊本市"]["withdrawn"], [{"from": "2026-12-29", "to": "2027-01-03"}])
+        self.assertEqual([name for name, feed in feeds.items() if feed["license"] not in build.OPEN_LICENSES], ["札幌市営"])
+        self.assertEqual((feeds["札幌市営"]["permitted"]["on"], len(feeds["札幌市営"]["files"])), ("2026-12-28", 49))
         for operator in feeds:
             network = convert.Network(self.railmap, operator)
             for station, name in self.railmap["stations"]:
@@ -859,6 +941,13 @@ class ConfigurationTest(unittest.TestCase):
                 ({**BOOK, "operator": "熊本市", "files": [{**BOOK["files"][0], "withdrawn": []}]}, "form"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "x", "url": "https://other.invalid/book.xls"}]}, "files"),
                 ({**BOOK, "operator": "熊本市", "files": [{"title": "", "url": BOOK["url"]}]}, "files"),
+                ({"permitted": {"by": "市交通局", "on": "2026-12-20", "terms": "自由に利用できる。"}}, "permitted"),
+                ({"license": TRAM["terms"], "permitted": {"by": "市交通局", "on": "2026-12-20"}}, "permitted"),
+                ({"license": TRAM["terms"], "permitted": {"by": " ", "on": "2026-12-20", "terms": "自由"}}, "permitted"),
+                ({"license": TRAM["terms"], "permitted": {"by": "市交通局", "on": "12-20", "terms": "自由"}}, "permitted|Invalid"),
+                ({"license": TRAM["terms"], "stated": "自由", "permitted": {"by": "市交通局", "on": "2026-12-20", "terms": "自由"}},
+                 "permitted"),
+                ({"license": TRAM["terms"]}, "license"),
             ]:
                 path.write_text(json.dumps([{**good, **change}]), encoding="utf-8")
                 with self.subTest(change), self.assertRaisesRegex(ValueError, reason):
