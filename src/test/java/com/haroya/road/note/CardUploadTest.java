@@ -153,6 +153,15 @@ class CardUploadTest {
     reject(meta(STATION), front(broken));
   }
 
+  @ParameterizedTest
+  @CsvSource({"2049,1,320,1", "1,2049,1,320"})
+  void checksTotalPixelsEvenWhenOneEdgeExceeds2048(
+      int width, int height, int thumbWidth, int thumbHeight) throws IOException {
+    var card = prepare(meta(STATION), front(jpeg(width, height)));
+    assertClean(card.image, width, height);
+    assertClean(card.thumb, thumbWidth, thumbHeight);
+  }
+
   @Test
   void acceptsPixelLimit() throws IOException {
     assertClean(prepare(meta(STATION), front(jpeg(2048, 2048))).image, 2048, 2048);
