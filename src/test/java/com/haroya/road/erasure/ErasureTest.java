@@ -1,7 +1,10 @@
 package com.haroya.road.erasure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.haroya.road.device.api.AppleErasure;
+import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.moderation.api.CaseActions;
 import com.haroya.road.moderation.api.CaseQuery;
@@ -15,10 +18,14 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
@@ -618,8 +625,9 @@ class ErasureTest {
         "select nickname from devices where mark=?", String.class, user.mark);
   }
 
-  @Test
-  void rollbackKeepsOriginalsAndPhotos() {
+  @ParameterizedTest
+  @ValueSource(strings = {"http", "apple"})
+  void rollbackKeepsOriginalsAndPhotos(String source, @Autowired ApplicationEventPublisher events) {
     long flag = flag(owner);
     String key = photo("flags/" + flag + "/");
     jdbc.update("insert into flag_photos values(?,?)", flag, key);
@@ -629,7 +637,19 @@ class ErasureTest {
         "create table stop_erasure (id binary(16) primary key, foreign key(id) references devices(id))");
     try {
       jdbc.update("insert into stop_erasure values(uuid_to_bin(?))", owner.id);
-      assertThat(erase(owner)).isEqualTo(500);
+      if (source.equals("apple")) {
+        var device = new CurrentDevice(UUID.fromString(owner.id), nickname(owner), owner.mark);
+        var transaction = new TransactionTemplate(tx.getTransactionManager());
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        assertThatThrownBy(
+                () ->
+                    transaction.executeWithoutResult(
+                        status -> events.publishEvent(new AppleErasure.Requested(device))))
+            .hasRootCauseInstanceOf(java.sql.SQLIntegrityConstraintViolationException.class);
+      } else {
+        assertThat(erase(owner)).isEqualTo(500);
+      }
+      assertThat(count("devices where id=uuid_to_bin(?)", owner.id)).isOne();
       assertThat(count("apple_revocations where ciphertext=?", encrypted.getFirst())).isZero();
       assertThat(count("notes where id=?", root)).isOne();
       assertThat(count("flag_photos where flag=?", flag)).isOne();
