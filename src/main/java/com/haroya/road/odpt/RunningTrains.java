@@ -20,6 +20,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -38,6 +40,9 @@ class RunningTrains implements TrainRuns {
           "TWR",
           "TamaMonorail",
           "Yurikamome");
+  private static final Set<String> TIMED =
+      Stream.concat(OPERATORS.stream(), Stream.of("JR-East", "Keio", "Tobu"))
+          .collect(Collectors.toUnmodifiableSet());
   private static final int BEFORE_FIRST = 300;
   private static final int AHEAD = 1200;
   private static final int CHOICES = 5400;
@@ -100,25 +105,26 @@ class RunningTrains implements TrainRuns {
     lines = operators.stream().flatMap(op -> op.lines().stream()).sorted().toList();
     int served =
         operators.stream()
-            .filter(op -> OPERATORS.contains(op.id()))
+            .filter(op -> TIMED.contains(op.id()))
             .mapToInt(op -> op.lines().size())
             .sum();
     linked = new FeedCache<>(clock, served);
   }
 
   Running running(String line) {
-    return running(line, RunningTrains::near);
+    return running(line, OPERATORS, RunningTrains::near);
   }
 
   Running runs(String line) {
-    return running(line, RunningTrains::late);
+    return running(line, TIMED, RunningTrains::late);
   }
 
-  private Running running(String line, BiFunction<List<Train>, Integer, List<Train>> chosen) {
+  private Running running(
+      String line, Set<String> among, BiFunction<List<Train>, Integer, List<Train>> chosen) {
     var operator = operator(line);
     Instant now = clock.instant();
     var day = ServiceDay.at(now);
-    var table = table(line, day, now);
+    var table = table(line, day, now, among);
     var trains = chosen.apply(table.trains(), day.second(now));
     var validUntil = validUntil(operator, now);
     return new Running(
@@ -230,8 +236,12 @@ class RunningTrains implements TrainRuns {
   }
 
   private Table table(String line, ServiceDay day, Instant now) {
+    return table(line, day, now, OPERATORS);
+  }
+
+  private Table table(String line, ServiceDay day, Instant now, Set<String> among) {
     var operator = operator(line);
-    if (!OPERATORS.contains(operator.id()) || !allowed(operator)) return Table.NONE;
+    if (!among.contains(operator.id()) || !allowed(operator)) return Table.NONE;
     var fetchedAt = fetchedAt(operator);
     var table =
         linked.get(new Key(line, day.separate(), fetchedAt), () -> load(operator, line, day, now));
