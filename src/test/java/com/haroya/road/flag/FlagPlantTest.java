@@ -119,7 +119,7 @@ class FlagPlantTest {
         .isEqualTo(
             json.readTree(
                 """
-        {"id":%d,"station":"miyajima-pier","title":"海","content":{"body":"波\\n\\n風","nickname":"writer","hasPhoto":false},"openings":[]}
+        {"id":%d,"station":"miyajima-pier","title":"海","content":{"body":"波\\n\\n風","nickname":"writer","hasPhoto":false,"stamped":true},"openings":[]}
         """
                     .formatted(id)));
     assertThat(
@@ -260,8 +260,8 @@ class FlagPlantTest {
     post.put("body", "別");
     error(submit(), 409, "request_id");
     post.put("body", "波\n\n風").put("requestId", UUID.randomUUID().toString());
-    assertThat(created(submit()).get("id")).isNotEqualTo(first.get("id"));
-    assertThat(count()).isEqualTo(2);
+    error(submit(), 409, "notebook_day");
+    assertThat(count()).isOne();
   }
 
   @Test
@@ -424,5 +424,256 @@ class FlagPlantTest {
   private static void error(ResponseEntity<JsonNode> response, int code, String error) {
     assertThat(response.getStatusCode().value()).isEqualTo(code);
     assertThat(response.getBody().path("error").asString()).isEqualTo(error);
+  }
+
+  private ObjectNode note(String station) {
+    var note =
+        post.deepCopy().put("station", station).put("requestId", UUID.randomUUID().toString());
+    note.remove("alight");
+    return note;
+  }
+
+  private ResponseEntity<JsonNode> write(ObjectNode note) {
+    return client
+        .post()
+        .uri("/api/flags/notebook")
+        .headers(h -> h.setBearerAuth(token))
+        .body(note)
+        .retrieve()
+        .toEntity(JsonNode.class);
+  }
+
+  private ResponseEntity<JsonNode> get(String path) {
+    return client
+        .get()
+        .uri(path)
+        .headers(h -> h.setBearerAuth(token))
+        .retrieve()
+        .toEntity(JsonNode.class);
+  }
+
+  private static final String HOME = "miyajima-pier";
+  private static final String BOOK = "/api/stations/" + HOME + "/notebook";
+
+  @Test
+  void stationDayIsSharedAcrossBothRoutesAndDeletionReleasesIt(@Autowired TestClock clock)
+      throws Exception {
+    var midnight = Instant.parse("2026-12-30T15:00:00Z");
+    clock.set(midnight.minusNanos(1));
+    var page = note(HOME).put("at", midnight.toEpochMilli());
+    var saved = created(write(page));
+    assertThat(saved.at("/content/stamped").isBoolean()).isTrue();
+    assertThat(saved.at("/content/stamped").asBoolean()).isFalse();
+    assertThat(saved.at("/content/body").asString()).isEqualTo("波\n\n風");
+    assertThat(created(write(page))).isEqualTo(saved);
+    error(write(page.deepCopy().put("at", midnight.toEpochMilli() - 1)), 409, "request_id");
+    error(contracts.capture("flag-notebook-day", this::submit).value(), 409, "notebook_day");
+    error(write(note(HOME)), 409, "notebook_day");
+    created(write(note("s005093")));
+    clock.set(midnight);
+    var train = created(submit());
+    error(write(note(HOME)), 409, "notebook_day");
+    assertThat(
+            client
+                .delete()
+                .uri("/api/flags/{id}", train.get("id").asLong())
+                .headers(h -> h.setBearerAuth(token))
+                .retrieve()
+                .toBodilessEntity()
+                .getStatusCode()
+                .value())
+        .isEqualTo(204);
+    var fresh = created(write(note(HOME)));
+    assertThat(
+            client
+                .delete()
+                .uri("/api/flags/{id}", fresh.get("id").asLong())
+                .headers(h -> h.setBearerAuth(token))
+                .retrieve()
+                .toBodilessEntity()
+                .getStatusCode()
+                .value())
+        .isEqualTo(204);
+    created(write(note(HOME)));
+  }
+
+  @Test
+  void checksStationTextAndPhotoBeforeWriting() {
+    error(write(note("unknown")), 404, "not_found");
+    error(get("/api/stations/unknown/notebook"), 404, "not_found");
+    error(write(note(HOME).put("body", "死ね")), 400, "banned_words");
+    error(write(note(HOME).put("title", "a\nb")), 400, "text");
+    error(write(note(HOME).put("photo", "abc")), 400, "photo");
+    assertThat(count()).isZero();
+  }
+
+  @Test
+  void checksSkyAndTimeAndReturnsThemForBothRoutes() throws Exception {
+    var sky =
+        json.createObjectNode()
+            .put("label", "大雪 -1℃")
+            .put("effect", "snow")
+            .put("night", true)
+            .put("intensity", "heavy")
+            .put("credit", "apple");
+    var page = note(HOME);
+    for (String key : List.of("effect", "intensity", "credit", "night")) {
+      page.set("sky", sky.deepCopy().put(key, "unknown"));
+      error(contracts.capture("flag-plant-invalid", () -> write(page)).value(), 400, "sky");
+    }
+    for (String key : List.of("effect", "credit", "night", "label")) {
+      var partial = sky.deepCopy();
+      partial.remove(key);
+      page.set("sky", partial);
+      error(write(page), 400, "sky");
+    }
+    var objectCredit = sky.deepCopy();
+    objectCredit.putObject("credit");
+    page.set("sky", objectCredit);
+    error(write(page), 400, "sky");
+    for (String label : List.of("", "曇\n", "天".repeat(17))) {
+      page.set("sky", sky.deepCopy().put("label", label));
+      error(contracts.capture("flag-plant-invalid", () -> write(page)).value(), 400, "sky");
+    }
+    page.set("sky", sky.deepCopy().put("label", "死ね"));
+    error(write(page), 400, "banned_words");
+    page.set("sky", sky);
+    for (long at : List.of(10000L - 86400001, 10000L + 86400001, Long.MIN_VALUE, Long.MAX_VALUE))
+      error(write(page.put("at", at)), 400, "at");
+    error(
+        contracts.capture("flag-plant-invalid", () -> write(page.put("at", 1.5))).value(),
+        400,
+        "at");
+    error(send(token, post.deepCopy().put("at", "1")), 400, "at");
+    var saved = created(write(page.put("at", 10000L - 86400000)));
+    assertThat(saved.at("/content/sky")).isEqualTo(sky);
+    assertThat(saved.at("/content/at").asLong()).isEqualTo(10000L - 86400000);
+    assertThat(created(write(page))).isEqualTo(saved);
+    page.set("sky", sky.deepCopy().put("night", false));
+    error(write(page), 409, "request_id");
+    alight.put("station", "s005093").put("line", "1e5c54c3fe");
+    sky.remove("intensity");
+    sky.put("effect", "clear").put("label", "天".repeat(16));
+    post.set("sky", sky);
+    post.put("at", 10000L + 86400000);
+    created(submit());
+    var content = get("/api/stations/s005093/notebook").getBody().at("/cards/0/content");
+    assertThat(content.path("stamped").asBoolean()).isTrue();
+    assertThat(content.at("/sky/label")).isEqualTo(sky.get("label"));
+    assertThat(content.path("at").asLong()).isEqualTo(10000L + 86400000);
+  }
+
+  @Test
+  void stationPageAndNationalSummaryHaveFixedQueriesAndViewerSpecificCounts() throws Exception {
+    var train = created(submit());
+    var other = register("another");
+    var newer = created(send(other, post));
+    created(write(note("s005093")));
+    var page =
+        contracts.capture("flag-notebook-page", () -> get(BOOK + "?limit=1")).value().getBody();
+    assertThat(page.path("total").asInt()).isEqualTo(2);
+    assertThat(page.path("cards").size()).isOne();
+    assertThat(page.at("/cards/0/id")).isEqualTo(newer.get("id"));
+    assertThat(page.at("/cards/0/mine").asBoolean(true)).isFalse();
+    assertThat(page.at("/cards/0/content/nickname").asString()).isEqualTo("another");
+    var next = get(BOOK + "?before=" + newer.get("id").asLong()).getBody();
+    assertThat(next.path("total").asInt()).isEqualTo(2);
+    assertThat(next.at("/cards/0/id")).isEqualTo(train.get("id"));
+    assertThat(next.at("/cards/0/mine").asBoolean()).isTrue();
+    assertThat(next.at("/cards/0/content/stamped").asBoolean()).isTrue();
+    var end = get(BOOK + "?before=" + train.get("id").asLong()).getBody();
+    assertThat(end.path("total").asInt()).isEqualTo(2);
+    assertThat(end.path("cards").size()).isZero();
+    var summary =
+        contracts.capture("flag-notebooks", () -> get("/api/notebooks")).value().getBody();
+    assertThat(summary)
+        .isEqualTo(
+            json.readTree(
+                """
+      [{"station":"miyajima-pier","count":2,"newest":0},{"station":"s005093","count":1,"newest":0}]
+      """));
+  }
+
+  @Test
+  void oneConcurrentRequestWinsPerStationAndAtTheDailyCap() throws Exception {
+    race(HOME, HOME, 409);
+    var stations = Station.load().keySet().stream().filter(s -> !s.equals(HOME)).limit(21).toList();
+    for (String station : stations.subList(0, 18)) created(write(note(station)));
+    race(stations.get(18), stations.get(19), 429);
+    error(write(note(HOME)), 409, "notebook_day");
+    error(
+        contracts.capture("flag-notebook-day", () -> write(note(stations.get(20)))).value(),
+        429,
+        "daily_limit");
+    assertThat(count()).isEqualTo(20);
+    contracts.capture("flag-notebooks", () -> get("/api/notebooks"));
+  }
+
+  private void race(String a, String b, int loser) throws Exception {
+    var gate = new CyclicBarrier(2);
+    try (var workers = Executors.newFixedThreadPool(2)) {
+      var results =
+          List.of(a, b).stream()
+              .map(
+                  station ->
+                      workers.submit(
+                          () -> {
+                            var request = note(station);
+                            gate.await(10, TimeUnit.SECONDS);
+                            return write(request).getStatusCode().value();
+                          }))
+              .toList();
+      assertThat(
+              List.of(
+                  results.getFirst().get(20, TimeUnit.SECONDS),
+                  results.getLast().get(20, TimeUnit.SECONDS)))
+          .containsExactlyInAnyOrder(201, loser);
+    }
+  }
+
+  @Test
+  void boundsNotebookPagesAndReadsOldRowsAsStamped() {
+    jdbc.update(
+        """
+      insert into people_flags(author,request_hash,station,title,body,created_at)
+      with recursive n(i) as (select 1 union all select i+1 from n where i<51)
+      select uuid_to_bin(?),random_bytes(32),?,'title','body','1970-01-01 15:00:00' from n
+      """,
+        authors.getFirst(),
+        HOME);
+    var first = get(BOOK).getBody();
+    assertThat(first.path("cards").size()).isEqualTo(30);
+    assertThat(first.at("/cards/0/content/stamped").asBoolean()).isTrue();
+    assertThat(first.at("/cards/0/content").has("sky")).isFalse();
+    assertThat(first.path("total").asInt()).isEqualTo(51);
+    assertThat(get(BOOK + "?limit=51").getBody().path("cards").size()).isEqualTo(50);
+    error(get(BOOK + "?limit=0"), 400, "notebook_page");
+    error(get(BOOK + "?before=-1"), 400, "notebook_page");
+    assertThat(get("/api/notebooks").getBody().at("/0/newest").asLong()).isEqualTo(1);
+  }
+
+  @Test
+  void allNotebookRoutesRequireADevice() {
+    for (String path : List.of(BOOK, "/api/notebooks")) {
+      error(client.get().uri(path).retrieve().toEntity(JsonNode.class), 401, "unauthorized");
+    }
+    error(
+        client
+            .post()
+            .uri("/api/flags/notebook")
+            .body(note(HOME))
+            .retrieve()
+            .toEntity(JsonNode.class),
+        401,
+        "unauthorized");
+  }
+
+  @Test
+  void retryIdentityIncludesTheStampAndPrecedesTheDayLimit() throws Exception {
+    var page = note(HOME).put("requestId", post.get("requestId").asString());
+    var first = created(contracts.capture("flag-plant-text", () -> write(page)).value());
+    error(submit(), 409, "request_id");
+    assertThat(created(contracts.capture("flag-plant-retry", () -> write(page)).value()))
+        .isEqualTo(first);
   }
 }

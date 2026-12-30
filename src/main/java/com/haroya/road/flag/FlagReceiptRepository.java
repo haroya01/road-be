@@ -11,6 +11,9 @@ import org.springframework.data.repository.Repository;
 interface FlagReceiptRepository extends Repository<FlagReceipt, FlagReceipt.Key> {
   record State(boolean hidden, Long openedDay, Boolean reportedOpened) {}
 
+  @Query("select count(r.flag)>0 from FlagReceipt r where r.viewer=:viewer and r.flag=:flag")
+  boolean received(UUID viewer, long flag);
+
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query(
       "select r.hidden,r.openedDay,r.reportedOpened from FlagReceipt r where r.viewer=:viewer and r.flag=:flag")

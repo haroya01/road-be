@@ -78,13 +78,15 @@ class FlagDayRepository {
                 """
       select r.flag,f.station,r.expiresDay,r.openedDay from FlagReceipt r
       join PeopleFlag f on f.id=r.flag where r.viewer=:viewer
+      union all select h.flag, null, 0L, null from FlagHide h where h.viewer=:viewer
       """,
                 Previous.class)
             .setParameter("viewer", viewer)
             .getResultList();
     for (var row : previous) {
       received.add(row.flag);
-      if (row.openedDay != null || row.expiresDay > day) occupied.add(row.station);
+      if (row.station != null && (row.openedDay != null || row.expiresDay > day))
+        occupied.add(row.station);
     }
     return new Recipient(viewer, blocked, received, occupied);
   }

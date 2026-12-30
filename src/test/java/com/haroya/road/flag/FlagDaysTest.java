@@ -89,10 +89,18 @@ class FlagDaysTest {
     devices.close();
   }
 
+  private int plantedDays;
+
   private long plant(Viewer writer, String station) {
     var flag =
         new PeopleFlag(
-            writer.id(), UUID.randomUUID(), station, "title", "body", null, NOW.minusSeconds(1));
+            writer.id(),
+            UUID.randomUUID(),
+            station,
+            "title",
+            "body",
+            null,
+            NOW.minusSeconds(1 + 86400L * plantedDays++));
     flags.insert(flag, null);
     return flag.id();
   }

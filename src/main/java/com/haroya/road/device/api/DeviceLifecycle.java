@@ -20,9 +20,17 @@ public class DeviceLifecycle {
   }
 
   public void requireActive(UUID id) {
+    requireActive(id, LockModeType.PESSIMISTIC_READ);
+  }
+
+  public void lockActive(UUID id) {
+    requireActive(id, LockModeType.PESSIMISTIC_WRITE);
+  }
+
+  private void requireActive(UUID id, LockModeType mode) {
     if (em.createQuery("select d.id from Device d where d.id=:id", UUID.class)
             .setParameter("id", id)
-            .setLockMode(LockModeType.PESSIMISTIC_READ)
+            .setLockMode(mode)
             .getSingleResultOrNull()
         == null) throw ApiException.unauthorized();
   }

@@ -5,6 +5,11 @@ import org.springframework.http.HttpStatus;
 
 enum FlagError {
   NOT_FOUND(HttpStatus.NOT_FOUND, "not_found"),
+  DAY(HttpStatus.CONFLICT, "notebook_day"),
+  LIMIT(HttpStatus.TOO_MANY_REQUESTS, "daily_limit"),
+  SKY(HttpStatus.BAD_REQUEST, "sky"),
+  AT(HttpStatus.BAD_REQUEST, "at"),
+  PAGE(HttpStatus.BAD_REQUEST, "notebook_page"),
   ALIGHT(HttpStatus.FORBIDDEN, "alight"),
   SYNC_ALIGHT(HttpStatus.BAD_REQUEST, "alight"),
   TEXT(HttpStatus.BAD_REQUEST, "text"),

@@ -165,7 +165,7 @@ class FlagSyncTest {
   }
 
   @Test
-  void onlyAnAlightStrictlyAfterReceiptUnlocksContentAndPhoto() {
+  void onlyAnAlightStrictlyAfterReceiptUnlocksSyncContent() {
     var alight = event(HOME, TIME);
     var planted =
         client
@@ -187,7 +187,9 @@ class FlagSyncTest {
             .retrieve()
             .body(JsonNode.class);
     long id = planted.get("id").asLong();
-    assertThat(sync(writer).path("planted").get(0)).isEqualTo(planted);
+    var legacy = planted.deepCopy();
+    ((tools.jackson.databind.node.ObjectNode) legacy.get("content")).remove("stamped");
+    assertThat(sync(writer).path("planted").get(0)).isEqualTo(legacy);
     var locked =
         json.readTree(
             """
@@ -203,7 +205,7 @@ class FlagSyncTest {
     assertThat(sync(reader, event(HOME, TIME - 1))).isEqualTo(locked);
     assertThat(sync(reader, alight)).isEqualTo(locked);
     assertThat(sync(reader, event("s005096", TIME + 1))).isEqualTo(locked);
-    assertThat(photo(id)).isEqualTo(404);
+    assertThat(photo(id)).isEqualTo(200);
     assertThat(sync(reader, wrong, stale)).isEqualTo(locked);
     var opened = sync(reader, stale, event(HOME, TIME + 1), alight);
     assertThat(opened)
@@ -502,5 +504,51 @@ class FlagSyncTest {
     hide(id);
     assertThat(sync(reader).path("received").size()).isZero();
     assertThat(sync(writer).at("/planted/0/openings").size()).isOne();
+  }
+
+  @Test
+  void notebookReadsDoNotCreateReceiptsAndOldClientsStillReceiveUnhiddenCards() throws Exception {
+    var page =
+        client
+            .post()
+            .uri("/api/flags/notebook")
+            .headers(h -> h.setBearerAuth(writer.token))
+            .body(
+                Map.of(
+                    "station",
+                    HOME,
+                    "requestId",
+                    UUID.randomUUID(),
+                    "title",
+                    "title",
+                    "body",
+                    "body",
+                    "at",
+                    TIME))
+            .retrieve()
+            .body(JsonNode.class);
+    var id = page.path("id").asLong();
+    assertThat(
+            client
+                .get()
+                .uri("/api/stations/{station}/notebook", HOME)
+                .headers(h -> h.setBearerAuth(reader.token))
+                .retrieve()
+                .body(JsonNode.class)
+                .at("/cards/0/id")
+                .asLong())
+        .isEqualTo(id);
+    assertThat(sync(reader).path("received").size()).isZero();
+    hide(id);
+    assertThat(sync(reader, event(HOME, TIME)).path("received").size()).isZero();
+    var other = register("other");
+    assertThat(sync(other, event(HOME, TIME)).at("/received/0/id").asLong()).isEqualTo(id);
+    clock.set(NOW.plusMillis(1));
+    assertThat(sync(other, event(HOME, TIME + 1)).at("/received/0/content"))
+        .isEqualTo(
+            json.readTree(
+                """
+        {"body":"body","nickname":"writer","hasPhoto":false}
+        """));
   }
 }

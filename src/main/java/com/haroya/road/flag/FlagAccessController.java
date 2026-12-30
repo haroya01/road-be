@@ -44,6 +44,6 @@ class FlagAccessController {
     var report = request.path("report");
     var note = request.path("note");
     if (!report.isBoolean() || !note.isString()) throw FlagError.UNREADABLE.exception();
-    access.hide(device.id(), id, report.asBoolean(), note.stringValue());
+    access.hide(new Viewer(device.id(), device.mark()), id, report.asBoolean(), note.stringValue());
   }
 }

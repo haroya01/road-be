@@ -67,6 +67,7 @@ class ErasureTest {
           "people_flags.author",
           "flag_days.viewer",
           "flag_receipts.viewer",
+          "flag_hides.viewer",
           "sightings.device_id",
           "push_devices.device",
           "suspensions.device",
@@ -743,5 +744,39 @@ class ErasureTest {
       absent(owner);
       absent(other);
     }
+  }
+
+  @Test
+  void notebookCardsAndPersonalHidesLeaveWithTheirDevices() {
+    assertThat(
+            call(
+                owner,
+                HttpMethod.POST,
+                "/flags/notebook",
+                Map.of(
+                    "station",
+                    "s005093",
+                    "requestId",
+                    UUID.randomUUID().toString(),
+                    "title",
+                    "title",
+                    "body",
+                    "body")))
+        .isEqualTo(201);
+    var id =
+        jdbc.queryForObject(
+            "select id from people_flags where author=uuid_to_bin(?)", Long.class, owner.id);
+    client
+        .post()
+        .uri("/flags/{id}/hide", id)
+        .headers(h -> h.setBearerAuth(other.token))
+        .body(Map.of("report", false, "note", ""))
+        .retrieve()
+        .toBodilessEntity();
+    assertThat(count("flag_hides where flag=?", id)).isOne();
+    assertThat(erase(other)).isEqualTo(204);
+    assertThat(count("flag_hides where flag=?", id)).isZero();
+    assertThat(erase(owner)).isEqualTo(204);
+    assertThat(count("people_flags where id=?", id)).isZero();
   }
 }
