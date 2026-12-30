@@ -68,12 +68,9 @@ class S3FlagPhotoStore implements FlagPhotoStore, PhotoIndex {
             em.createQuery(
                     """
               select p.objectKey from FlagPhoto p join PeopleFlag f on f.id=p.flag
-              where p.flag=:flag and f.moderationHidden=false and f.author not in :blocked
-                and (f.author=:viewer or exists (
-                  select 1 from FlagReceipt r where r.viewer=:viewer and r.flag=p.flag
-                    and r.openedDay is not null and r.hidden=false
-                ))
-              """,
+              where p.flag=:flag and
+              """
+                        + Notebooks.VISIBLE,
                     String.class)
                 .setParameter("flag", flag)
                 .setParameter("viewer", viewer)

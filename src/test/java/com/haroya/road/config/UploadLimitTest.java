@@ -41,7 +41,8 @@ class UploadLimitTest {
 
   private void receive(int remaining) throws IOException, jakarta.servlet.ServletException {
     if (remaining == 0) {
-      for (var path : List.of("/api/cards/schedules", "/api/sightings", "/api/flags")) {
+      for (var path :
+          List.of("/api/cards/schedules", "/api/sightings", "/api/flags", "/api/flags/notebook")) {
         var request = new MockHttpServletRequest("POST", path);
         request.setContent(new byte[] {1});
         var response = new MockHttpServletResponse();

@@ -59,9 +59,21 @@ class Blocks implements BlockList {
   @Override
   @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
   public Set<UUID> hiddenBy(Viewer viewer) {
+    return viewer.isAnonymous()
+        ? suspensions.all()
+        : withSuspensions(viewer, blocks.hiddenBy(viewer.id()));
+  }
+
+  @Override
+  @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
+  public Set<UUID> hiddenEitherWay(Viewer viewer) {
+    return viewer.isAnonymous()
+        ? suspensions.all()
+        : withSuspensions(viewer, blocks.eitherWay(viewer.id()));
+  }
+
+  private Set<UUID> withSuspensions(Viewer viewer, Set<UUID> blocked) {
     var suspended = suspensions.all();
-    if (viewer.isAnonymous()) return suspended;
-    var blocked = blocks.hiddenBy(viewer.id());
     if (suspended.isEmpty()) return blocked;
     var hidden = new HashSet<>(blocked);
     hidden.addAll(suspended);

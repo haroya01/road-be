@@ -1,7 +1,9 @@
 package com.haroya.road.flag;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.haroya.road.moderation.api.TextPolicy;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -13,8 +15,10 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -56,6 +60,12 @@ class PeopleFlag {
   @Column(nullable = false)
   private boolean moderationHidden;
 
+  @Embedded private CardSky sky;
+  private Long writtenAt;
+
+  @Column(nullable = false)
+  private boolean stamped;
+
   protected PeopleFlag() {}
 
   PeopleFlag(
@@ -66,12 +76,29 @@ class PeopleFlag {
       String body,
       byte[] jpeg,
       Instant now) {
+    this(author, requestId, station, title, body, jpeg, now, null, null, true);
+  }
+
+  PeopleFlag(
+      UUID author,
+      UUID requestId,
+      String station,
+      String title,
+      String body,
+      byte[] jpeg,
+      Instant now,
+      CardSky sky,
+      Long at,
+      boolean stamped) {
+    this.sky = sky;
+    this.writtenAt = at;
+    this.stamped = stamped;
     this.author = author;
     this.requestHash = digest((author + ":" + requestId).getBytes(StandardCharsets.US_ASCII));
     this.station = station;
     this.title = title;
     this.body = body;
-    this.createdAt = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
+    this.createdAt = LocalDateTime.ofInstant(now, ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
     this.photoHash = jpeg == null ? null : digest(jpeg);
   }
 
@@ -91,6 +118,14 @@ class PeopleFlag {
     return author;
   }
 
+  String station() {
+    return station;
+  }
+
+  LocalDateTime createdAt() {
+    return createdAt;
+  }
+
   long id() {
     return id;
   }
@@ -99,15 +134,35 @@ class PeopleFlag {
     return station.equals(other.station)
         && title.equals(other.title)
         && body.equals(other.body)
+        && stamped == other.stamped
+        && Objects.equals(sky, other.sky)
+        && Objects.equals(writtenAt, other.writtenAt)
         && Arrays.equals(photoHash, other.photoHash);
   }
 
-  record Content(String body, String nickname, boolean hasPhoto) {}
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record Content(
+      String body, String nickname, boolean hasPhoto, CardSky sky, Long at, Boolean stamped) {
+    Content(String body, String nickname, boolean hasPhoto) {
+      this(body, nickname, hasPhoto, null, null, null);
+    }
+  }
+
+  record Card(long id, String station, String title, Content content, boolean mine) {}
+
+  Card card(UUID viewer, String nickname) {
+    return new Card(id, station, title, details(nickname), author.equals(viewer));
+  }
+
+  private Content details(String nickname) {
+    return new Content(body, nickname, photoHash != null, sky, writtenAt, stamped);
+  }
 
   record Planted(long id, String station, String title, Content content, List<Integer> openings) {}
 
   Planted planted(String nickname) {
-    return planted(nickname, List.of());
+    if (moderationHidden) throw FlagError.NOT_FOUND.exception();
+    return new Planted(id, station, title, details(nickname), List.of());
   }
 
   Planted planted(String nickname, List<Integer> openings) {

@@ -1,7 +1,6 @@
 package com.haroya.road.flag;
 
 import com.haroya.road.common.BannedWords;
-import com.haroya.road.common.DuplicateKey;
 import com.haroya.road.config.UploadLimit;
 import com.haroya.road.device.api.CurrentDevice;
 import com.haroya.road.device.api.Viewer;
@@ -12,12 +11,15 @@ import java.io.InputStream;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -39,6 +41,7 @@ class FlagController {
 
   private static final int MAX_SYNC_BYTES = 64 * 1024;
   private final FlagDays days;
+  private final Notebooks notebooks;
   private final FlagShelf shelf;
   private final FlagRepository flags;
   private final Clock clock;
@@ -49,12 +52,14 @@ class FlagController {
   FlagController(
       FlagRepository flags,
       FlagDays days,
+      Notebooks notebooks,
       FlagShelf shelf,
       Clock clock,
       JsonMapper mapper,
       UploadLimit uploads)
       throws IOException {
     this.days = days;
+    this.notebooks = notebooks;
     this.shelf = shelf;
     this.flags = flags;
     this.clock = clock;
@@ -79,29 +84,75 @@ class FlagController {
   @ResponseStatus(HttpStatus.CREATED)
   PeopleFlag.Planted plant(CurrentDevice device, InputStream input, HttpServletResponse response)
       throws IOException {
+    return post(device, input, response, true);
+  }
+
+  @PostMapping(value = "/api/flags/notebook", consumes = MediaType.APPLICATION_JSON_VALUE)
+  @ResponseStatus(HttpStatus.CREATED)
+  PeopleFlag.Planted write(CurrentDevice device, InputStream input, HttpServletResponse response)
+      throws IOException {
+    return post(device, input, response, false);
+  }
+
+  private PeopleFlag.Planted post(
+      CurrentDevice device, InputStream input, HttpServletResponse response, boolean stamped)
+      throws IOException {
     JsonNode post = read(input, MAX_JSON_BYTES);
     if (!post.isObject()) throw FlagError.UNREADABLE.exception();
     Instant now = clock.instant();
-    Alight claim = claim(post.path("alight"), FlagError.ALIGHT);
-    if (Alight.validate(claim, stations, now) != Alight.Validation.VALID)
-      throw FlagError.ALIGHT.exception();
+    String station;
+    if (stamped) {
+      Alight claim = claim(post.path("alight"), FlagError.ALIGHT);
+      if (Alight.validate(claim, stations, now) != Alight.Validation.VALID)
+        throw FlagError.ALIGHT.exception();
+      station = claim.station();
+    } else {
+      if (!post.path("station").isString()) throw FlagError.UNREADABLE.exception();
+      station = post.path("station").asString();
+      requireStation(station);
+    }
+    CardSky sky = CardSky.read(post.path("sky"));
+    Long at = time(post.path("at"), now);
     UUID requestId = requestId(post.path("requestId"));
     String title = text(post.path("title"), TextPolicy.SINGLE_LINE, PeopleFlag.MAX_TITLE_GRAPHEMES);
     String body = text(post.path("body"), TextPolicy.MULTILINE_LF, PeopleFlag.MAX_BODY_GRAPHEMES);
     var photo = post.path("photo");
     try (var slot = photo.isMissingNode() || photo.isNull() ? null : uploads.acquire(response)) {
       byte[] jpeg = FlagJpeg.prepare(photo);
-      var flag = new PeopleFlag(device.id(), requestId, claim.station(), title, body, jpeg, now);
-      try {
-        flags.insert(flag, jpeg);
-        return flag.planted(device.nickname());
-      } catch (DataIntegrityViolationException e) {
-        DuplicateKey.requireMatch(e, "people_flags.people_flags_request");
-        var previous = flags.existing(device.id(), flag.requestHash());
-        if (!previous.matches(flag)) throw FlagError.CONFLICT.exception();
-        return previous.planted(device.nickname());
-      }
+      var flag =
+          new PeopleFlag(device.id(), requestId, station, title, body, jpeg, now, sky, at, stamped);
+      return flags.insert(flag, jpeg).planted(device.nickname());
     }
+  }
+
+  @GetMapping("/api/stations/{station}/notebook")
+  Notebooks.Page notebook(
+      CurrentDevice device,
+      @PathVariable String station,
+      @RequestParam(required = false) Long before,
+      @RequestParam(defaultValue = "30") int limit) {
+    requireStation(station);
+    if (limit < 1 || (before != null && before < 1)) throw FlagError.PAGE.exception();
+    return notebooks.page(
+        new Viewer(device.id(), device.mark()), station, before, Math.min(limit, 50));
+  }
+
+  @GetMapping("/api/notebooks")
+  List<Notebooks.Pile> notebooks(CurrentDevice device) {
+    return notebooks.piles(new Viewer(device.id(), device.mark()));
+  }
+
+  private void requireStation(String station) {
+    if (!stations.containsKey(station)) throw FlagError.NOT_FOUND.exception();
+  }
+
+  private static Long time(JsonNode value, Instant now) {
+    if (value.isMissingNode() || value.isNull()) return null;
+    if (!value.isIntegralNumber()
+        || !value.canConvertToLong()
+        || value.asLong() < now.minusSeconds(86400).toEpochMilli()
+        || value.asLong() > now.plusSeconds(86400).toEpochMilli()) throw FlagError.AT.exception();
+    return value.asLong();
   }
 
   private JsonNode read(InputStream input, int limit) throws IOException {

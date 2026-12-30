@@ -75,4 +75,16 @@ class BlockRepository {
             .setParameter("blocker", blocker)
             .getResultList());
   }
+
+  Set<UUID> eitherWay(UUID viewer) {
+    return Set.copyOf(
+        em.createQuery(
+                """
+        select b.blocked from Block b where b.blocker=:viewer
+        union all select b.blocker from Block b where b.blocked=:viewer
+        """,
+                UUID.class)
+            .setParameter("viewer", viewer)
+            .getResultList());
+  }
 }

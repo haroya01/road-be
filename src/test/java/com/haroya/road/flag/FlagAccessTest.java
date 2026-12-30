@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 
 import com.haroya.road.common.ApiException;
+import com.haroya.road.device.api.Viewer;
 import com.haroya.road.device.fixture.DeviceFixture;
 import com.haroya.road.flag.api.FlagReview;
 import com.haroya.road.moderation.api.ReportIntake;
@@ -103,10 +104,18 @@ class FlagAccessTest {
     return new User(devices.idFor(hash), issued.get("mark").asString(), token);
   }
 
+  private int plantedDays;
+
   private long plant(byte[] photo) {
     var planted =
         new PeopleFlag(
-            author.id(), UUID.randomUUID(), "s005093", "title", "body", photo, Instant.EPOCH);
+            author.id(),
+            UUID.randomUUID(),
+            "s005093",
+            "title",
+            "body",
+            photo,
+            Instant.EPOCH.minusSeconds(86400L * plantedDays++));
     flags.insert(planted, photo);
     return planted.id();
   }
@@ -150,13 +159,13 @@ class FlagAccessTest {
   }
 
   @Test
-  void returnsOnlyTheOwnersAndOpenersJpeg() throws Exception {
+  void returnsNotebookPhotoWithoutOpeningOrReceipt() throws Exception {
     receive(reader, 2L);
     image(contracts.capture("flag-photo", () -> photo(author, flag)).value());
     image(contracts.capture("flag-photo", () -> photo(reader, flag)).value());
     var stranger = register("other");
+    image(contracts.capture("flag-photo", () -> photo(stranger, flag)).value());
     int before = s3.reads();
-    missing(contracts.capture("flag-photo", () -> photo(stranger, flag)).value());
     missing(photo(reader, Long.MAX_VALUE));
     long withoutPhoto = plant(null);
     missing(contracts.capture("flag-photo", () -> photo(author, withoutPhoto)).value());
@@ -188,7 +197,7 @@ class FlagAccessTest {
   }
 
   @Test
-  void missingOriginalStopsAReportBeforeReceiptLookup() throws Exception {
+  void missingOriginalStopsAReportBeforeIntake() throws Exception {
     var response =
         contracts
             .capture(
@@ -281,15 +290,14 @@ class FlagAccessTest {
   }
 
   @Test
-  void unopenedReceiptCannotBorrowAnotherReadersAccess() throws Exception {
+  void photoDoesNotOpenReceiptAndHidingRemovesNotebookAccess() throws Exception {
     receive(reader, null);
     receive(register("other"), 2L);
-    int reads = s3.reads();
-    missing(contracts.capture("flag-photo", () -> photo(reader, flag)).value());
-    assertThat(s3.reads()).isEqualTo(reads);
+    image(contracts.capture("flag-photo", () -> photo(reader, flag)).value());
     noContent(contracts.capture("flag-hide", () -> hide(reader, false, "ignored")).value());
     noContent(contracts.capture("flag-hide-repeat", () -> hide(reader, false, "")).value());
     assertThat(hidden()).isTrue();
+    visible(reader, false);
     assertThat(notes()).isEmpty();
   }
 
@@ -323,13 +331,11 @@ class FlagAccessTest {
   }
 
   @Test
-  void onlyRecipientsMayHideOrReport() throws Exception {
+  void authorsCannotReportTheirOwnFlag() throws Exception {
     receive(register("other"), 2L);
-    for (var user : List.of(author, reader)) {
-      var denied = contracts.capture("flag-hide-missing", () -> hide(user, true, "")).value();
-      assertThat(denied.getStatusCode().value()).isEqualTo(404);
-      assertThat(denied.getBody().path("error").asString()).isEqualTo("not_found");
-    }
+    var denied = contracts.capture("flag-hide-missing", () -> hide(author, true, "")).value();
+    assertThat(denied.getStatusCode().value()).isEqualTo(404);
+    assertThat(denied.getBody().path("error").asString()).isEqualTo("not_found");
     assertThat(
             jdbc.queryForObject(
                 "select hidden from flag_receipts where flag=?", Boolean.class, flag))
@@ -489,7 +495,7 @@ class FlagAccessTest {
               return call.callRealMethod();
             })
         .when(AopTestUtils.<FlagAccess>getUltimateTargetObject(access))
-        .hide(reader.id(), flag, true, "first");
+        .hide(new Viewer(reader.id(), reader.mark()), flag, true, "first");
     Callable<ResponseEntity<JsonNode>> request = () -> hide(reader, true, "first");
     try (var workers = Executors.newFixedThreadPool(2)) {
       var first = workers.submit(request);
@@ -611,5 +617,105 @@ class FlagAccessTest {
   private static void noContent(ResponseEntity<?> response) {
     assertThat(response.getStatusCode().value()).isEqualTo(204);
     assertThat(response.getBody()).isNull();
+  }
+
+  @Test
+  void notebookHidesWithoutReceiptsAndArchiveKeepsReportedContent() throws Exception {
+    noContent(delete(author, flag));
+    var response =
+        client
+            .post()
+            .uri("/api/flags/notebook")
+            .headers(h -> h.setBearerAuth(author.token))
+            .body(
+                Map.of(
+                    "requestId",
+                    UUID.randomUUID(),
+                    "station",
+                    "s005093",
+                    "title",
+                    "title",
+                    "body",
+                    "body",
+                    "photo",
+                    jpeg))
+            .retrieve()
+            .toEntity(JsonNode.class);
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    flag = response.getBody().path("id").asLong();
+    visible(reader, true);
+    assertThat(hide(reader, true, "a".repeat(501)).getStatusCode().value()).isEqualTo(400);
+    visible(reader, true);
+    noContent(hide(reader, false, ""));
+    noContent(hide(reader, false, ""));
+    visible(reader, false);
+    noContent(hide(reader, true, "note"));
+    noContent(hide(reader, true, "again"));
+    assertThat(notes()).containsExactly("note");
+    assertThat(rows("flag_receipts", "flag")).isZero();
+    visible(author, true);
+    String key = photoKey();
+    noContent(delete(author, flag));
+    assertThat(
+            jdbc.queryForMap(
+                "select body,object_key from case_evidence join moderation_cases using(case_number) where kind='flag' and target=?",
+                Long.toString(flag)))
+        .containsEntry("body", "title\nbody")
+        .containsEntry("object_key", key);
+    assertThat(objects.get(key)).isPresent();
+    objects.delete(key);
+  }
+
+  private void visible(User user, boolean allowed) {
+    var station =
+        client
+            .get()
+            .uri("/api/stations/s005093/notebook")
+            .headers(h -> h.setBearerAuth(user.token))
+            .retrieve()
+            .body(JsonNode.class);
+    assertThat(station.path("total").asInt()).isEqualTo(allowed ? 1 : 0);
+    assertThat(station.path("cards").size()).isEqualTo(allowed ? 1 : 0);
+    var list =
+        client
+            .get()
+            .uri("/api/notebooks")
+            .headers(h -> h.setBearerAuth(user.token))
+            .retrieve()
+            .body(JsonNode.class);
+    assertThat(list.size()).isEqualTo(allowed ? 1 : 0);
+    if (allowed) image(photo(user, flag));
+    else missing(photo(user, flag));
+  }
+
+  @Test
+  void bothBlockDirectionsAndGlobalReportsApplyToAllNotebookReads() throws Exception {
+    for (var actor : List.of(reader, author)) {
+      var mark = actor == reader ? author.mark : reader.mark;
+      var path = "/api/people/{mark}/block";
+      noContent(
+          client
+              .put()
+              .uri(path, mark)
+              .headers(h -> h.setBearerAuth(actor.token))
+              .retrieve()
+              .toBodilessEntity());
+      try {
+        visible(reader, false);
+        assertThat(hide(reader, true, "").getStatusCode().value()).isEqualTo(404);
+      } finally {
+        noContent(
+            client
+                .delete()
+                .uri(path, mark)
+                .headers(h -> h.setBearerAuth(actor.token))
+                .retrieve()
+                .toBodilessEntity());
+      }
+      visible(reader, true);
+    }
+    for (int i = 0; i < 4; i++) noContent(hide(register("report" + i), true, ""));
+    visible(reader, false);
+    visible(author, false);
   }
 }

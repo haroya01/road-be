@@ -48,8 +48,9 @@ public class FlagReceipt {
 
   public static final String OPENED_REPORT =
       """
-      exists (select 1 from FlagReceipt r where r.flag=f.id
+      (exists (select 1 from FlagReceipt r where r.flag=f.id
                 and r.reportedOpened=true and r.openedDay is not null)
+       or exists (select 1 from FlagHide h where h.flag=f.id and h.reported=true))
       """;
 
   protected FlagReceipt() {}
