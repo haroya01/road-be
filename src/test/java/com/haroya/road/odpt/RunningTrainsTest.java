@@ -34,6 +34,7 @@ class RunningTrainsTest {
   private static final String TAMA = "bb8f2f1e4c";
   private static final List<String> NAMES =
       List.of("新百合ヶ丘", "五月台", "栗平", "黒川", "はるひ野", "小田急永山", "小田急多摩センター", "唐木田");
+  private static final String INOKASHIRA = "2b20b4008e";
   private static final Instant NOON = Instant.parse("2026-12-23T03:00:00Z");
   private static Instant fetched = Instant.parse("2026-12-22T19:57:52Z");
 
@@ -47,9 +48,9 @@ class RunningTrainsTest {
 
   @AfterEach
   void clear() {
-    jdbc.update("delete from odpt_station_info where operator_id='Odakyu'");
+    jdbc.update("delete from odpt_station_info where operator_id in ('Odakyu','Keio')");
     jdbc.update(
-        "update odpt_station_imports set skipped=0, changed=0, stations=0, surveys=0, timetables=0, stations_fetched_at=null, surveys_fetched_at=null, timetables_fetched_at=null where operator_id='Odakyu'");
+        "update odpt_station_imports set skipped=0, changed=0, stations=0, surveys=0, timetables=0, stations_fetched_at=null, surveys_fetched_at=null, timetables_fetched_at=null where operator_id in ('Odakyu','Keio')");
   }
 
   private ResponseEntity<JsonNode> get(String path) {
@@ -78,23 +79,29 @@ class RunningTrainsTest {
   }
 
   private static String station(int i) throws IOException {
+    return station("Odakyu", "Tama", TAMA, NAMES.get(i), i);
+  }
+
+  private static String station(String operator, String railway, String line, String name, int i)
+      throws IOException {
     var row =
         new ClassPathResource("flag-stations.tsv")
             .getContentAsString(StandardCharsets.UTF_8)
             .lines()
             .map(s -> s.split("\t", -1))
-            .filter(f -> f.length == 5 && f[4].contains(TAMA) && f[1].contains(NAMES.get(i)))
+            .filter(f -> f.length == 5 && f[4].contains(line) && f[1].contains(name))
             .findFirst()
             .orElseThrow();
     double lon = Math.toDegrees(Double.parseDouble(row[2]) / 6378137);
     double lat =
         Math.toDegrees(2 * Math.atan(Math.exp(Double.parseDouble(row[3]) / 6378137)) - Math.PI / 2);
+    String code = operator + "." + railway;
     return """
-        {"@type":"odpt:Station","odpt:operator":"odpt.Operator:Odakyu","dc:date":"2026-10-01T00:00:00Z",
-         "owl:sameAs":"odpt.Station:Odakyu.Tama.S%d","dc:title":"%s",
-         "odpt:railway":"odpt.Railway:Odakyu.Tama","geo:lat":%s,"geo:long":%s}
+        {"@type":"odpt:Station","odpt:operator":"odpt.Operator:%s","dc:date":"2026-10-01T00:00:00Z",
+         "owl:sameAs":"odpt.Station:%s.S%d","dc:title":"%s",
+         "odpt:railway":"odpt.Railway:%s","geo:lat":%s,"geo:long":%s}
         """
-        .formatted(i, NAMES.get(i), lat, lon);
+        .formatted(operator, code, i, name, code, lat, lon);
   }
 
   private static String table(int i, boolean out, String day, List<Integer> starts) {
@@ -352,6 +359,67 @@ class RunningTrainsTest {
     assertThat(missing.getBody().path("error").asString()).isEqualTo("not_found");
     var toei = contracts.capture("odpt-running-live", () -> get("8bc738b932/running")).value();
     assertEmpty(toei);
+  }
+
+  private static String inokashira(int i, String departures) {
+    return """
+        {"@type":"odpt:StationTimetable","odpt:operator":"odpt.Operator:Keio","dc:date":"%s",
+         "owl:sameAs":"odpt.StationTimetable:Keio.Inokashira.S%d.Outbound.Weekday",
+         "odpt:station":"odpt.Station:Keio.Inokashira.S%d","odpt:railway":"odpt.Railway:Keio.Inokashira",
+         "odpt:railDirection":"odpt.RailDirection:Outbound","odpt:calendar":"odpt.Calendar:Weekday",
+         "odpt:stationTimetableObject":[%s]}
+        """
+        .formatted(fetched, i, i, departures);
+  }
+
+  private static String leaves(String time, String type, String number) {
+    return """
+        {"odpt:departureTime":"%s","odpt:trainType":"odpt.TrainType:Keio.%s",
+         "odpt:trainNumber":"SECRET%s","odpt:destinationStation":["odpt.Station:Keio.Inokashira.S3"]}
+        """
+        .formatted(time, type, number);
+  }
+
+  @Test
+  void aLineWithRealPositionsStillTellsWhereATrainWaitsForAnotherToPass() throws IOException {
+    fetched = fetched.plusSeconds(1);
+    var names = List.of("東松原", "明大前", "永福町", "西永福");
+    var stations = new ArrayList<String>();
+    for (int i = 0; i < names.size(); i++)
+      stations.add(station("Keio", "Inokashira", INOKASHIRA, names.get(i), i));
+    var tables =
+        List.of(
+            inokashira(0, leaves("12:00", "Local", "L")),
+            inokashira(1, leaves("12:02", "Local", "L") + "," + leaves("12:04", "Express", "E")),
+            inokashira(2, leaves("12:08", "Local", "L") + "," + leaves("12:06", "Express", "E")));
+    Path root = Files.createDirectories(dir.resolve("Keio"));
+    Files.writeString(root.resolve("Station.json"), stations.toString());
+    Files.writeString(root.resolve("PassengerSurvey.json"), "[]");
+    Files.writeString(root.resolve("StationTimetable.json"), tables.toString());
+    importer.load(dir, "Keio", Map.of("StationTimetable", fetched));
+    clock.set(NOON.plusSeconds(60));
+    assertEmpty(get(INOKASHIRA + "/running"));
+    var body = get(INOKASHIRA + "/runs").getBody();
+    assertThat(body.at("/source/credit").asString()).startsWith("京王電鉄");
+    assertThat(body.at("/source/fetchedAt").asString()).isEqualTo(fetched.toString());
+    assertThat(body.toString()).doesNotContain("SECRET");
+    var found = body.path("trains").values().stream().toList();
+    assertThat(found).hasSize(2);
+    var local =
+        found.stream()
+            .filter(train -> train.path("trainType").asString().endsWith("Local"))
+            .findFirst()
+            .orElseThrow();
+    var express = found.stream().filter(train -> train != local).findFirst().orElseThrow();
+    assertThat(minutes(local, "depart")).containsExactly(720, 722);
+    var stop = local.path("legs").path(1);
+    assertThat(stop.path("leave").asInt() - stop.path("arrive").asInt()).isEqualTo(270);
+    var pass = express.path("legs").path(0);
+    assertThat(pass.path("from").asString()).isEqualTo(stop.path("from").asString());
+    assertThat(pass.path("to").asString()).isEqualTo(stop.path("to").asString());
+    assertThat(pass.path("depart").asInt()).isGreaterThan(stop.path("depart").asInt());
+    assertThat(pass.path("leave").asInt()).isLessThan(stop.path("leave").asInt());
+    assertThat(trains.find(INOKASHIRA, local.path("id").asLong())).isEmpty();
   }
 
   @Test
