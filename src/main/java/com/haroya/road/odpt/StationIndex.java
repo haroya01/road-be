@@ -42,6 +42,10 @@ final class StationIndex {
     return !Collections.disjoint(op.lines(), stations.getOrDefault(id, Set.of()));
   }
 
+  String stop(String line, String name) {
+    return lines.getOrDefault(line, Map.of()).get(plain(name));
+  }
+
   static String plain(String name) {
     return Normalizer.normalize(name, Normalizer.Form.NFKC)
         .replaceAll("[(][^)]*[)]|〈[^〉]*〉|<[^>]*>|[ ・]", "")

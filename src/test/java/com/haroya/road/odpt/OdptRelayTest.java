@@ -2,6 +2,7 @@ package com.haroya.road.odpt;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.haroya.road.common.ApiException;
 import com.haroya.road.support.IntegrationTest;
@@ -302,6 +303,22 @@ class OdptRelayTest {
     assertThat(row.path("stationFrom").asString()).isEqualTo("A");
     assertThat(row.path("stationTo").asString()).isEqualTo("B");
     assertThat(row.path("timeOfOrigin").asString()).isEqualTo("2026-12-21T17:00:00Z");
+  }
+
+  @Test
+  void disruptionToldByAThroughPartnerIsServedForTheOtherLineToo() throws IOException {
+    server.body =
+        """
+      [{"odpt:railway":"odpt.Railway:TokyoMetro.Chiyoda","odpt:trainInformationStatus":{"ja":"ダイヤ乱れ"},
+        "odpt:trainInformationText":{"ja":"小田急小田原線 和泉多摩川～登戸駅間で架線に支障物のため、ダイヤが乱れています。"}}]
+      """;
+    var metro = create(new OdptTokens(key, "", ""), "TokyoMetro,Odakyu", 3000);
+
+    assertThat(metro.notices().items())
+        .extracting(OdptRelay.Notice::operator, OdptRelay.Notice::line)
+        .containsExactly(tuple("TokyoMetro", "bdff6bc322"), tuple("TokyoMetro", "655f3e84e3"));
+    assertThat(metro.notices().items()).hasSize(2);
+    assertThat(server.count("TrainInformation")).isOne();
   }
 
   @Test

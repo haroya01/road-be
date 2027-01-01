@@ -45,6 +45,7 @@ final class OdptRelay {
   private final OdptTokens tokens;
   private final List<Operator> operators;
   private final StationIndex stations;
+  private final PartnerNotices partners;
   private final Map<Operator, LineDelays> delays = new ConcurrentHashMap<>();
   private final FareLookup fareLookup;
   private final FeedCache<Feed, StationIndex.Links> links;
@@ -68,6 +69,7 @@ final class OdptRelay {
     this.tokens = tokens;
     this.operators = operators;
     stations = new StationIndex(operators);
+    partners = new PartnerNotices(operators, stations);
     int capacity = policy.once() ? 0 : operators.size();
     links = new FeedCache<>(clock, capacity);
     notices = new FeedCache<>(clock, capacity);
@@ -304,7 +306,7 @@ final class OdptRelay {
           Instant now = clock.instant();
           var parsed = NoticeBatch.parse(feed.operator(), rows, now, accessEnd(feed));
           Instant refresh = now.plusSeconds(FeedTime.interval(FeedType.NOTICES, rows));
-          return new Saved<>(parsed.items(), refresh, refresh);
+          return new Saved<>(partners.with(parsed.items()), refresh, refresh);
         });
   }
 
