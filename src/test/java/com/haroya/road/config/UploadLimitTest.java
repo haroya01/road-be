@@ -52,6 +52,10 @@ class UploadLimitTest {
         assertThat(response.getHeader("Retry-After")).isEqualTo("2");
         assertThat(response.getContentAsString()).isEqualTo("{\"error\":\"upload_busy\"}");
       }
+      var change = new MockHttpServletResponse();
+      limit.doFilter(
+          new MockHttpServletRequest("PUT", "/api/flags/1/photo"), change, (req, res) -> fail());
+      assertThat(change.getStatus()).isEqualTo(503);
       var sync = new MockHttpServletRequest("POST", "/api/flags/sync");
       limit.doFilter(
           sync, new MockHttpServletResponse(), (req, res) -> req.setAttribute("passed", true));
