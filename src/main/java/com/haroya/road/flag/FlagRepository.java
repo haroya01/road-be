@@ -2,8 +2,10 @@ package com.haroya.road.flag;
 
 import com.haroya.road.device.api.DeviceLifecycle;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
@@ -60,5 +62,33 @@ class FlagRepository {
     em.persist(flag);
     if (jpeg != null) photos.save(flag.id(), jpeg);
     return flag;
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  PeopleFlag changePhoto(UUID author, long id, byte[] jpeg) {
+    lifecycle.requireActive(author);
+    var flag =
+        em.createQuery(
+                """
+      select f from PeopleFlag f where f.id=:flag and f.author=:author and f.moderationHidden=false
+      """,
+                PeopleFlag.class)
+            .setParameter("flag", id)
+            .setParameter("author", author)
+            .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+            .getSingleResultOrNull();
+    if (flag == null) throw FlagError.NOT_FOUND.exception();
+    if (reported(id)) throw FlagError.PHOTO_LOCKED.exception();
+    if (flag.changePhoto(jpeg)) photos.replace(id, jpeg);
+    return flag;
+  }
+
+  private boolean reported(long id) {
+    return em.createQuery(
+                "select f.id from PeopleFlag f where f.id=:flag and " + FlagReceipt.OPENED_REPORT,
+                Long.class)
+            .setParameter("flag", id)
+            .getSingleResultOrNull()
+        != null;
   }
 }

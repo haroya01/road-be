@@ -35,6 +35,7 @@ public final class RequestValues {
           "banned_words",
           "text",
           "photo",
+          "photo_locked",
           "upload_busy",
           "push_token",
           "push_limit",

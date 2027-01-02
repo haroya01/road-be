@@ -130,6 +130,13 @@ class PeopleFlag {
     return id;
   }
 
+  boolean changePhoto(byte[] jpeg) {
+    byte[] hash = jpeg == null ? null : digest(jpeg);
+    if (Arrays.equals(photoHash, hash)) return false;
+    photoHash = hash;
+    return true;
+  }
+
   boolean matches(PeopleFlag other) {
     return station.equals(other.station)
         && title.equals(other.title)

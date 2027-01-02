@@ -29,6 +29,7 @@ public final class UploadLimit extends OncePerRequestFilter {
           pathPattern(HttpMethod.POST, "/api/cards/schedules"),
           pathPattern(HttpMethod.POST, "/api/sightings"),
           pathPattern(HttpMethod.POST, "/api/flags/notebook"),
+          pathPattern(HttpMethod.PUT, "/api/flags/{id}/photo"),
           pathPattern(HttpMethod.POST, "/api/flags"));
 
   @Override

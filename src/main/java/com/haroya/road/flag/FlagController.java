@@ -19,6 +19,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -122,6 +123,18 @@ class FlagController {
       var flag =
           new PeopleFlag(device.id(), requestId, station, title, body, jpeg, now, sky, at, stamped);
       return flags.insert(flag, jpeg).planted(device.nickname());
+    }
+  }
+
+  @PutMapping(value = "/api/flags/{id}/photo", consumes = MediaType.APPLICATION_JSON_VALUE)
+  PeopleFlag.Planted change(
+      CurrentDevice device, @PathVariable long id, InputStream input, HttpServletResponse response)
+      throws IOException {
+    JsonNode request = read(input, MAX_BASE64_BYTES + OTHER_FIELDS_BYTES);
+    var photo = request.path("photo");
+    if (photo.isMissingNode()) throw FlagError.UNREADABLE.exception();
+    try (var slot = photo.isNull() ? null : uploads.acquire(response)) {
+      return flags.changePhoto(device.id(), id, FlagJpeg.prepare(photo)).planted(device.nickname());
     }
   }
 

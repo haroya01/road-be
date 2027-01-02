@@ -14,6 +14,7 @@ enum FlagError {
   SYNC_ALIGHT(HttpStatus.BAD_REQUEST, "alight"),
   TEXT(HttpStatus.BAD_REQUEST, "text"),
   PHOTO(HttpStatus.BAD_REQUEST, "photo"),
+  PHOTO_LOCKED(HttpStatus.CONFLICT, "photo_locked"),
   UNREADABLE(HttpStatus.BAD_REQUEST, "body_unreadable"),
   REQUEST_ID(HttpStatus.BAD_REQUEST, "request_id"),
   CONFLICT(HttpStatus.CONFLICT, "request_id");

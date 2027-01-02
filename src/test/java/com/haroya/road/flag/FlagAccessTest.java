@@ -15,10 +15,13 @@ import com.haroya.road.support.QueryContracts;
 import com.haroya.road.support.RequestOutput;
 import com.haroya.road.support.TestS3;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -42,6 +45,7 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import tools.jackson.databind.JsonNode;
 
 @IntegrationTest
@@ -544,6 +548,107 @@ class FlagAccessTest {
         "delete e from case_evidence e join moderation_cases c using(case_number) where c.kind='flag' and c.target=?",
         Long.toString(flag));
     objects.delete(key);
+  }
+
+  @Test
+  void onlyTheAuthorChangesThePhotoAndNothingElse() throws Exception {
+    var before = card(author);
+    String old = photoKey();
+    byte[] next = jpeg(8);
+    assertThat(change(new User(null, null, null), flag, next).getStatusCode().value())
+        .isEqualTo(401);
+    var denied =
+        contracts.capture("flag-photo-change-missing", () -> change(reader, flag, next)).value();
+    assertThat(denied.getStatusCode().value()).isEqualTo(404);
+    assertThat(denied.getBody().path("error").asString()).isEqualTo("not_found");
+    image(photo(reader, flag));
+
+    var changed = contracts.capture("flag-photo-change", () -> change(author, flag, next)).value();
+    assertThat(changed.getStatusCode().value()).isEqualTo(200);
+    assertThat(changed.getBody().path("content").path("hasPhoto").asBoolean()).isTrue();
+    assertThat(width(photo(reader, flag))).isEqualTo(8);
+    assertThat(card(author)).isEqualTo(before);
+    assertThat(objects.list(old)).isEmpty();
+    String current = photoKey();
+    assertThat(
+            contracts
+                .capture("flag-photo-change-same", () -> change(author, flag, next))
+                .value()
+                .getStatusCode()
+                .value())
+        .isEqualTo(200);
+    assertThat(photoKey()).isEqualTo(current);
+
+    var removed = contracts.capture("flag-photo-remove", () -> change(author, flag, null)).value();
+    assertThat(removed.getBody().path("content").path("hasPhoto").asBoolean()).isFalse();
+    missing(photo(author, flag));
+    assertThat(objects.list(current)).isEmpty();
+    assertThat(rows("flag_photos", "flag")).isZero();
+
+    var added = contracts.capture("flag-photo-add", () -> change(author, flag, next)).value();
+    assertThat(added.getBody().path("content").path("hasPhoto").asBoolean()).isTrue();
+    assertThat(width(photo(reader, flag))).isEqualTo(8);
+  }
+
+  @Test
+  void aReportedOrHiddenFlagKeepsThePhotoThatWasSeen() throws Exception {
+    noContent(hide(reader, true, "note"));
+    String key = photoKey();
+    for (byte[] next : Arrays.asList(jpeg(8), null)) {
+      var refused = change(author, flag, next);
+      assertThat(refused.getStatusCode().value()).isEqualTo(409);
+      assertThat(refused.getBody().path("error").asString()).isEqualTo("photo_locked");
+    }
+    assertThat(photoKey()).isEqualTo(key);
+    image(photo(author, flag));
+    setHidden(true);
+    assertThat(change(author, flag, jpeg(8)).getStatusCode().value()).isEqualTo(404);
+    assertThat(photoKey()).isEqualTo(key);
+  }
+
+  @Test
+  void anUnreadablePhotoLeavesTheOldOne() throws Exception {
+    var broken = new HashMap<String, Object>();
+    assertThat(put(author, flag, broken).getBody().path("error").asString())
+        .isEqualTo("body_unreadable");
+    broken.put("photo", "bm90IGEgcGhvdG8=");
+    assertThat(put(author, flag, broken).getBody().path("error").asString()).isEqualTo("photo");
+    image(photo(author, flag));
+    s3.failNext(PutObjectRequest.class);
+    assertThat(change(author, flag, jpeg(8)).getStatusCode().value()).isEqualTo(503);
+    image(photo(author, flag));
+  }
+
+  private static byte[] jpeg(int side) throws Exception {
+    var output = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(side, side, BufferedImage.TYPE_INT_RGB), "jpeg", output);
+    return output.toByteArray();
+  }
+
+  private static int width(ResponseEntity<byte[]> response) throws Exception {
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    return ImageIO.read(new ByteArrayInputStream(response.getBody())).getWidth();
+  }
+
+  private JsonNode card(User user) {
+    return client
+        .get()
+        .uri("/api/stations/s005093/notebook")
+        .headers(h -> h.setBearerAuth(user.token()))
+        .retrieve()
+        .body(JsonNode.class);
+  }
+
+  private ResponseEntity<JsonNode> change(User user, long id, byte[] jpeg) {
+    var body = new HashMap<String, Object>();
+    body.put("photo", jpeg);
+    return put(user, id, body);
+  }
+
+  private ResponseEntity<JsonNode> put(User user, long id, Map<String, Object> body) {
+    var request = client.put().uri("/api/flags/{id}/photo", id);
+    if (user.token() != null) request.headers(h -> h.setBearerAuth(user.token()));
+    return request.body(body).retrieve().toEntity(JsonNode.class);
   }
 
   @Test

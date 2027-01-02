@@ -41,10 +41,27 @@ class S3FlagPhotoStore implements FlagPhotoStore, PhotoIndex {
 
   @Override
   public void save(long flag, byte[] jpeg) {
+    em.persist(new FlagPhoto(flag, put(flag, jpeg)));
+    em.flush();
+  }
+
+  @Override
+  public void replace(long flag, byte[] jpeg) {
+    var photo = em.find(FlagPhoto.class, flag);
+    if (photo == null) {
+      if (jpeg != null) save(flag, jpeg);
+      return;
+    }
+    objects.deleteAfterCommit(List.of(photo.objectKey));
+    if (jpeg == null) em.remove(photo);
+    else photo.objectKey = put(flag, jpeg);
+    em.flush();
+  }
+
+  private String put(long flag, byte[] jpeg) {
     String key = prefix() + flag + "/" + UUID.randomUUID() + ".jpg";
     objects.put(key, jpeg);
-    em.persist(new FlagPhoto(flag, key));
-    em.flush();
+    return key;
   }
 
   @Override
